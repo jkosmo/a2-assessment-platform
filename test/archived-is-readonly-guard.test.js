@@ -80,6 +80,8 @@ const EXPECTED = new Map([
   ...each(by(`${AC}#updateModuleTitle`), [`${AR}#updateModuleTitle module.update`, 1]),
   // Detaljene skrives bare av lagringen (`composeModuleVersion`), som alltid ender i `createModuleVersion` i samme transaksjon.
   ...each(by(`${AC}#createModuleVersionLocked`), [`${AR}#updateModuleDetails module.update`, 1]),
+  // #1177 skive 1: tittelen og beskrivelsen speiles i versjonene fra de to skriverne over (samme vakter).
+  ...each(by(`${AC}#updateModuleTitle`, `${AC}#createModuleVersionLocked`), [`${AR}#mirrorModuleTextToVersions moduleVersion.updateMany`, 1]),
   // #1152: skriveren sletter modulen med versjonene, flervalgsspørsmålene og -settene, kriteriene og ledetekstene (FK-rekkefølge).
   // #1152 skive 4a-2: den indre funksjonen (`…InTx`) vurderer og sletter; knappen og kaskaden kaller den.
   // #1152 skive 4b: reglene er `moduleDeleteRules`, som både «Slett» (`checkModuleDelete`) og lista over arkiverte
@@ -159,7 +161,7 @@ const EXPECTED = new Map([
   // (står over), som holder «slett krever arkivert» hver for seg.
 
   // ── Vedlikehold ──
-  ...each(unntak(VEDLIKEHOLD), [`${LT}#collapseDuplicatedLocalizedTitles course.update`, 2], [`${LT}#collapseDuplicatedLocalizedTitles courseSection.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles module.update`, 1]),
+  ...each(unntak(VEDLIKEHOLD), [`${LT}#collapseDuplicatedLocalizedTitles course.update`, 2], [`${LT}#collapseDuplicatedLocalizedTitles courseSection.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles module.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles moduleVersion.update`, 1]),
 ]);
 
 function walk(dir) {

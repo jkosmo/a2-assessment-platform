@@ -394,8 +394,18 @@ async function importModulePayload(
           }),
         }, tx);
 
+  // #1177: `module.title` i fila er tittelen i den eksporterte versjonen. `replaceExisting` tar den inn i den nye versjonen
+  // (modulens arbeidstittel endres ikke her). En fil uten beskrivelse lar den nyeste versjonens stå.
+  const fileDescription = serializeLocalized(payload.module.description);
+  const keptDescription = fileDescription === undefined && options.mode === "replaceExisting"
+    ? (await createAdminContentRepository(tx).findNewestModuleText(moduleId))?.description ?? null
+    : null;
   const moduleVersion = await createModuleVersion({
     moduleId,
+    text: {
+      title: serializeRequired(payload.module.title),
+      description: fileDescription ?? keptDescription,
+    },
     assessmentMode: payload.activeVersion.assessmentMode,
     taskText: isMcqOnly || !payload.activeVersion.taskText
       ? undefined

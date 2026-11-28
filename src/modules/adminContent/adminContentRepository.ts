@@ -4,6 +4,33 @@ import type { ContentWriteTx } from "../../db/contentLock.js";
 import { AppError } from "../../errors/AppError.js";
 import { resolvePublishNumber, type ModuleVersionKind } from "./moduleVersioning.js";
 import { deliveredSubmissionWhere, openedOnlySubmissionWhere } from "../content/openedOnlySubmission.js";
+import { moduleVersionText, moduleVersionTextSelect, type ModuleText } from "../content/moduleTitle.js";
+
+/**
+ * #1177 skive 1: til skive 3 er bygget (lagringen og «Døp om» skriver utkastet), speiles hver skriving av modulens tittel eller
+ * beskrivelse i den AKTIVE versjonen, og i den NYESTE når skrivingen ikke selv lager en ny versjon («Døp om» i lista,
+ * «Oversett titlene som mangler»). Ellers ville en omdøping etter migreringen gitt deltakerne det gamle navnet så snart leserne
+ * (skive 2) leser versjonen. Lagringen lager en ny versjon med teksten, og speiler derfor bare i den aktive: ellers ville den
+ * forrige versjonen mistet sin egen tittel (gjenopprett-testen fant det). En versjon uten tittel (gammel kode) leses fra modulen
+ * og røres ikke: å gi den bare en tittel ville tatt beskrivelsen fra den. Kalles bare fra `updateModuleTitle` og
+ * `updateModuleDetails` her (test/module-version-text-guard.test.js).
+ */
+export type ModuleTextMirror = "activeAndNewest" | "activeOnly";
+
+async function mirrorModuleTextToVersions(
+  client: ContentWriteTx,
+  moduleId: string,
+  patch: { title?: string; description?: string | null },
+  mirror: ModuleTextMirror,
+) {
+  const module = await client.module.findUnique({ where: { id: moduleId }, select: { activeVersionId: true } });
+  const newest = mirror === "activeAndNewest"
+    ? await client.moduleVersion.findFirst({ where: { moduleId }, orderBy: { versionNo: "desc" }, select: { id: true } })
+    : null;
+  const ids = [module?.activeVersionId, newest?.id].filter((id): id is string => typeof id === "string");
+  if (ids.length === 0) return;
+  await client.moduleVersion.updateMany({ where: { id: { in: ids }, title: { not: null } }, data: patch });
+}
 
 type AdminContentRepositoryClient = Pick<typeof prisma, "module" | "moduleVersion" | "rubricVersion" | "promptTemplateVersion" | "mCQSetVersion" | "courseItem" | "contentOwner">;
 
@@ -424,6 +451,9 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
           // inherited the same bug.
           assessmentMode: true,
           versionNo: true,
+          // #1177: en klon tar med teksten i versjonen den bygger på.
+          title: true,
+          description: true,
           taskText: true,
           assessorExpectedContent: true,
           modelAnswer: true,
@@ -436,6 +466,26 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
           assessmentPolicyJson: true,
         },
       });
+    },
+
+    /**
+     * #1177: modulens tekst slik en ny versjon skal arve den: den NYESTE versjonens (så en omdøping i et utkast ikke forsvinner),
+     * eller modulens når versjonen er fra gammel kode (`title = NULL`) eller ingen finnes.
+     */
+    async findNewestModuleText(moduleId: string): Promise<ModuleText | null> {
+      const module = await client.module.findUnique({ where: { id: moduleId }, select: { title: true, description: true } });
+      if (!module) return null;
+      const newest = await client.moduleVersion.findFirst({
+        where: { moduleId },
+        orderBy: { versionNo: "desc" },
+        select: moduleVersionTextSelect,
+      });
+      return moduleVersionText(newest, module);
+    },
+
+    /** #1177: modulens tittel og beskrivelse, reserven for en versjon gammel kode laget. */
+    findModuleText(moduleId: string) {
+      return client.module.findUnique({ where: { id: moduleId }, select: { title: true, description: true } });
     },
   };
 }
@@ -625,18 +675,20 @@ export function createAdminContentWriter(client: ContentWriteTx) {
       });
     },
 
-    updateModuleTitle(moduleId: string, title: string) {
-      return client.module.update({
+    async updateModuleTitle(moduleId: string, title: string, mirror: ModuleTextMirror) {
+      const updated = await client.module.update({
         where: { id: moduleId },
         data: { title },
         select: { id: true, title: true },
       });
+      await mirrorModuleTextToVersions(client, moduleId, { title }, mirror);
+      return updated;
     },
 
     // #896 S3b: the module-level fields an author edits after creation. Until now these were
     // create-only — the only update path on a module was the title — so «beskrivelse»,
     // «sertifiseringsnivå» and validity could be set once and never corrected.
-    updateModuleDetails(
+    async updateModuleDetails(
       moduleId: string,
       data: {
         description?: string | null;
@@ -646,12 +698,17 @@ export function createAdminContentWriter(client: ContentWriteTx) {
         validFrom?: Date | null;
         validTo?: Date | null;
       },
+      mirror: ModuleTextMirror,
     ) {
-      return client.module.update({
+      const updated = await client.module.update({
         where: { id: moduleId },
         data,
         select: { id: true, description: true, certificationLevel: true, scopeMinWords: true, scopeMaxWords: true, validFrom: true, validTo: true },
       });
+      if (data.description !== undefined) {
+        await mirrorModuleTextToVersions(client, moduleId, { description: data.description }, mirror);
+      }
+      return updated;
     },
 
     /**
@@ -691,6 +748,9 @@ export function createAdminContentWriter(client: ContentWriteTx) {
     createModuleVersion(data: {
       moduleId: string;
       versionNo: number;
+      // #1177: påkrevd, så hver vei som lager en versjon må si hvilken tekst den har (test/module-version-text-guard.test.js).
+      title: string;
+      description: string | null;
       // taskText / rubricVersionId / promptTemplateVersionId are null for MCQ_ONLY modules (#525).
       taskText?: string | null;
       assessorExpectedContent?: string | null;
@@ -710,6 +770,8 @@ export function createAdminContentWriter(client: ContentWriteTx) {
           id: true,
           moduleId: true,
           versionNo: true,
+          title: true,
+          description: true,
           taskText: true,
           assessorExpectedContent: true,
           modelAnswer: true,

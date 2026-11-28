@@ -2612,6 +2612,19 @@ Produkteier 28.11.2026, «1-6 følg anbefaling» (plan: `doc/design/PLAN_1153_KO
 
 **Sak:** #1153 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier
 
+## Modulens tittel i utkastet (#1177, 2026-11-28)
+
+Produkteier 28.11.2026, «1-5 følg anbefaling» (plan: `doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md`):
+
+1. **Tittelen der det finnes en innlevering:** deltakeren ser tittelen i versjonen hen leverte på (resultater, «Min statistikk»,
+   e-post om vurdering og anke). Administratorens rapporter og vurderingskøene viser den nyeste publiserte tittelen.
+2. **En versjon der bare tittelen eller beskrivelsen er endret,** publiseres alltid som mindre.
+3. **Nivå, omfang og gyldighet** tas i en egen sak; #1177 gjelder bare tittel og beskrivelse.
+4. **«Gjenopprett vN»** tar med vN sin tittel og beskrivelse, og arbeidstittelen blir den.
+5. **Et språk som ikke ble oversatt,** står tomt i versjonen, og publiseringen sier fra, som for seksjoner.
+
+**Sak:** #1177 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier
+
 ## «Åpen» og «Alle deltakere» er to ting; produsenter leser alle klasser (2026-11-26)
 
 Produkteier 26.11.2026, etter at en SME så flere kurs i «Mine kurs» enn klassene skulle gi (det var kursenes «Åpen»):

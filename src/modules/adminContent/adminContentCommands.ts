@@ -34,6 +34,8 @@ import { hashBlueprint } from "./blueprintHash.js";
 import { applyMinorVersionToCoursesContaining } from "../course/courseVersioning.js";
 import { clientOutdatedForVersionChoice } from "../course/modulePassSwitch.js";
 import type { ModuleVersionKind } from "./moduleVersioning.js";
+import { moduleVersionText, type ModuleText } from "../content/moduleTitle.js";
+import type { ModuleTextMirror } from "./adminContentRepository.js";
 
 type CreateRubricVersionInput = {
   moduleId: string;
@@ -67,6 +69,11 @@ type CreateMcqSetVersionInput = {
 
 type CreateModuleVersionInput = {
   moduleId: string;
+  /**
+   * #1177: tittelen og beskrivelsen i den nye versjonen. Utelatt = modulens slik den står etter skrivingen (lagringen skriver
+   * navnet først i samme transaksjon, og `POST /modules/:id/versions` har ingen tekst).
+   */
+  text?: ModuleText;
   // #525: for MCQ_ONLY modules taskText/rubric/prompt are absent.
   assessmentMode?: AssessmentMode;
   taskText?: string | null;
@@ -252,6 +259,8 @@ export async function updateModuleTitle(
   // #906: when the caller is already composing a version, the rename has to land in the SAME
   // transaction — otherwise a failed version leaves the module renamed and nothing else changed.
   existingTx?: ContentWriteTx,
+  // #1177 skive 1: lagringen lager en ny versjon med navnet, og speiler bare i den aktive (`mirrorModuleTextToVersions`).
+  mirror: ModuleTextMirror = "activeAndNewest",
 ) {
   // #934 skive 4a: den lagrede tittelen leses etter innholdslåsen — en sammenslåing med en tittel fra før en
   // samtidig endring ville skrevet over den.
@@ -264,7 +273,7 @@ export async function updateModuleTitle(
     await assertNotArchived(tx, { type: "MODULE", id: moduleId });
     const title = resolveNextModuleTitle(existingModule.title, titlePatch);
     const repo = createAdminContentWriter(tx);
-    const updated = await repo.updateModuleTitle(moduleId, title);
+    const updated = await repo.updateModuleTitle(moduleId, title, mirror);
     await recordAuditEvent(
       {
         entityType: auditEntityTypes.module,
@@ -868,6 +877,14 @@ export async function createMcqSetVersion(input: CreateMcqSetVersionInput, tx?: 
   return tx ? run(tx) : runContentWrite(run);
 }
 
+async function requireModuleText(reader: ReturnType<typeof createAdminContentRepository>, moduleId: string) {
+  const module = await reader.findModuleText(moduleId);
+  if (!module) {
+    throw new NotFoundError("Module", "module_not_found", "Module not found.");
+  }
+  return module;
+}
+
 export async function createModuleVersion(input: CreateModuleVersionInput, tx?: ContentWriteTx) {
   // #934 skive 4a: sjekkene og versjonsnummeret etter innholdslåsen, i samme transaksjon som skrivingen — to
   // samtidige lagringer kan ellers få samme nummer.
@@ -917,9 +934,16 @@ async function createModuleVersionLocked(input: CreateModuleVersionInput, client
     }
   }
 
+  const text = input.text ?? (await reader.findModuleText(input.moduleId));
+  if (!text) {
+    throw new NotFoundError("Module", "module_not_found", "Module not found.");
+  }
+
   return createAdminContentWriter(client).createModuleVersion({
       moduleId: input.moduleId,
       versionNo,
+      title: text.title,
+      description: text.description ?? null,
       assessmentMode: input.assessmentMode,
       taskText: isMcqOnly ? null : input.taskText,
       assessorExpectedContent: input.assessorExpectedContent,
@@ -1274,10 +1298,14 @@ export async function restoreModuleVersion(input: {
     }
 
     const versionNo = await getNextVersionNo("module", input.moduleId, reader);
+    // #1177 (produkteier 28.11, spørsmål 4): en gjenoppretting er hele versjonen, også tittelen og beskrivelsen.
+    const restoredText = moduleVersionText(sourceVersion, await requireModuleText(reader, input.moduleId));
     const repo = createAdminContentWriter(tx);
     const restored = await repo.createModuleVersion({
       moduleId: input.moduleId,
       versionNo,
+      title: restoredText.title,
+      description: restoredText.description,
       assessmentMode: sourceVersion.assessmentMode,
       taskText: sourceVersion.taskText,
       assessorExpectedContent: sourceVersion.assessorExpectedContent ?? undefined,
@@ -1359,9 +1387,16 @@ export async function appendMcqQuestions(input: {
       questions: [...existing, ...input.questions],
     }, tx);
     const versionNo = await getNextVersionNo("module", input.moduleId, createAdminContentRepository(tx));
+    // #1177: innholdet bygger på den aktive, men teksten er den NYESTE versjonens, så en omdøping i et utkast ikke forsvinner.
+    const newestText = await reader.findNewestModuleText(input.moduleId);
+    if (!newestText) {
+      throw new NotFoundError("Module", "module_not_found", "Module not found.");
+    }
     const version = await createAdminContentWriter(tx).createModuleVersion({
       moduleId: input.moduleId,
       versionNo,
+      title: newestText.title,
+      description: newestText.description,
       assessmentMode: sourceVersion.assessmentMode,
       taskText: sourceVersion.taskText,
       assessorExpectedContent: sourceVersion.assessorExpectedContent ?? undefined,
@@ -1449,10 +1484,14 @@ export async function publishModuleVersionWithThresholds(input: PublishThreshold
     const versionNo = await getNextVersionNo("module", input.moduleId, reader);
     const now = new Date();
 
+    // #1177: klonen av den aktive publiseres straks, så den har den aktives tekst (et nyere utkast blir liggende som før).
+    const activeText = moduleVersionText(sourceVersion, await requireModuleText(reader, input.moduleId));
     const repo = createAdminContentWriter(tx);
     const newVersion = await repo.createModuleVersion({
       moduleId: input.moduleId,
       versionNo,
+      title: activeText.title,
+      description: activeText.description,
       // #896 S5: carry the mode. Without it the clone fell back to the schema default and an
       // MCQ_ONLY module came back as FREETEXT_PLUS_MCQ after a threshold calibration.
       assessmentMode: sourceVersion.assessmentMode,

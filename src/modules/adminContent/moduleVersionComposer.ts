@@ -99,7 +99,8 @@ export async function composeModuleVersion(input: ComposeModuleVersionInput, exi
     // The rename belongs to the same commitment. Saving it separately is how a failed version
     // used to leave a module renamed with nothing else to show for it.
     if (input.title !== undefined) {
-      await updateModuleTitle(input.moduleId, input.title, input.actorId, tx);
+      // #1177 skive 1: den nye versjonen under får navnet; speilingen går bare i den aktive.
+      await updateModuleTitle(input.moduleId, input.title, input.actorId, tx, "activeOnly");
     }
 
     const touchesDetails =
@@ -153,7 +154,7 @@ export async function composeModuleVersion(input: ComposeModuleVersionInput, exi
         throw new Error("validTo must be on or after validFrom.");
       }
 
-      await createAdminContentWriter(tx).updateModuleDetails(input.moduleId, detailPatch);
+      await createAdminContentWriter(tx).updateModuleDetails(input.moduleId, detailPatch, "activeOnly");
     }
 
     const isMcqOnly = input.assessmentMode === "MCQ_ONLY";

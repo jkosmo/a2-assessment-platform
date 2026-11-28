@@ -306,6 +306,11 @@ model ModuleVersion {
   // publiseres, under den eksklusive innholdslåsen, og endres aldri etterpå. `versionNo` står som løpenummer.
   versionMajor             Int?
   versionMinor             Int?
+  // #1177: tittelen og beskrivelsen i denne versjonen (det deltakerne ser når versjonen er den de leser). `Module.title` er
+  // forfatterens arbeidstittel. `title = NULL` bare på en rad gammel kode laget under utrullingen: da gjelder modulens
+  // (`moduleVersionText`, src/modules/content/moduleTitle.ts).
+  title                    String?
+  description              String?
   // taskText / rubricVersionId / promptTemplateVersionId are free-text-assessment specific and
   // are null for MCQ_ONLY modules (#525). They remain set for FREETEXT_PLUS_MCQ and FREETEXT_ONLY.
   taskText                 String?

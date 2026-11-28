@@ -2,6 +2,38 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.196.0 - 2026-11-28
+
+**#1177 skive 1 av 4: tittelen og beskrivelsen skrives i modulversjonen** (doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md, planlest;
+produkteier 28.11.2026, doc/DECISIONS.md «Modulens tittel i utkastet», 1–5 som anbefalt). **Ingen endring i det som vises:** leserne
+bruker fortsatt modulens tittel; skive 2 flytter dem.
+
+- **Databasen:** `ModuleVersion.title` og `.description`, valgfrie. Én migrering, bare tillegg, som fyller dem fra modulen for alle
+  versjoner som finnes (`20261128220000_module_version_text`). `title = NULL` er det ene merket på en rad gammel kode laget under
+  utrullingen; da leses begge fra modulen (`moduleVersionText`, `src/modules/content/moduleTitle.ts`).
+- **Hver vei som lager en versjon, skriver teksten** (`title` og `description` er påkrevd i `createModuleVersion` i repositoryet):
+  lagringen og den rå veien skriver modulens tekst slik den står etter lagringen; «Gjenopprett vN» vN sin (avgjørelse 4;
+  arbeidstittelen settes i skive 3); «Legg til spørsmål» den nyeste versjonens, også når den bygger på den aktive; kalibreringen den
+  aktives; importen fila sin tittel, og `replaceExisting` uten beskrivelse i fila lar den nyeste stå. Seedingen og ryddejobben for
+  dupliserte titler tar versjonene med.
+- **Speilingen til skive 3:** «Døp om» i lista skriver navnet også i den aktive og den nyeste versjonen; lagringen (som lager en ny
+  versjon med navnet) bare i den aktive. En versjon uten tittel røres ikke.
+- **Vakt:** `test/module-version-text-guard.test.js` — bare repositoryet lager modulversjoner, og bare de navngitte skriverne skriver
+  modulens tittel eller beskrivelse, og de speiler. Mutert: tre nye skrivere er røde.
+- **Tester:** `test/m2-module-version-text-1177.test.ts` (9, gjennom rutene), `test/unit/module-version-text-1177.test.ts` (5).
+  **Mutasjoner:** 13 av 13 røde, og vakta rød for fire nye skrivere (også en i repositoryet utenfor de to funksjonene). To rettinger
+  underveis: en versjon uten tittel var verken den aktive eller den nyeste i testen (åpnet nå), og en standardverdi ingen brukte, er
+  fjernet.
+- **Gjennomgang (Claude-agent): GO.** Rettet: vakta for arkiverte elementer og atomisitetstesten for lagringen kjente ikke de nye
+  skrivingene (ville blitt røde); `moduleVersionText` krever begge feltene i typen, så en leser i skive 2 som glemmer beskrivelsen,
+  får en typefeil; vakta sjekker repositoryet per funksjon; vedlikeholdsskriptet `translate-course-titles` speiler også; to tester
+  skiller nå den nyeste versjonens tekst fra modulens (en kode som leste modulen, ville passert).
+- **Kjente mangler (til skive 3):** en lagring etter «Gjenopprett vN» tar modulens tittel, og «Døp om» skriver over utkastets; skive 3
+  setter arbeidstittelen. Omdøper noen i gammel kode i minuttene etter migreringen (bare stage: prod får alle fire skivene samlet),
+  beholder versjonene det gamle navnet; en ny omdøping retter det. `bootstrapSeed.mjs` lager versjoner uten tittel (reserven dekker).
+- **Funnet under byggingen:** speilingen skrev først også i den nyeste versjonen ved lagring, FØR den nye ble laget, så den forrige
+  versjonen mistet sin egen tittel. Gjenopprett-testen fant det. Rettet: lagringen speiler bare i den aktive.
+
 ## 2.195.0 - 2026-11-28
 
 **#1153: kopier husker opphavet** (etappe 5, den siste, i #1148; doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md, planlest; produkteier
