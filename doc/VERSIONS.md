@@ -32,6 +32,10 @@ This document tracks release versions and what each version includes.
   «Erstatt fra fil» kobler; i klienten linja i lista, linja i hodet, «(arkivert)»).
 - **Gjennomgang (Claude-agent): GO.** Rettet: en test for «Importer som nytt kurs» (manglet), vakta ser alle `create`-kall som nevner
   feltet (ikke bare én skriveform), og API-referansen sier at «Dupliser kurs» tar kildens krav og kobler kopien.
+- **Funnet på stage (skjermbildet fra stage-testen):** linja sto i flukt med navnet. Skriptet satte stilen inn foran
+  `.row-more-menu--start`, som sto midt i velgeren `.row-more-menu.row-more-menu--start`: regelen havnet inne i den og virket ikke
+  (og «Mer»-regelen ble svakere, men virket). Rettet, og e2e måler nå stilen (`getComputedStyle`), ikke bare teksten; mutasjonen
+  er rød. Rotårsak: ankeret var et ord, ikke en hel linje (sjekken «nøyaktig én gang» var grønn).
 - **Kjente mangler:** eldre filer uten `origin` (formatet `modules[]`, og elementer løftet ut av en kursfil) gir ingen kobling. En
   kopi laget av gammel kode under utrullingen får ingen kobling. Filteret «Har kopier» kommer ikke nå (avgjørelse 4).
 

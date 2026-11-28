@@ -28,6 +28,10 @@ test("kurslista: kopien viser «Kopi av «…»» med lenke; originalen viser «
   const kopi = page.locator('tr[data-row-id="k-kopi"] .copy-origin-note');
   await expect(kopi).toHaveText("Kopi av «Informasjonssikkerhet»");
   await expect(kopi.locator("a")).toHaveAttribute("href", "/admin-content/courses/k-orig");
+  // Linja står på egen linje under navnet (stilen i shared.css). Stage-testen 2.195.0 viste den i flukt med navnet: regelen hadde
+  // havnet inne i en annen velger, og teksttesten over så ikke det.
+  expect(await kopi.evaluate((el) => getComputedStyle(el).display)).toBe("block");
+  expect(await kopi.evaluate((el) => getComputedStyle(el).fontSize)).toBe("12px");
   await expect(page.locator('tr[data-row-id="k-orig"] .copy-origin-note')).toHaveText("2 kopier");
 });
 
