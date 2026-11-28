@@ -211,6 +211,8 @@ function getListPage() {
   if (listPage) return listPage;
   listPage = createListPage({
     host: pageContent,
+    // #1155: en treg liste tegnes ikke over en seksjon som er åpnet i mellomtiden (tilbake og fram mens lista laster).
+    stillShown: () => detectRoute().view !== "editor",
     ids: { tbody: "sectionsTableBody", search: "sectionsSearch", courseFilter: "sectionCourseFilter" },
     // Tekstene som funksjon: sida har språkvelger, og neste tegning skal bruke det nye språket.
     texts: () => ({
@@ -1563,11 +1565,19 @@ function renderRoute() {
 // #1155: nettleserens tilbake- og fram-knapp gikk fra et skjema med ulagret tekst uten å spørre, og teksten var borte.
 // «← Tilbake»-lenka og menyene spør; nå gjør denne veien det også. Svarer forfatteren nei, settes adressen tilbake.
 function onPopState() {
+  // #1155: «Hopp til hovedinnhold» endrer bare `#…`. Det er ikke en navigering: seksjonen skal ikke hentes på nytt, og sida
+  // skal ikke spørre om ulagret tekst.
+  if (sameAddressIgnoringHash(window.location.href, shownUrl)) return;
   if (formPage && !formPage.confirmLeave()) {
     history.pushState({}, "", shownUrl);
     return;
   }
   renderRoute();
+}
+
+/** Samme side, bare et annet `#…`? */
+function sameAddressIgnoringHash(a, b) {
+  return String(a).split("#")[0] === String(b).split("#")[0];
 }
 
 function buildLocaleSelector() {

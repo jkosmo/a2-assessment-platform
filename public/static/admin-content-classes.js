@@ -89,6 +89,8 @@ function getListPage() {
   if (listPage) return listPage;
   listPage = createListPage({
     host: pageContent,
+    // #1155: en treg liste tegnes ikke over en klasse som er åpnet i mellomtiden.
+    stillShown: () => !classRouteOpen(),
     ids: { tbody: "classesTableBody", search: "classesSearch" },
     texts: {
       title: tNav("classes.title"), lead: tNav("classes.lead"),
@@ -249,11 +251,13 @@ async function archiveClass(id, name, { stay = false, button = null } = {}) {
     returnFocusTo: button,
   });
   if (!confirmed) return;
+  const still = sameView();
   try {
     // #1046 D3: POST /archive, som kurs og seksjoner. DELETE sletter nå for godt.
     await apiFetch(`/api/admin/content/classes/${encodeURIComponent(id)}/archive`, getHeaders, { method: "POST" });
     showToast(tNav("classes.archived"), "success");
-    if (stay) { await openClass(id); return; }
+    // #1155: har forfatteren gått videre (tilbake-knappen mens arkiveringen gikk), tegnes ikke klassen over det som står der.
+    if (stay) { if (still()) await openClass(id); return; }
     await renderListView();
   } catch (err) {
     apiErrorToast(err);
@@ -273,10 +277,15 @@ async function deleteClassInAdmin(id, name, { button = null } = {}) {
     returnFocusTo: button,
   });
   if (!confirmed) return;
+  const still = sameView();
   try {
     await apiFetch(`/api/admin/content/classes/${encodeURIComponent(id)}`, getHeaders, { method: "DELETE" });
     showToast(tNav("classes.deleted"), "success");
+    // #1155: har forfatteren åpnet en annen klasse mens slettingen gikk, står den; lista hentes neste gang den vises.
+    if (!still()) return;
     history.replaceState({}, "", window.location.pathname);
+    shownUrl = window.location.href;
+    viewToken += 1;
     openClassState = null;
     await renderListView();
   } catch (err) {
@@ -291,10 +300,11 @@ async function deleteClassInAdmin(id, name, { button = null } = {}) {
 async function restoreClassInAdmin(id, name, { stay = false, button = null } = {}) {
   if (button?.disabled) return;
   if (button) button.disabled = true;
+  const still = sameView();
   try {
     await apiFetch(`/api/admin/content/classes/${encodeURIComponent(id)}/restore`, getHeaders, { method: "POST" });
     showToast(tf("classes.restoredNamed", { name }), "success");
-    if (stay) { await openClass(id); return; }
+    if (stay) { if (still()) await openClass(id); return; }
     await renderListView();
   } catch (err) {
     apiErrorToast(err);
@@ -339,6 +349,16 @@ function goToList() {
 // det som står der (samme mønster som seksjonssiden, #1154).
 let shownUrl = window.location.href;
 let viewToken = 0;
+/**
+ * #1155: tas før en jobb venter, og spørres etterpå: står den samme adressen (samme klasse, eller lista) fortsatt på skjermen?
+ * Adressen, ikke visningstelleren (QA-porten 2.194.0): en jobb som henter klassen på nytt, teller opp, og da trodde en annen jobb
+ * i samme klasse («Fjern» på to deltakere rett etter hverandre), eller en lagring som gikk samtidig, at forfatteren hadde gått
+ * videre. Et språkbytte endrer heller ikke adressen.
+ */
+function sameView() {
+  const url = shownUrl;
+  return () => url === shownUrl;
+}
 
 /** Står adressen på en klasse (åpen eller ny)? Da er det ikke lista som skal vises. */
 function classRouteOpen() {
@@ -547,6 +567,9 @@ function classFormBodyHtml() {
 async function saveClassForm() {
   const st = openClassState;
   if (!st) return false;
+  // #1155: lagringen gjelder klassen den ble startet i. Har forfatteren gått videre når svaret kommer, sies det fra, men skjermen
+  // (og «Alt lagret» på det som står der nå) røres ikke: `false` lar sida stå som den er.
+  const still = sameView();
   const name = (document.getElementById("className")?.value ?? "").trim();
   const description = (document.getElementById("classDescription")?.value ?? "").trim();
   if (!name) {
@@ -558,6 +581,7 @@ async function saveClassForm() {
     if (!st.id) {
       const created = await apiFetch("/api/admin/content/classes", getHeaders, { method: "POST", body: JSON.stringify({ name, description: description || undefined }) });
       showToast(tNav("classes.created"), "success");
+      if (!still()) return false;
       // Første lagring lager klassen; sida bytter til den lagrede (med deltakere og kurs).
       await goToClass(created.class.id, { replace: true });
       return true;
@@ -565,6 +589,7 @@ async function saveClassForm() {
     const saved = await apiFetch(`/api/admin/content/classes/${encodeURIComponent(st.id)}`, getHeaders, { method: "PATCH", body: JSON.stringify({ name, description: description || null }) });
     st.klass = { ...st.klass, ...(saved.class ?? {}), canManage: true };
     showToast(tNav("classes.saved"), "success");
+    if (!still()) return false;
     getFormPage().refreshTitle();
     return true;
   } catch (err) {
@@ -623,18 +648,20 @@ function bindClassFormHandlers() {
   resultsEl?.addEventListener("click", async (e) => {
     const li = e.target.closest("[data-add-user]");
     if (!li) return;
+    const still = sameView();
     try {
       await apiFetch(`/api/admin/content/classes/${encodeURIComponent(id)}/members`, getHeaders, { method: "POST", body: JSON.stringify({ userId: li.dataset.addUser }) });
       showToast(tNav("classes.memberAdded"), "success");
-      reloadOpenClass(id);
+      if (still()) reloadOpenClass(id);
     } catch (err) { apiErrorToast(err); }
   });
   document.getElementById("memberChips")?.addEventListener("click", async (e) => {
     const btn = e.target.closest("[data-remove-member]");
     if (!btn) return;
+    const still = sameView();
     try {
       await apiFetch(`/api/admin/content/classes/${encodeURIComponent(id)}/members/${encodeURIComponent(btn.dataset.removeMember)}`, getHeaders, { method: "DELETE" });
-      reloadOpenClass(id);
+      if (still()) reloadOpenClass(id);
     } catch (err) { apiErrorToast(err); }
   });
 
@@ -645,10 +672,11 @@ function bindClassFormHandlers() {
     const due = document.getElementById("dueAtInput").value;
     const body = { courseId };
     if (due) body.dueAt = new Date(due + "T00:00:00.000Z").toISOString();
+    const still = sameView();
     try {
       await apiFetch(`/api/admin/content/classes/${encodeURIComponent(id)}/courses`, getHeaders, { method: "POST", body: JSON.stringify(body) });
       showToast(tNav("classes.courseAssigned"), "success");
-      reloadOpenClass(id);
+      if (still()) reloadOpenClass(id);
     } catch (err) { apiErrorToast(err); }
   });
   // #1192: «Lagre frist» er aktiv bare når datoen er en annen enn den lagrede. En tom dato fjerner fristen.
@@ -681,10 +709,11 @@ function bindClassFormHandlers() {
       if (!input) return;
       const body = { courseId: saveBtn.dataset.saveDue, dueAt: input.value ? new Date(input.value + "T00:00:00.000Z").toISOString() : null };
       saveBtn.disabled = true;
+      const still = sameView();
       try {
         await apiFetch(`/api/admin/content/classes/${encodeURIComponent(id)}/courses`, getHeaders, { method: "POST", body: JSON.stringify(body) });
         showToast(tNav("classes.course.deadlineSaved"), "success");
-        reloadOpenClass(id);
+        if (still()) reloadOpenClass(id);
       } catch (err) {
         saveBtn.disabled = false;
         apiErrorToast(err);
@@ -693,9 +722,10 @@ function bindClassFormHandlers() {
     }
     const btn = e.target.closest("[data-remove-course]");
     if (!btn) return;
+    const still = sameView();
     try {
       await apiFetch(`/api/admin/content/classes/${encodeURIComponent(id)}/courses/${encodeURIComponent(btn.dataset.removeCourse)}`, getHeaders, { method: "DELETE" });
-      reloadOpenClass(id);
+      if (still()) reloadOpenClass(id);
     } catch (err) { apiErrorToast(err); }
   });
 }
@@ -770,6 +800,8 @@ async function init() {
   await renderRoute();
   // #1155: nettleserens tilbake- og fram-knapp gikk fra et skjema med ulagret tekst uten å spørre.
   window.addEventListener("popstate", () => {
+    // #1155: «Hopp til hovedinnhold» endrer bare `#…`. Ikke en navigering: ikke hent klassen på nytt, og ikke spør.
+    if (window.location.href.split("#")[0] === String(shownUrl).split("#")[0]) return;
     if (formPage && !formPage.confirmLeave()) {
       history.pushState({}, "", shownUrl);
       return;

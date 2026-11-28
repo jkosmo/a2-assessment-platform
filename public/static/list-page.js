@@ -429,18 +429,23 @@ export function createListPage(config) {
   return {
     state,
     get items() { return state.items; },
-    /** Hent lista på nytt og tegn hele sida. */
+    /**
+     * Hent lista på nytt og tegn hele sida. #1155: med `stillShown` i oppsettet tegnes ingenting når svaret kommer etter at
+     * forfatteren har gått til et skjema (lista og skjemaet tegner i samme element).
+     */
     async reload() {
       try {
         state.items = await config.load();
         state.loaded = true;
         lazyState = "idle";
       } catch (err) {
+        if (config.stillShown && !config.stillShown()) throw err;
         // Serverens tekst vises aldri rått: sida oversetter den (describeApiError) gjennom `describeError`.
         const detalj = config.describeError ? config.describeError(err) : "";
         host.innerHTML = `<div class="empty-state"><p class="empty-state-title">${escapeHtml(texts.loadError)}</p>${detalj ? `<p class="empty-state-text">${escapeHtml(detalj)}</p>` : ""}</div>`;
         throw err;
       }
+      if (config.stillShown && !config.stillShown()) return state.items;
       renderAll();
       return state.items;
     },

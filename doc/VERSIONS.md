@@ -2,6 +2,28 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.194.0 - 2026-11-28
+
+**#1155: de kjente manglene fra 2.158.1** — jobber som blir ferdige etter at forfatteren har gått videre. Bare klient.
+
+- **Klasser:** jobbene i skjemaet (et kurs tildelt, en deltaker fjernet, en frist lagret), lagringen, og «Arkiver», «Gjenopprett» og
+  «Slett» i hodet tar `sameView()` før de venter, og rører skjermen etterpå bare når **den samme adressen** står (samme klasse,
+  eller lista). Før tegnet en jobb som ble ferdig etter «← Tilbake», klassen over lista, og en lagring som ble ferdig mens forfatteren
+  skrev i en annen klasse, merket den andre «Alt lagret» (den sier fortsatt «Lagret»). Adressen, ikke visningstelleren
+  (gjennomgangen): en jobb som henter klassen på nytt, teller opp, og da hoppet en annen jobb i samme klasse («Fjern» på to
+  deltakere rett etter hverandre) over sin egen henting, og en lagring som gikk samtidig, sto som ulagret.
+- **Seksjoner og klasser:** lista har fått `stillShown` (`list-page.js`): en treg liste tegnes ikke over et skjema som er åpnet
+  mens den lastet (tilbake og fram i samme øyeblikk).
+- **«Hopp til hovedinnhold»** endrer bare `#…`, og nettleseren melder det som en navigering. Seksjonen eller klassen ble hentet på
+  nytt, og med ulagret tekst spurte sida. Nå ser tilbake-lytteren bort fra en endring bare av `#…`.
+- **Tester:** 9 nye i `test/e2e/form-page-asks-once-1155.spec.ts` (26 i alt). **Mutasjoner:** 9 av 9 røde (adressen i stedet for
+  telleren, arkiver og slett, kurstildelingen, lagringen, hopp-lenka i begge sidene, `stillShown` i seksjonene og i lista).
+- **Gjennomgang (Claude-agent): GO**, med to funn i min egen første utgave (telleren, over) som er rettet, og arkiver/gjenopprett/
+  slett som hadde samme feil. En telleroppgang jeg la i `goToList`, ble tatt ut igjen: med adressen vokter den ingenting (lenka
+  «← Tilbake» står ikke mens klassen lastes).
+- **Kjent mangel:** en ny klasse som lagres første gang, fulgt av tilbake til lista før svaret: lista ble hentet før klassen fantes,
+  og klassen vises først når lista hentes på nytt. Meldingen «opprettet» kommer.
+
 ## 2.193.0 - 2026-11-28
 
 **#1169/#1171 skive 5: det mindre fra #1171** (doc/design/PLAN_1169_1171_HODER_OG_RADER.md, «Skiver», punkt 5). Bare klient.
