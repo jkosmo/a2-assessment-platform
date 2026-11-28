@@ -71,12 +71,14 @@ export function createSubmissionRepository(client: SubmissionRepositoryClient = 
             select: {
               id: true,
               title: true,
+              description: true,
             },
           },
           // #1005: modulversjonens modus + policy følger med, fordi «bestod flervalgsdelen?»
           // utledes ved lesing i stedet for å leses fra `MCQAttempt.passFailMcq`.
+          // #1177 skive 2: og teksten, så deltakeren ser tittelen i versjonen hen leverte på.
           moduleVersion: {
-            select: { assessmentMode: true, assessmentPolicyJson: true },
+            select: { assessmentMode: true, assessmentPolicyJson: true, title: true, description: true },
           },
           mcqAttempts: {
             where: { completedAt: { not: null } },

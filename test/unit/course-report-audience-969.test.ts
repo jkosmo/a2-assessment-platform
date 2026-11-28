@@ -89,7 +89,7 @@ function course(id: string, moduleIds: string[] = []) {
     modules: moduleIds.map((moduleId, index) => ({
       moduleId,
       sortOrder: index,
-      module: { id: moduleId, title: `Module ${moduleId}` },
+      module: { id: moduleId, title: `Module ${moduleId}`, description: null, versions: [] },
     })),
   };
 }

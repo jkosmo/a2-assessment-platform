@@ -1,6 +1,7 @@
 import { SubmissionStatus } from "../../db/prismaRuntime.js";
 import { isSettledSubmission } from "../submission/submissionOutcome.js";
 import { localizeContentText } from "../../i18n/content.js";
+import { publishedModuleTitle } from "../content/moduleTitle.js";
 import type { SupportedLocale } from "../../i18n/locale.js";
 import { reportingRepository } from "../../repositories/reportingRepository.js";
 import type { SubmissionStatus as SubmissionStatusType } from "@prisma/client";
@@ -142,7 +143,7 @@ export async function getCompletionReport(filters: ReportFilters, locale: Suppor
       // tilfeldigvis fantes.
       //
       // Detaljrapportene under tok allerede imot `locale`. Disse to var de eneste som ikke gjorde det.
-      moduleTitle: localizeContentText(locale, submission.module.title) ?? submission.module.title,
+      moduleTitle: localizeContentText(locale, publishedModuleTitle(submission.module)) ?? publishedModuleTitle(submission.module),
       totalSubmissions: 0,
       completedSubmissions: 0,
       underReviewSubmissions: 0,
@@ -233,7 +234,7 @@ export async function getPassRatesReport(filters: ReportFilters, locale: Support
     const current = rowsByModule.get(key) ?? {
       moduleId: submission.module.id,
       // #1027: se kommentaren i getCompletionReport.
-      moduleTitle: localizeContentText(locale, submission.module.title) ?? submission.module.title,
+      moduleTitle: localizeContentText(locale, publishedModuleTitle(submission.module)) ?? publishedModuleTitle(submission.module),
       totalSubmissions: 0,
       decisionCount: 0,
       passCount: 0,
@@ -322,7 +323,7 @@ export async function getCompletionLearnerReport(
       participantEmail: submission.user.email,
       participantDepartment: submission.user.department,
       moduleId: submission.module.id,
-      moduleTitle: localizeContentText(locale, submission.module.title) ?? submission.module.title,
+      moduleTitle: localizeContentText(locale, publishedModuleTitle(submission.module)) ?? publishedModuleTitle(submission.module),
       status: personModuleOutcome(standings.standing(submission.user.id, submission.module.id), submission.submissionStatus, latestDecision?.passFailTotal),
       score: latestDecision?.totalScore ?? null,
       submittedAt: submission.submittedAt.toISOString(),
@@ -387,7 +388,7 @@ export async function getModuleLearnersReport(
       participantEmail: submission.user.email,
       participantDepartment: submission.user.department,
       moduleId: submission.module.id,
-      moduleTitle: localizeContentText(locale, submission.module.title) ?? submission.module.title,
+      moduleTitle: localizeContentText(locale, publishedModuleTitle(submission.module)) ?? publishedModuleTitle(submission.module),
       status: personModuleOutcome(standings.standing(submission.user.id, submission.module.id), submission.submissionStatus, latestDecision?.passFailTotal),
       score: latestDecision?.totalScore ?? null,
       submittedAt: submission.submittedAt.toISOString(),

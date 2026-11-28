@@ -67,7 +67,7 @@ oversetter bare feltene som er endret, fra språket som ble endret. To lagringer
 **Leserkartet for skive 2** (agent, 28.11.2026, etter skive 1; om lag 45 steder, ingen rå SQL på modulens tittel). «NPV» = den nyeste
 publiserte versjonen: høyeste `versionNo` med `publishedAt` satt. Hvert utvalg må hente `description` også (reserven trenger begge).
 - *Deltakerne:* modullista og modulsida (`moduleSummarySelect.activeVersion` + `withShownVersions`, bare når `participantFacing`;
-  sorteringen på tittel gjøres i minnet etter at versjonene er valgt); kursdetaljen `items[]` og `modules[]` (`courses.ts`, kursets
+  sorteringen står på arbeidstittelen i databasen, ført som kjent mangel i 2.197.0); kursdetaljen `items[]` og `modules[]` (`courses.ts`, kursets
   låste hovedversjon per modul, NPV for en arkivert); resultatene (`submissionRepository`, innleveringens versjon); «Min statistikk»
   (`loadActivitySources` får `moduleVersionId`, beståttens versjon); e-postene om vurdering (`assessmentJobService`, alt lastet),
   manuell overstyring og de tre ankee-postene (innleveringens versjon). Utboksen fryser tittelen når hendelsen legges inn: ingen
@@ -85,6 +85,11 @@ publiserte versjonen: høyeste `versionNo` med `publishedAt` satt. Hvert utvalg 
 - *Forfatterflatene:* ingen endring (biblioteket, arkivet, redigereren, kursbyggeren, kopier, sletting, rydding, agentens navnesjekk).
 
 **3. Utkastet og konfliktsjekken.**
+- **Fra gjennomgangen av skive 2** (tas her): (a) en fyllemigrering som kan kjøres på nytt (`UPDATE … SET title = m.title … WHERE
+  mv.title IS NULL`), i utrullingen ETTER skive 1, som #1163 gjorde: versjoner gammel kode lager under prod-utrullingen, får ellers
+  `title = NULL`, og etter skive 3 viser reserven da arbeidstittelen (en upublisert omdøping) for alltid; (b)
+  `findCourseItemsForParticipant` (`courseRepository.ts`) gir fortsatt `module.title` = arbeidstittelen; bare kursdetaljen overstyrer
+  den. Teksten flyttes inn i oppslaget, som for seksjonene, så neste kaller ikke kan vise et upublisert navn.
 - Lagringen (`composeModuleVersion`) skriver tittel og beskrivelse i den nye versjonen og som arbeidstittel; den publiserte
   versjonen er urørt til den publiseres.
 - «Døp om» i lista på en publisert modul gir et utkast: en ny, upublisert versjon med den nye tittelen (kopi av den nyeste; samme

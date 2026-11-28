@@ -2,6 +2,41 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.197.0 - 2026-11-28
+
+**#1177 skive 2 av 4: leserne tar tittelen i versjonen** (plan: doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md, «Leserkartet for
+skive 2»; produkteier 28.11.2026, spørsmål 1). Til skive 3 er bygget, speiler lagringen fortsatt navnet i den aktive versjonen, så det
+deltakerne ser, endres ikke ennå i vanlig bruk; forskjellen vises først når et kurs har låst en eldre hovedversjon.
+
+- **Deltakerne:** modullista og modulsida (versjonen de ser, også den kurset har låst), kursdetaljen (`items` og `modules` fra samme
+  kart, `findCourseShownModuleTexts`; en modul uten aktiv versjon viser den nyeste publiserte, aldri arbeidstittelen), resultatene,
+  «Min statistikk» (`loadActivitySources` har nå `moduleVersionId`) og e-postene om vurdering, manuell overstyring og anke (opprettet,
+  tatt, avgjort): innleveringens versjon. `activeVersion` i svaret bærer ikke lenger versjonens rå tekst.
+- **Administratoren:** rapportene (fullføring, bestått, deltakere, vurdering, anke, sertifisering, flervalg, kurs, aktivitetstidslinja),
+  ankekøen og vurderingskøen (søket følger tittelen), kalibreringen og feilede vurderinger: den nyeste publiserte versjonens tittel
+  (`publishedModuleTextSelect`/`publishedModuleTitle`). Arbeidsflatene for én anke eller én manuell vurdering: innleveringens versjon
+  (valgt under byggingen, står i planen). Forfatterflatene og `?adminFacing=true` beholder arbeidstittelen.
+- **Portene og eksporten:** modulens publisering og kursets publisering med moduler måler teksten i versjonen som publiseres; eksporten
+  skriver den eksporterte versjonens tekst; «Oppdater kurs» teller en endret tittel eller beskrivelse som en endring for forfatterens
+  egen modul (en fil uten beskrivelse teller som uendret på den).
+- **Tester:** `test/m2-module-title-readers-1177.test.ts` (11, gjennom rutene; fiksturen har arbeidstittelen, v1 og v2 med hver sin
+  tittel, så hver leser må velge riktig), +1 i `m2-course-update-import-1095`, +2 i `unit/assessment-job-service`,
+  `unit/published-module-title-1177`. Tre enhetstester fikk `versions: []` i fiksturene.
+- **Mutasjoner:** 27 av 27 røde (hver leser tilbake til arbeidstittelen, låsen og «uten aktiv» i kursdetaljen, upubliserte versjoner
+  tatt med, versjonens rå tekst i svaret, portene, eksporten, «Oppdater kurs», og hver rapport og kø for seg). Fire overlevde først:
+  e-postene da anken ble tatt og avgjort, overstyringen og vurderings-e-posten hadde ingen test; to rapporter (flervalg, feilede
+  vurderinger) hadde ingen data i testen; og «blokkert» i kursporten var grønn av feil grunn (flervalgssettet fiksturen lånte, var ikke
+  oversatt). Testen ser nå at det er tittelen som blokkerer. Køene står eldste først med en grense, så testen ber om største side og
+  avgrenser rapportene til modulen: i den fulle kjøringen legger andre testfiler inn anker samtidig.
+- **Gjennomgang (Claude-agent): GO**, ingen regresjon; ingen klient i `public/` leser feltene som er tatt ut. To funn tas i skive 3 (en
+  ny fyllemigrering for versjoner gammel kode lager under prod-utrullingen; deltakeroppslaget for kursinnhold gir fortsatt
+  arbeidstittelen til andre kallere enn kursdetaljen).
+- **Kjente mangler:** modullista sorteres fortsatt på arbeidstittelen (rekkefølgen kan endres av en upublisert omdøping). Rader som
+  alt står i utboksen, beholder tittelen de ble lagt inn med. Ingen vakt for nye LESERE (bare skriversiden har en); §40 i
+  FEATURE_SURFACE_MAP sier hvilken hjelper en ny leser skal bruke. Rapporttesten skiller ikke «nyeste publiserte» fra «aktiv» (v2 er
+  begge); en arkivert modul i rapportene er ikke testet. Resultatene og arbeidsflatene har valgfrie felt i de håndskrevne typene, så
+  et utvalg som glemmer tittelen, faller stille tilbake på modulens.
+
 ## 2.196.0 - 2026-11-28
 
 **#1177 skive 1 av 4: tittelen og beskrivelsen skrives i modulversjonen** (doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md, planlest;

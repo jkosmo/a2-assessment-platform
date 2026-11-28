@@ -2122,3 +2122,23 @@ innhold», feltparene, eierpanelet etter språkbytte, og klikkflaten på avkrysn
 
 **Kjent:** grunnene i «Rydd upubliserte» («2 submissions», «in 1 course(s)») kommer ferdig skrevet fra tjeneren, på engelsk.
 Verktøyet er bare for administratorer.
+
+## 40. Modulens tittel og beskrivelse hører til versjonen (#1177 skive 1–2, 2.196.0–2.197.0)
+
+Produkteier 28.11.2026 (doc/DECISIONS.md «Modulens tittel i utkastet»). `ModuleVersion.title`/`.description` er teksten i hver versjon;
+`Module.title` er forfatterens arbeidstittel. `title = NULL` bare på en rad gammel kode laget: da gjelder modulens (`moduleVersionText`,
+`src/modules/content/moduleTitle.ts`).
+
+**Skriverne:** bare `createModuleVersion` i repositoryet lager versjoner (tittel og beskrivelse påkrevd i typen), og til skive 3 speiler
+`updateModuleTitle`/`updateModuleDetails` i versjonene. Vakt: `test/module-version-text-guard.test.js`.
+
+**Leserne** (hver ny leser av en modultittel må velge én av disse; testen er `test/m2-module-title-readers-1177.test.ts`):
+
+| Hvem | Regel | Hjelper |
+| --- | --- | --- |
+| Deltakeren uten innlevering (modullista, modulsida, kursdetaljen) | versjonen hen ser: kursets låste, ellers den aktive; uten aktiv den nyeste publiserte | `moduleVersionText` via `withShownVersions`, `findCourseShownModuleTexts` |
+| Deltakeren med innlevering (resultater, «Min statistikk», e-post om vurdering, overstyring og anke) | innleveringens versjon | `submissionModuleTitle` |
+| Vurdereren i én anke eller én manuell vurdering | innleveringens versjon | `workspaceModuleText` |
+| Rapporter, køer, kalibrering, feilede vurderinger | den nyeste publiserte versjonen | `publishedModuleTextSelect` + `publishedModuleTitle` |
+| Portene (modul, kurs med moduler), eksporten | versjonen som publiseres eller eksporteres | `moduleVersionText` |
+| Forfatterflatene, `?adminFacing=true` | arbeidstittelen | — |

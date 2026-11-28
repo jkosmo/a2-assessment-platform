@@ -24,6 +24,7 @@ import {
 } from "./courseVersioning.js";
 import { findModulesPublishedBefore } from "../adminContent/moduleVersioning.js";
 import { clientOutdatedForVersionChoice } from "./modulePassSwitch.js";
+import { moduleVersionText } from "../content/moduleTitle.js";
 
 // #934 skive 4a (kjent hull 2 etter 2.129.0): oppslagene tar klienten som parameter. Inne i en publisering
 // leser de på transaksjonen som holder innholdslåsen — de ser det låsen beskytter, og bruker ikke en forbindelse
@@ -179,6 +180,9 @@ async function evaluateModule(moduleId: string, reader: PublishReader): Promise<
         take: 1,
         select: {
           id: true,
+          // #1177 skive 2: porten sjekker teksten i versjonen som publiseres.
+          title: true,
+          description: true,
           taskText: true,
           assessorExpectedContent: true,
           modelAnswer: true,
@@ -260,7 +264,7 @@ async function evaluateModule(moduleId: string, reader: PublishReader): Promise<
   // than from the button for the same module. The archived case is handled above and never reaches
   // this point, so `archivedAt` is passed as null.
   const validation = evaluateModulePublishGate({
-    module: { title: module.title, description: module.description, archivedAt: null },
+    module: { ...moduleVersionText(latest, module), archivedAt: null },
     version: {
       taskText: latest.taskText,
       candidateTaskConstraints: latest.candidateTaskConstraints,

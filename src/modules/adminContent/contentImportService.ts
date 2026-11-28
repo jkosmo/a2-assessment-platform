@@ -235,6 +235,18 @@ async function persistStagedSection(
   return { sectionId: staged.sectionId, heldBackByTranslationGate: created.heldBackByTranslationGate };
 }
 
+/**
+ * #1177 skive 2: det «Oppdater kurs» sammenligner for forfatterens egen modul: versjonen og teksten i den. `file` avgjør om
+ * beskrivelsen er med: mangler den i fila, er den ikke en endring.
+ */
+function moduleUpdateComparable(payload: ModuleExportPayload, file: ModuleExportPayload) {
+  return {
+    activeVersion: payload.activeVersion,
+    title: payload.module.title,
+    ...(file.module.description === undefined ? {} : { description: payload.module.description ?? null }),
+  };
+}
+
 function serializeLocalized(value: LocalizedText | null | undefined): string | undefined {
   if (value === null || value === undefined) return undefined;
   return localizedTextCodec.serialize(value as LocalizedText);
@@ -904,7 +916,9 @@ export async function importCourseFromEnvelope(
           same = samePayload(sectionUpdateComparable(newest), sectionUpdateComparable(fileItem.section));
         } else if (entry.type === "MODULE" && fileItem.type === "MODULE") {
           const newest = (await queries.buildModuleExportEnvelope(entry.targetId, { userId: null, email: null }, newestVersionId)).module;
-          same = Boolean(newest) && samePayload(moduleExportPayloadSchema.parse(newest).activeVersion, fileItem.module.activeVersion);
+          // #1177 skive 2: tittelen og beskrivelsen er en del av versjonen oppdateringen ville lagt klar (`replaceExisting` tar
+          // fila sin tekst inn i den nye versjonen), som for seksjonene. En fil uten beskrivelse teller som uendret på den.
+          same = Boolean(newest) && samePayload(moduleUpdateComparable(moduleExportPayloadSchema.parse(newest), fileItem.module), moduleUpdateComparable(fileItem.module, fileItem.module));
         }
         if (same) {
           unchangedIds.push(entry.targetId);

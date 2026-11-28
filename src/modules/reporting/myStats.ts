@@ -3,6 +3,7 @@ import { localizeContentText } from "../../i18n/content.js";
 import type { SupportedLocale } from "../../i18n/locale.js";
 import { boatMood, type BoatMood } from "../gamification/boatMood.js";
 import { findModuleStanding } from "../course/moduleCredit.js";
+import { moduleVersionText } from "../content/moduleTitle.js";
 import {
   activityEventsFrom,
   addDaysToKey,
@@ -86,7 +87,8 @@ export function buildMyStats(input: {
   sources: ActivitySources;
   /** Ord i seksjonsversjonen som gjaldt for denne lesingen, på brukerens språk. */
   wordsForRead: (read: { sectionId: string; readAt: Date }) => number;
-  moduleTitle: (moduleId: string) => string;
+  /** #1177 skive 2: tittelen i versjonen deltakeren besto på (`moduleVersionId` fra den siste beståtte innleveringen). */
+  moduleTitle: (moduleId: string, moduleVersionId: string) => string;
   /**
    * #1192 punkt 1: er modulen fortsatt bestått (ikke revidert siden)? Utelatt: ja. «Moduler bestått» og totalen tar bare med
    * moduler der dette er sant. Ukestallene er hendelser («bestått den uka») og står som før.
@@ -115,7 +117,7 @@ export function buildMyStats(input: {
     minutes[week]! += input.wordsForRead(read) / WORDS_PER_MINUTE;
   }
 
-  const latestPass = new Map<string, { at: Date; totalScore: number | null }>();
+  const latestPass = new Map<string, { at: Date; totalScore: number | null; moduleVersionId: string }>();
   for (const submission of sources.submissions) {
     const at = passedAt(submission);
     if (!at || at > now) continue;
@@ -123,7 +125,9 @@ export function buildMyStats(input: {
     if (week !== null) moduleSets[week]!.add(submission.moduleId);
     if (input.passIsCurrent && !input.passIsCurrent(submission.moduleId)) continue;
     const known = latestPass.get(submission.moduleId);
-    if (!known || at > known.at) latestPass.set(submission.moduleId, { at, totalScore: submission.decisions[0]?.totalScore ?? null });
+    if (!known || at > known.at) {
+      latestPass.set(submission.moduleId, { at, totalScore: submission.decisions[0]?.totalScore ?? null, moduleVersionId: submission.moduleVersionId });
+    }
   }
 
   // #1145: ukene teller bare bevis utstedt av plattformen; et registrert bevis (tatt utenfor) har ingen kjent dato. Totalen under
@@ -166,7 +170,7 @@ export function buildMyStats(input: {
 
   const passedModules = Array.from(latestPass, ([moduleId, pass]) => ({
     moduleId,
-    moduleTitle: input.moduleTitle(moduleId),
+    moduleTitle: input.moduleTitle(moduleId, pass.moduleVersionId),
     passedAt: pass.at.toISOString(),
     totalScore: pass.totalScore,
   })).sort((a, b) => b.passedAt.localeCompare(a.passedAt));
@@ -194,6 +198,7 @@ export async function getMyStats(userId: string, locale: SupportedLocale, now = 
   const startKey = addDaysToKey(mondayOfKey(osloDayKey(now)), -7 * (STATS_WEEKS - 1));
   const sectionIds = Array.from(new Set(sources.reads.filter((r) => osloDayKey(r.readAt) >= startKey).map((r) => r.sectionId)));
   const passedModuleIds = Array.from(new Set(sources.submissions.filter((s) => passedAt(s)).map((s) => s.moduleId)));
+  const passedVersionIds = Array.from(new Set(sources.submissions.filter((s) => passedAt(s)).map((s) => s.moduleVersionId)));
 
   const [versions, modules] = await Promise.all([
     sectionIds.length === 0
@@ -203,9 +208,12 @@ export async function getMyStats(userId: string, locale: SupportedLocale, now = 
           orderBy: { publishedAt: "asc" },
           select: { id: true, sectionId: true, publishedAt: true, bodyMarkdown: true },
         }),
-    passedModuleIds.length === 0
+    passedVersionIds.length === 0
       ? Promise.resolve([])
-      : prisma.module.findMany({ where: { id: { in: passedModuleIds } }, select: { id: true, title: true } }),
+      : prisma.moduleVersion.findMany({
+          where: { id: { in: passedVersionIds } },
+          select: { id: true, title: true, description: true, module: { select: { title: true, description: true } } },
+        }),
   ]);
 
   const versionsBySection = new Map<string, typeof versions>();
@@ -230,7 +238,10 @@ export async function getMyStats(userId: string, locale: SupportedLocale, now = 
     return words;
   };
 
-  const titles = new Map(modules.map((m) => [m.id, localizeContentText(locale, m.title) ?? m.title]));
+  const titles = new Map(modules.map((v) => {
+    const title = moduleVersionText(v, v.module).title;
+    return [v.id, localizeContentText(locale, title) ?? title];
+  }));
   // #1192 punkt 1: samme regel som modulrapportene. Bestått bare på en eldre hovedversjon av modulen er ikke «bestått» her;
   // uten pass i det hele tatt avgjør vedtaket, som før (`personModuleOutcome`).
   const standing = await findModuleStanding(prisma, { moduleIds: passedModuleIds, userIds: [userId] });
@@ -238,7 +249,7 @@ export async function getMyStats(userId: string, locale: SupportedLocale, now = 
     now,
     sources,
     wordsForRead,
-    moduleTitle: (id) => titles.get(id) ?? id,
+    moduleTitle: (id, versionId) => titles.get(versionId) ?? id,
     passIsCurrent: (moduleId) => standing.standing(userId, moduleId) !== "REVISED",
   });
 }

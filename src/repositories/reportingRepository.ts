@@ -1,4 +1,5 @@
 import { prisma } from "../db/prisma.js";
+import { publishedModuleTextSelect } from "../modules/content/moduleTitle.js";
 import type {
   AppealStatus as AppealStatusType,
   ReviewStatus as ReviewStatusType,
@@ -21,7 +22,7 @@ export function createReportingRepository(client: ReportingRepositoryClient = pr
           moduleId: true,
           userId: true,
           submissionStatus: true,
-          module: { select: { id: true, title: true } },
+          module: { select: { id: true, ...publishedModuleTextSelect } },
           // #1192 punkt 1: skiller et gammelt bestått (må ta ny versjon) fra et forsøk som strøk.
           decisions: { orderBy: { finalisedAt: "desc" }, take: 1, select: { passFailTotal: true } },
         },
@@ -36,7 +37,7 @@ export function createReportingRepository(client: ReportingRepositoryClient = pr
           id: true,
           userId: true,
           submissionStatus: true,
-          module: { select: { id: true, title: true } },
+          module: { select: { id: true, ...publishedModuleTextSelect } },
           decisions: {
             orderBy: { finalisedAt: "desc" },
             take: 1,
@@ -68,7 +69,7 @@ export function createReportingRepository(client: ReportingRepositoryClient = pr
           module: {
             select: {
               id: true,
-              title: true,
+              ...publishedModuleTextSelect,
             },
           },
           decisions: {
@@ -122,7 +123,7 @@ export function createReportingRepository(client: ReportingRepositoryClient = pr
               module: {
                 select: {
                   id: true,
-                  title: true,
+                  ...publishedModuleTextSelect,
                 },
               },
               decisions: {
@@ -186,7 +187,7 @@ export function createReportingRepository(client: ReportingRepositoryClient = pr
               module: {
                 select: {
                   id: true,
-                  title: true,
+                  ...publishedModuleTextSelect,
                 },
               },
             },
@@ -214,7 +215,7 @@ export function createReportingRepository(client: ReportingRepositoryClient = pr
               module: {
                 select: {
                   id: true,
-                  title: true,
+                  ...publishedModuleTextSelect,
                   certificationLevel: true,
                 },
               },
@@ -260,7 +261,7 @@ export function createReportingRepository(client: ReportingRepositoryClient = pr
           module: {
             select: {
               id: true,
-              title: true,
+              ...publishedModuleTextSelect,
             },
           },
         },

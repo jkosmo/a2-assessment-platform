@@ -53,6 +53,7 @@ const read = (sectionId: string, iso: string, courseId = "c1") => ({ userId: "u"
 const decided = (moduleId: string, submittedIso: string, decisions: Array<[boolean, string, number]>, status: "COMPLETED" | "SUPERSEDED" | "UNDER_REVIEW" = "COMPLETED") => ({
   userId: "u",
   moduleId,
+  moduleVersionId: `${moduleId}-v1`,
   submittedAt: new Date(submittedIso),
   submissionStatus: status,
   // Som i databasen: nyeste vedtak først.

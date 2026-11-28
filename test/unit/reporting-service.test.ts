@@ -62,21 +62,21 @@ describe("reporting service", () => {
         id: "submission-1",
         userId: "user-1",
         submissionStatus: SubmissionStatus.COMPLETED,
-        module: { id: "module-1", title: "Module One" },
+        module: { id: "module-1", title: "Module One", description: null, versions: [] },
         decisions: [{ passFailTotal: true }],
       },
       {
         id: "submission-2",
         userId: "user-2",
         submissionStatus: SubmissionStatus.COMPLETED,
-        module: { id: "module-1", title: "Module One" },
+        module: { id: "module-1", title: "Module One", description: null, versions: [] },
         decisions: [{ passFailTotal: false }],
       },
       {
         id: "submission-3",
         userId: "user-3",
         submissionStatus: SubmissionStatus.UNDER_REVIEW,
-        module: { id: "module-1", title: "Module One" },
+        module: { id: "module-1", title: "Module One", description: null, versions: [] },
         decisions: [],
       },
     ]);
@@ -119,9 +119,9 @@ describe("reporting service", () => {
   it("completion: one row per module in title order, people counted once by their latest attempt", async () => {
     // Spørringen leverer nyeste først per bruker; Beta kommer før Alfa i svaret.
     findSubmissionsForCompletionReport.mockResolvedValue([
-      { moduleId: "m-b", userId: "u-1", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-b", title: "Beta" }, decisions: [] },
-      { moduleId: "m-a", userId: "u-1", submissionStatus: SubmissionStatus.UNDER_REVIEW, module: { id: "m-a", title: "Alfa" }, decisions: [] },
-      { moduleId: "m-a", userId: "u-1", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-a", title: "Alfa" }, decisions: [] },
+      { moduleId: "m-b", userId: "u-1", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-b", title: "Beta", description: null, versions: [] }, decisions: [] },
+      { moduleId: "m-a", userId: "u-1", submissionStatus: SubmissionStatus.UNDER_REVIEW, module: { id: "m-a", title: "Alfa", description: null, versions: [] }, decisions: [] },
+      { moduleId: "m-a", userId: "u-1", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-a", title: "Alfa", description: null, versions: [] }, decisions: [] },
     ]);
     const { getCompletionReport } = await import("../../src/modules/reporting/index.js");
     const report = await getCompletionReport({}, "nb");
@@ -135,7 +135,7 @@ describe("reporting service", () => {
       stem: "What is governance?",
       optionsJson: '["Correct answer","Wrong A","Wrong B","Wrong C"]',
       correctAnswer: "Correct answer",
-      module: { id: "module-1", title: "Module One", certificationLevel: "intermediate" },
+      module: { id: "module-1", title: "Module One", description: null, versions: [], certificationLevel: "intermediate" },
     };
     findMcqResponsesForQualityReport.mockResolvedValue([
       { questionId: "question-1", isCorrect: true, selectedAnswer: "Correct answer", question: baseQuestion, mcqAttempt: { id: "attempt-1", percentScore: 20 } },
@@ -188,7 +188,7 @@ describe("reporting service", () => {
       stem: "Apply the principle?",
       optionsJson: '["Right","Plausible A","Ghost option","Plausible B"]',
       correctAnswer: "Right",
-      module: { id: "module-1", title: "Module One", certificationLevel: "advanced" },
+      module: { id: "module-1", title: "Module One", description: null, versions: [], certificationLevel: "advanced" },
     };
     // 10 attempts: 6 correct, 3 pick "Plausible A", 1 picks "Plausible B", nobody picks "Ghost option"
     const responses = [
@@ -217,7 +217,7 @@ describe("reporting service", () => {
       stem: L("Hva kommer først?", "What comes first?"),
       optionsJson: JSON.stringify([L("Mål", "Goal"), L("Plan", "Plan B"), L("Risiko", "Risk")]),
       correctAnswer: L("Mål", "Goal"),
-      module: { id: "module-1", title: "Module One", certificationLevel: "basic" },
+      module: { id: "module-1", title: "Module One", description: null, versions: [], certificationLevel: "basic" },
     };
     const svar = (selectedAnswer: string, isCorrect: boolean, i: number) => ({ questionId: "question-3", isCorrect, selectedAnswer, question, mcqAttempt: { id: `q3-${i}`, percentScore: isCorrect ? 80 : 30 } });
     findMcqResponsesForQualityReport.mockResolvedValue([
@@ -246,7 +246,7 @@ describe("reporting service", () => {
       correctAnswer: "A",
       questionType: "multiple",
       answerKeyJson: '{"correct":[0,2]}',
-      module: { id: "module-1", title: "Module One", certificationLevel: "basic" },
+      module: { id: "module-1", title: "Module One", description: null, versions: [], certificationLevel: "basic" },
     };
     const svar = (selected: number[], isCorrect: boolean, i: number) => ({ questionId: "question-4", isCorrect, selectedAnswer: selected.map((p) => "ABCD"[p]).join(" · "), answerJson: JSON.stringify({ selected }), question, mcqAttempt: { id: `q4-${i}`, percentScore: isCorrect ? 90 : 40 } });
     findMcqResponsesForQualityReport.mockResolvedValue([
@@ -266,7 +266,7 @@ describe("reporting service", () => {
   // utvalg). Raden per spørsmål må regne over de svarene spørsmålet faktisk fikk, og bære telleren
   // (attemptCount) så leseren ser grunnlaget — 100 % av 2 svar er ikke det samme som 100 % av 40.
   it("#1062: per-question rows count only the responses that question received, and carry the count", async () => {
-    const mod = { id: "module-1", title: "Module One", certificationLevel: "basic" };
+    const mod = { id: "module-1", title: "Module One", description: null, versions: [], certificationLevel: "basic" };
     const qA = { id: "qa", stem: "A?", optionsJson: '["Right","Wrong"]', correctAnswer: "Right", module: mod };
     const qB = { id: "qb", stem: "B?", optionsJson: '["Right","Wrong"]', correctAnswer: "Right", module: mod };
     // Fire forsøk; hvert trakk to av tre spørsmål. qa fikk fire svar, qb fikk to.
@@ -335,11 +335,11 @@ describe("#1192 punkt 1: ståstedet avgjør, siste forsøk bare når det ikke fi
   it("bestått-andelen: gjeldende pass med et senere stryk er bestått; gammelt pass er «revidert», ikke med i andelen", async () => {
     findSubmissionsForPassRatesReport.mockResolvedValue([
       // u-1: gjeldende pass, siste forsøk strøk.
-      { id: "s-1", userId: "u-1", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-1", title: "M" }, decisions: [{ passFailTotal: false }] },
+      { id: "s-1", userId: "u-1", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-1", title: "M", description: null, versions: [] }, decisions: [{ passFailTotal: false }] },
       // u-2: pass bare på en eldre hovedversjon, siste forsøk er det gamle beståtte.
-      { id: "s-2", userId: "u-2", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-1", title: "M" }, decisions: [{ passFailTotal: true }] },
+      { id: "s-2", userId: "u-2", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-1", title: "M", description: null, versions: [] }, decisions: [{ passFailTotal: true }] },
       // u-3: kontroll, ingen pass, strøk.
-      { id: "s-3", userId: "u-3", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-1", title: "M" }, decisions: [{ passFailTotal: false }] },
+      { id: "s-3", userId: "u-3", submissionStatus: SubmissionStatus.COMPLETED, module: { id: "m-1", title: "M", description: null, versions: [] }, decisions: [{ passFailTotal: false }] },
     ]);
     standingOf.mockImplementation((userId: string) => (userId === "u-1" ? "PASSED" : userId === "u-2" ? "REVISED" : null));
     const { getPassRatesReport } = await import("../../src/modules/reporting/index.js");

@@ -10,6 +10,7 @@ import { decodeLocalizedText, safeParseJson, mapMcqSetVersion } from "./adminCon
 import { DomainRuleError, ValidationError } from "../../errors/AppError.js";
 import { getAssessmentRules } from "../../config/assessmentRules.js";
 import { copyLinksFor } from "../content/copiedFrom.js";
+import { moduleVersionText } from "../content/moduleTitle.js";
 
 // v1.2.20 (#460): "published_with_draft" skiller mellom (a) modul som aldri har vært
 // publisert (unpublished_draft) og (b) modul som er live med eldre publisert versjon
@@ -125,9 +126,14 @@ export async function getModuleContentBundle(moduleId: string) {
     throw new Error("Module not found.");
   }
 
-  const moduleVersions = module.versions.map((version) => ({
+  const moduleVersions = module.versions.map((version) => {
+    // #1177 skive 2: teksten velges RÅ (`title === null` er merket på en rad gammel kode laget), og dekodes etterpå.
+    const text = moduleVersionText(version, module);
+    return {
     id: version.id,
     versionNo: version.versionNo,
+    title: decodeLocalizedText(text.title) ?? text.title,
+    description: text.description === null ? null : (decodeLocalizedText(text.description) ?? text.description),
     // #934 skive 5b: det forfatteren ser, «v2.1». `null` for en versjon som aldri er publisert.
     versionMajor: version.versionMajor,
     versionMinor: version.versionMinor,
@@ -147,7 +153,8 @@ export async function getModuleContentBundle(moduleId: string) {
     publishedAt: version.publishedAt,
     createdAt: version.createdAt,
     updatedAt: version.updatedAt,
-  }));
+    };
+  });
 
   const rubricVersions = module.rubricVersions.map((version) => ({
     id: version.id,
@@ -524,8 +531,9 @@ export async function buildModuleExportEnvelope(
     scope: "module",
     module: {
       module: {
-        title: bundle.module.title as never,
-        description: (bundle.module.description ?? null) as never,
+        // #1177 skive 2: tittelen og beskrivelsen i den EKSPORTERTE versjonen (før: arbeidstittelen over versjonens innhold).
+        title: moduleVersion.title as never,
+        description: (moduleVersion.description ?? null) as never,
         certificationLevel: bundle.module.certificationLevel as never,
       },
       activeVersion: {

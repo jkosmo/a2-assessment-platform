@@ -21,6 +21,7 @@ import { auditActions, auditEntityTypes } from "../observability/auditEvents.js"
 import { AppError } from "../errors/AppError.js";
 import { DEFAULT_CONSENT_BODY } from "../config/consent.js";
 import { localizeContentText } from "../i18n/content.js";
+import { publishedModuleTitle } from "../modules/content/moduleTitle.js";
 import { requestLocale } from "../i18n/requestLocale.js";
 import { respondWithAppError } from "./helpers/respondWithAppError.js";
 import { registerExternalCompletions } from "../modules/course/externalCompletionService.js";
@@ -206,7 +207,8 @@ adminPlatformRouter.get("/failed-assessments", async (request, response, next) =
           // ⚠️ Klienten HADDE en egen parser her, med en annen reservekjede enn serverens: den
           // falt tilbake på `nb`, og fantes ikke nb, viste den den rå JSON-strengen. En tittel som
           // bare er oversatt til nynorsk — en helt lovlig tilstand etter #892 — traff nøyaktig det.
-          moduleTitle: localizeContentText(locale, submission.module.title),
+          // #1177 skive 2: den nyeste publiserte versjonens tittel, som rapportene.
+          moduleTitle: localizeContentText(locale, publishedModuleTitle(submission.module)),
         };
       }),
     });

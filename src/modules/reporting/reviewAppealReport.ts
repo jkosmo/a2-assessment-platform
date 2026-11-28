@@ -1,6 +1,7 @@
 import { ReviewStatus, AppealStatus } from "../../db/prismaRuntime.js";
 import type { SupportedLocale } from "../../i18n/locale.js";
 import { localizeContentText } from "../../i18n/content.js";
+import { publishedModuleTitle } from "../content/moduleTitle.js";
 import { reportingRepository } from "../../repositories/reportingRepository.js";
 import { buildAppealSlaSnapshot } from "../../modules/appeal/index.js";
 import { prisma } from "../../db/prisma.js";
@@ -88,7 +89,7 @@ export async function getManualReviewQueueReport(filters: ReportFilters, locale:
     createdAt: review.createdAt,
     reviewedAt: review.reviewedAt,
     moduleId: review.submission.module.id,
-    moduleTitle: localizeContentText(locale, review.submission.module.title) ?? review.submission.module.title,
+    moduleTitle: localizeContentText(locale, publishedModuleTitle(review.submission.module)) ?? publishedModuleTitle(review.submission.module),
     submissionId: review.submission.id,
     submissionStatus: review.submission.submissionStatus,
     participantEmail: review.submission.user.email,
@@ -133,7 +134,7 @@ export async function getAppealsReport(filters: ReportFilters, locale: Supported
     claimedAt: appeal.claimedAt,
     resolvedAt: appeal.resolvedAt,
     moduleId: appeal.submission.module.id,
-    moduleTitle: localizeContentText(locale, appeal.submission.module.title) ?? appeal.submission.module.title,
+    moduleTitle: localizeContentText(locale, publishedModuleTitle(appeal.submission.module)) ?? publishedModuleTitle(appeal.submission.module),
     submissionId: appeal.submission.id,
     participantEmail: appeal.submission.user.email,
     participantDepartment: appeal.submission.user.department,
@@ -185,7 +186,7 @@ export async function getCertificationStatusReport(filters: ReportFilters, local
         participantEmail: certification.user.email,
         participantDepartment: certification.user.department,
         moduleId: certification.module.id,
-        moduleTitle: localizeContentText(locale, certification.module.title) ?? certification.module.title,
+        moduleTitle: localizeContentText(locale, publishedModuleTitle(certification.module)) ?? publishedModuleTitle(certification.module),
         latestDecisionId: certification.latestDecisionId,
         status: now === "PASSED" ? "ACTIVE" : now === "REVISED" ? "SUPERSEDED" : "NOT_CERTIFIED",
         // QA 2.181.7: datoen følger statusen (passet som gir den), ikke `CertificationStatus`-raden. Før sto en som besto og så

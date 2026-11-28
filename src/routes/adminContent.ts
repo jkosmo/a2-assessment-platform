@@ -1071,8 +1071,9 @@ async function evaluateModuleVersionGate(moduleId: string, moduleVersionId: stri
     value === null || value === undefined ? null : localizedTextCodec.serialize(value as never);
   return evaluateModulePublishGate({
     module: {
-      title: serialize(bundle.module.title),
-      description: serialize(bundle.module.description),
+      // #1177 skive 2: porten sjekker tittelen og beskrivelsen i versjonen som publiseres, ikke arbeidstittelen.
+      title: serialize(moduleVersionData.title),
+      description: serialize(moduleVersionData.description),
       archivedAt: bundle.module.archivedAt ?? null,
     },
     version: {

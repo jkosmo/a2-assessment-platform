@@ -227,6 +227,9 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
             select: {
               id: true,
               versionNo: true,
+              // #1177 skive 2: teksten i versjonen (porten og eksporten leser den).
+              title: true,
+              description: true,
               versionMajor: true,
               versionMinor: true,
               taskText: true,

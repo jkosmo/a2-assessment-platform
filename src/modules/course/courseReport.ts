@@ -2,6 +2,7 @@ import { courseRepository } from "./courseRepository.js";
 import { resolveCourseAudience } from "./cohortStatusService.js";
 import { findUserIdsInDepartment, findUsersByIds } from "../../repositories/userRepository.js";
 import { localizeContentText } from "../../i18n/content.js";
+import { publishedModuleTitle } from "../content/moduleTitle.js";
 import type { SupportedLocale } from "../../i18n/locale.js";
 import type { ReportFilters } from "../reporting/types.js";
 import { effectiveCourseIds } from "../reporting/scopeRules.js";
@@ -227,7 +228,7 @@ export async function getCourseReport(
         const enrolledUsers = participantIds.size;
         return {
           moduleId: cm.moduleId,
-          moduleTitle: localizeContentText(locale, cm.module.title) ?? cm.module.title,
+          moduleTitle: localizeContentText(locale, publishedModuleTitle(cm.module)) ?? publishedModuleTitle(cm.module),
           sortOrder: cm.sortOrder,
           passedUsers,
           enrolledUsers,

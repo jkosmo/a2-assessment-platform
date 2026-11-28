@@ -3,6 +3,7 @@ import type { ReportFilters } from "../reporting/types.js";
 import { findModuleProgress, type ModuleProgressInput } from "./moduleCredit.js";
 import { sectionAvailableWhere } from "./sectionAvailability.js";
 import { publishedSectionTitle, publishedSectionTitleSelect } from "./sectionTitle.js";
+import { publishedModuleTextSelect } from "../content/moduleTitle.js";
 import { countCertificateHolders, loadSectionReadRules, readCountsForCurrentVersion, type SectionSnapshot } from "./courseVersioning.js";
 import type { LearnerContentTx } from "../../db/contentLock.js";
 
@@ -504,7 +505,8 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
             // bevisporten. Uten feltet kunne den ikke filtrere arkiverte moduler, og en arkivert
             // modul i et publisert kurs gjorde kravet uoppfyllelig — nøyaktig feilen #945
             // rettet i porten, som sto igjen her.
-            include: { module: { select: { id: true, title: true, archivedAt: true } } },
+            // #1177 skive 2: rapporten viser den nyeste publiserte versjonens tittel.
+            include: { module: { select: { id: true, ...publishedModuleTextSelect, archivedAt: true } } },
           },
         },
       });

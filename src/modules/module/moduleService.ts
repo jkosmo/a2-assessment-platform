@@ -14,6 +14,19 @@ import {
 } from "../../repositories/moduleRepository.js";
 import { queryLatestSubmissionsForModules } from "../submission/submissionRepository.js";
 import { withShownVersions, type ModuleReader } from "./participantModuleVersion.js";
+import { moduleVersionText } from "../content/moduleTitle.js";
+
+/**
+ * #1177 skive 2: en deltaker ser tittelen og beskrivelsen i versjonen hen ser (den publiserte, eller den kurset har låst, #1140).
+ * Forfatteren og administratoren ser arbeidstittelen. Versjonens rå tekst sendes ikke med (den er et lokalisert kart).
+ */
+function shownModuleText(
+  module: { title: string; description: string | null; activeVersion: { title: string | null; description: string | null } | null },
+  participantFacing: boolean,
+) {
+  return participantFacing ? moduleVersionText(module.activeVersion, module) : { title: module.title, description: module.description };
+}
+
 
 // #962: settet bor nå i `src/auth/roleSets.ts`, sammen med de nitten andre rollesjekkene. Det er
 // UENDRET — poenget med flyttingen er at man skal kunne lese hele policyen ett sted og se hvor
@@ -82,13 +95,14 @@ function briefFields(
  * den rå `rubricVersion` (med skjulte kriterier) tas ut for alle: det eneste som sendes av
  * kriteriene, er `assessmentCriteria`, bygget av `buildParticipantCriteria`.
  */
-function versionFields<V extends { assessorExpectedContent?: unknown; rubricVersion?: { criteriaJson: string } | null }>(
+function versionFields<V extends { assessorExpectedContent?: unknown; rubricVersion?: { criteriaJson: string } | null; title?: unknown; description?: unknown }>(
   activeVersion: V | null,
   locale: SupportedLocale,
   participantFacing: boolean,
 ) {
   if (!activeVersion) return { activeVersion, assessmentCriteria: [] };
-  const { rubricVersion, assessorExpectedContent, ...rest } = activeVersion;
+  // #1177 skive 2: versjonens rå tekst (et lokalisert kart) sendes ikke med; modulens `title`/`description` er den viste.
+  const { rubricVersion, assessorExpectedContent, title: _title, description: _description, ...rest } = activeVersion;
   return {
     activeVersion: participantFacing ? rest : { ...rest, assessorExpectedContent },
     assessmentCriteria: buildParticipantCriteria(rubricVersion?.criteriaJson, locale),
@@ -109,17 +123,20 @@ export async function listModules(
   const modules = reader ? await withShownVersions(published, reader, options.courseId) : published;
 
   if (!userId) {
-    return modules.map((module) => ({
+    return modules.map((module) => {
+      const text = shownModuleText(module, participantFacing);
+      return {
       ...module,
       ...versionFields(module.activeVersion, locale, participantFacing),
-      title: localizeContentText(locale, module.title) ?? module.title,
-      description: localizeContentText(locale, module.description),
+      title: localizeContentText(locale, text.title) ?? text.title,
+      description: localizeContentText(locale, text.description),
       ...briefFields(module.activeVersion, locale),
       ...(participantFacing ? {} : { assessorExpectedContent: localizeContentText(locale, module.activeVersion?.assessorExpectedContent) }),
       submissionSchema: submissionSchemaCodec.parse(module.activeVersion?.submissionSchemaJson),
       assessmentPolicy: assessmentPolicyCodec.parse(module.activeVersion?.assessmentPolicyJson),
       assessmentMode: module.activeVersion?.assessmentMode ?? null,
-    }));
+      };
+    });
   }
 
   const moduleIds = modules.map((m) => m.id);
@@ -150,11 +167,12 @@ export async function listModules(
 
   const mapped = modules.map((module) => {
     const latest = latestByModule.get(module.id);
+    const text = shownModuleText(module, participantFacing);
     return {
       ...module,
       ...versionFields(module.activeVersion, locale, participantFacing),
-      title: localizeContentText(locale, module.title) ?? module.title,
-      description: localizeContentText(locale, module.description),
+      title: localizeContentText(locale, text.title) ?? text.title,
+      description: localizeContentText(locale, text.description),
       ...briefFields(module.activeVersion, locale),
       ...(participantFacing ? {} : { assessorExpectedContent: localizeContentText(locale, module.activeVersion?.assessorExpectedContent) }),
       submissionSchema: submissionSchemaCodec.parse(module.activeVersion?.submissionSchemaJson),
@@ -195,11 +213,12 @@ export async function getModuleById(
   const reader = shownVersionReader(roles, participantFacing, options.userId, options.groupIds);
   const module = reader ? (await withShownVersions([found], reader, options.courseId))[0]! : found;
 
+  const text = shownModuleText(module, participantFacing);
   return {
     ...module,
     ...versionFields(module.activeVersion, locale, participantFacing),
-    title: localizeContentText(locale, module.title) ?? module.title,
-    description: localizeContentText(locale, module.description),
+    title: localizeContentText(locale, text.title) ?? text.title,
+    description: localizeContentText(locale, text.description),
     ...briefFields(module.activeVersion, locale),
     ...(participantFacing ? {} : { assessorExpectedContent: localizeContentText(locale, module.activeVersion?.assessorExpectedContent) }),
     assessmentMode: module.activeVersion?.assessmentMode ?? null,

@@ -1,4 +1,22 @@
 import { localizeContentText } from "../../i18n/content.js";
+import type { SupportedLocale } from "../../i18n/locale.js";
+import { moduleVersionText } from "../content/moduleTitle.js";
+/** #1177 skive 2: modulens tekst i versjonen innleveringen står på (reserve: modulens, for en versjon fra gammel kode). */
+function workspaceModuleText(
+  sub: {
+    module: { id: string; title: string; description: string | null };
+    moduleVersion: { title?: string | null; description?: string | null };
+  },
+  locale: SupportedLocale,
+) {
+  const text = moduleVersionText({ title: sub.moduleVersion.title ?? null, description: sub.moduleVersion.description ?? null }, sub.module);
+  return {
+    id: sub.module.id,
+    title: localizeContentText(locale, text.title) ?? text.title,
+    description: localizeContentText(locale, text.description ?? null) ?? text.description,
+  };
+}
+
 import { normalizeLocale } from "../../i18n/locale.js";
 
 import { withDerivedMcqPassFail } from "../assessment/mcqPassRule.js";
@@ -25,7 +43,7 @@ export type ManualReviewWorkspaceRecord = {
     user: { id: string; name: string; email: string; department: string | null };
     module: { id: string; title: string; description: string | null };
     // #1005: modus + policy leses med, slik at «bestod flervalgsdelen?» kan utledes her.
-    moduleVersion: { id: string; assessmentMode?: AssessmentModeType | null; assessmentPolicyJson?: string | null };
+    moduleVersion: { id: string; assessmentMode?: AssessmentModeType | null; assessmentPolicyJson?: string | null; title?: string | null; description?: string | null };
     mcqAttempts: unknown[];
     llmEvaluations: unknown[];
     decisions: unknown[];
@@ -78,14 +96,10 @@ export function toManualReviewWorkspaceView(workspace: ManualReviewWorkspaceReco
         deliveryType: sub.deliveryType,
         responseJson: sub.responseJson,
         user: sub.user,
-        module: {
-          id: sub.module.id,
-          title: localizeContentText(normalizedLocale, sub.module.title) ?? sub.module.title,
-          description:
-            localizeContentText(normalizedLocale, sub.module.description ?? null) ??
-            sub.module.description,
-        },
-        moduleVersion: sub.moduleVersion,
+        // #1177 skive 2 (valgt under byggingen): vurdereren leser oppgaven i versjonen deltakeren leverte på, og ser den
+        // versjonens tittel og beskrivelse. Køene viser den nyeste publiserte.
+        module: workspaceModuleText(sub, normalizedLocale),
+        moduleVersion: { id: sub.moduleVersion.id, assessmentMode: sub.moduleVersion.assessmentMode, assessmentPolicyJson: sub.moduleVersion.assessmentPolicyJson },
         rawText: typeof parsedResponse.response === "string" ? parsedResponse.response : null,
         reflectionText:
           typeof parsedResponse.reflection === "string" ? parsedResponse.reflection : null,

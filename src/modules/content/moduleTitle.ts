@@ -25,3 +25,39 @@ export function moduleVersionText(
 
 /** Utvalget en versjon trenger for `moduleVersionText`. */
 export const moduleVersionTextSelect = { title: true, description: true } as const;
+
+/**
+ * #1177 skive 2 (produkteier 28.11, spørsmål 1): administratorens rapporter og vurderingskøene viser den NYESTE PUBLISERTE
+ * versjonens tekst (én modul, ett navn i en rapport), også for en arkivert modul. «Nyeste» er høyeste `versionNo` med
+ * `publishedAt` satt. Spres inn i et `module`-utvalg: `module: { select: { id: true, ...publishedModuleTextSelect } }`.
+ */
+export const publishedModuleTextSelect = {
+  title: true,
+  description: true,
+  versions: {
+    where: { publishedAt: { not: null } },
+    orderBy: { versionNo: "desc" },
+    take: 1,
+    select: { title: true, description: true },
+  },
+} as const;
+
+/** Tittelen i den nyeste publiserte versjonen; uten publisert versjon (eller en fra gammel kode) modulens. */
+export function publishedModuleTitle(module: {
+  title: string;
+  description: string | null;
+  versions: Array<{ title: string | null; description: string | null }>;
+}): string {
+  return moduleVersionText(module.versions[0] ?? null, module).title;
+}
+
+/**
+ * #1177 skive 2 (produkteier 28.11, spørsmål 1): der det finnes en innlevering, ser DELTAKEREN tittelen i versjonen hen leverte på
+ * (resultater, e-post om vurdering, manuell vurdering og anke).
+ */
+export function submissionModuleTitle(submission: {
+  module: { title: string; description: string | null };
+  moduleVersion: { title: string | null; description: string | null } | null;
+}): string {
+  return moduleVersionText(submission.moduleVersion, submission.module).title;
+}

@@ -26,6 +26,7 @@ import type { CourseDetail, CourseSequenceItem } from "../modules/course/index.j
 import { queryLatestSubmissionsForModules } from "../modules/submission/submissionRepository.js";
 import { hasCertificateBackground } from "../modules/platformConfig/certificateBackgroundService.js";
 import { discussionsRouter } from "./discussions.js";
+import { findCourseShownModuleTexts } from "../modules/module/participantModuleVersion.js";
 
 const coursesRouter = Router();
 
@@ -239,6 +240,20 @@ coursesRouter.get("/:courseId", async (request, response, next) => {
     // #958: deltakerdøra. Seksjoner deltakeren ikke kan åpne er allerede filtrert bort, og hvert
     // element bærer et ferdig avgjort `available` — ruta har ikke lenger noen egen regel å glemme.
     const courseItems = await courseRepository.findCourseItemsForParticipant(course.id);
+    // #1177 skive 2: modulens tittel slik DETTE kurset viser den (den låste versjonen), for `items` og `modules` under.
+    const shownModuleText = await findCourseShownModuleTexts(course.id, [
+      ...new Set([
+        ...courseItems.flatMap((item) => {
+          const id = item.moduleId ?? item.module?.id;
+          return id ? [id] : [];
+        }),
+        ...course.modules.map((cm) => cm.moduleId),
+      ]),
+    ]);
+    const moduleTitleFor = (moduleId: string, fallback: string | undefined) => {
+      const raw = shownModuleText.get(moduleId)?.title ?? fallback ?? moduleId;
+      return localizeContentText(locale, raw) ?? raw;
+    };
     // #1156: lesinger fra alle kurs med seksjonen, etter samme regel som porten for kursbevis. Kurset er synlig for deltakeren
     // (døra over), så en lesing gjort et annet sted teller her.
     const credit = await findSectionReadCredit(prisma, {
@@ -307,7 +322,7 @@ coursesRouter.get("/:courseId", async (request, response, next) => {
         sortOrder: item.sortOrder,
         moduleId,
         courseItemId: item.id,
-        title: localizeContentText(locale, item.module?.title ?? "") ?? item.module?.title ?? moduleId,
+        title: moduleTitleFor(moduleId, item.module?.title),
         moduleStatus,
         // #934 skive 5a-3: «ta den på nytt» fra kurset, så modulsiden ikke leser siste vedtak og tror den er ferdig.
         ...(moduleStatus === "REVISED_RETAKE_REQUIRED" ? { retakeRequired: true as const } : {}),
@@ -365,7 +380,7 @@ coursesRouter.get("/:courseId", async (request, response, next) => {
         .map((cm) => ({
           moduleId: cm.moduleId,
           sortOrder: cm.sortOrder,
-          title: localizeContentText(locale, cm.module.title) ?? cm.module.title,
+          title: moduleTitleFor(cm.moduleId, cm.module.title),
           // #997: samme tre-deling som i `items` over — én regel, to steder som viser den.
           moduleStatus: moduleStatusOf(cm.moduleId),
         })),
