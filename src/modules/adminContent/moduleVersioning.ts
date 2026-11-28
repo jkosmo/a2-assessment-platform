@@ -297,7 +297,11 @@ export async function findModulesPublishedBefore(client: Pick<DbTransactionClien
  * En modul som allerede ligger i kurset, står urørt: kravet senkes aldri, og heves bare av en hovedversjon. Kalles der
  * elementene skrives (`setCourseItems`, `setCourseModules` og kursskjemaet), i samme transaksjon.
  */
-export async function syncModuleRequirements(locked: ContentWriteTx, courseId: string): Promise<void> {
+/**
+ * `requirementsFrom` (produkteier 28.11.2026, «Dupliser kurs»): et kurs som lages som kopi, tar kildens krav for hver modul i
+ * stedet for modulens nåværende hovedversjon. Ellers kunne et eldre bestått telle i kilden, men ikke i kopien.
+ */
+export async function syncModuleRequirements(locked: ContentWriteTx, courseId: string, options: { requirementsFrom?: string } = {}): Promise<void> {
   const items = await locked.courseItem.findMany({
     where: { courseId, itemType: "MODULE", moduleId: { not: null } },
     select: { moduleId: true },
@@ -308,9 +312,15 @@ export async function syncModuleRequirements(locked: ContentWriteTx, courseId: s
   const known = new Set(existing.map((row) => row.moduleId));
   const missing = [...new Set(moduleIds)].filter((id) => !known.has(id));
   if (missing.length === 0) return;
+  const inherited = options.requirementsFrom
+    ? new Map((await locked.courseModuleRequirement.findMany({
+        where: { courseId: options.requirementsFrom, moduleId: { in: missing } },
+        select: { moduleId: true, minModuleMajor: true },
+      })).map((row) => [row.moduleId, row.minModuleMajor]))
+    : new Map<string, number>();
   const data: Array<{ courseId: string; moduleId: string; minModuleMajor: number }> = [];
   for (const moduleId of missing) {
-    data.push({ courseId, moduleId, minModuleMajor: await currentModuleMajor(locked, moduleId) });
+    data.push({ courseId, moduleId, minModuleMajor: inherited.get(moduleId) ?? await currentModuleMajor(locked, moduleId) });
   }
   await locked.courseModuleRequirement.createMany({ data });
 }

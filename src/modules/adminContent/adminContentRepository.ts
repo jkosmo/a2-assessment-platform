@@ -66,6 +66,8 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
         select: {
           id: true,
           title: true,
+          // #1153: «Kopi av …» og antallet kopier, regnet fra radene (`copyLinksFor`).
+          copiedFromId: true,
           certificationLevel: true,
           archivedAt: true,
           updatedAt: true,
@@ -606,6 +608,8 @@ export function createAdminContentWriter(client: ContentWriteTx) {
       scopeMaxWords?: number | null;
       validFrom?: Date;
       validTo?: Date;
+      /** #1153: bare fra `createModule`, som har slått den opp. */
+      copiedFromId?: string;
     }) {
       return client.module.create({
         data,

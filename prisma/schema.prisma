@@ -276,10 +276,17 @@ model Module {
   // #934 skive 5a-2: beståtte per innlevering, og den laveste hovedversjonen som teller per kurs.
   modulePasses           ModulePass[]
   courseRequirements     CourseModuleRequirement[]
+  // #1153 (doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md): elementet denne er en kopi av. Settes bare når raden lages, og endres
+  // aldri. SetNull: originalen kan slettes (også av slettejobben, #1152) uten å røre kopien, og kopien holder ikke originalen igjen.
+  // I motsetning til `archivedWithCourseId` med fremmednøkkel, så en slettet original aldri står som en død id.
+  copiedFromId                  String?
+  copiedFrom                    Module?                 @relation("ModuleCopies", fields: [copiedFromId], references: [id], onDelete: SetNull)
+  copies                        Module[]                @relation("ModuleCopies")
 
   @@index([archivedWithCourseId])
   // #1152 skive 4b: listene over arkiverte og slettejobben spør etter det som er arkivert.
   @@index([archivedAt])
+  @@index([copiedFromId])
 }
 
 // Whether a module bundles a free-text submission (LLM-graded) plus MCQ, or is MCQ-only
@@ -780,9 +787,16 @@ model Course {
   // (test/course-draft-guard.test.js) finner enhver bruk av ordet `courseDraft` utenfor fila som eier tabellen, også
   // `include: { courseDraft: true }`. `draft` brukes til annet i koden og kunne ikke vært søkt etter.
   courseDraft        CourseDraft?
+  // #1153 (doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md): elementet denne er en kopi av. Settes bare når raden lages, og endres
+  // aldri. SetNull: originalen kan slettes (også av slettejobben, #1152) uten å røre kopien, og kopien holder ikke originalen igjen.
+  // I motsetning til `archivedWithCourseId` med fremmednøkkel, så en slettet original aldri står som en død id.
+  copiedFromId                  String?
+  copiedFrom                    Course?                 @relation("CourseCopies", fields: [copiedFromId], references: [id], onDelete: SetNull)
+  copies                        Course[]                @relation("CourseCopies")
 
   // #1152 skive 4b: listene over arkiverte og slettejobben spør etter det som er arkivert.
   @@index([archivedAt])
+  @@index([copiedFromId])
 }
 
 // #1140 etappe 2 (doc/design/PLAN_1140_E2.md): utkastet til et PUBLISERT kurs. «Lagre» i kursbyggeren skriver hit, og ingenting
@@ -1066,10 +1080,17 @@ model CourseSection {
   courseItems     CourseItem[]
   reads           CourseSectionRead[]
   assets          SectionAsset[]
+  // #1153 (doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md): elementet denne er en kopi av. Settes bare når raden lages, og endres
+  // aldri. SetNull: originalen kan slettes (også av slettejobben, #1152) uten å røre kopien, og kopien holder ikke originalen igjen.
+  // I motsetning til `archivedWithCourseId` med fremmednøkkel, så en slettet original aldri står som en død id.
+  copiedFromId                  String?
+  copiedFrom                    CourseSection?                 @relation("SectionCopies", fields: [copiedFromId], references: [id], onDelete: SetNull)
+  copies                        CourseSection[]                @relation("SectionCopies")
 
   @@index([archivedWithCourseId])
   // #1152 skive 4b: listene over arkiverte og slettejobben spør etter det som er arkivert.
   @@index([archivedAt])
+  @@index([copiedFromId])
 }
 
 // Media-asset (bilde) for en læringsseksjon (#483/F4). Binæren ligger i Azure Blob

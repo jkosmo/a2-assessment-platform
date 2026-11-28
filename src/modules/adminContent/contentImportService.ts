@@ -203,7 +203,8 @@ async function persistStagedSection(
   // it read towards their certificate.
   //
   // The gate state is returned now, exactly as `importModulePayload` already does for modules.
-  options?: { draft?: boolean; agent?: AgentAuthoringContext },
+  // #1153: seksjonen dette er en kopi av (bare der regelen sier det; se `resolveCopiedFrom`).
+  options?: { draft?: boolean; agent?: AgentAuthoringContext; copiedFromId?: string | null },
 ): Promise<{ sectionId: string; heldBackByTranslationGate: boolean }> {
   // #1163: bar fila et utkast over den publiserte versjonen, og seksjonen skal publiseres (kursimporten «nytt kurs»), blir den
   // publiserte versjonen v1 (aktiv, gjennom porten som før) og utkastet v2, upublisert over. Uten dette ville utkastet gått rett
@@ -217,6 +218,7 @@ async function persistStagedSection(
       actorId,
       draft: options?.draft,
       agent: options?.agent,
+      copiedFromId: options?.copiedFromId,
     },
     tx,
   );
@@ -312,6 +314,8 @@ async function importModulePayload(
     // satt. Brukes av in-app dupliseringen — kopien skal alltid være utkast inntil
     // forfatter eksplisitt publiserer. Default true bevarer fil-import-flytens atferd.
     autoPublish?: boolean;
+    // #1153: modulen dette er en kopi av. Brukes bare når en ny modul lages (`createNew`), aldri for `replaceExisting`.
+    copiedFromId?: string | null;
   },
   // #796: the whole module graph is built on this single transaction client, so a failure partway
   // through rolls back every row (no standalone module / partial versions / missing audit).
@@ -340,6 +344,7 @@ async function importModulePayload(
         ? serializeLocalized(payload.module.certificationLevel as LocalizedText)
         : undefined,
       actorId: options.actorId,
+      copiedFromId: options.copiedFromId,
     }, tx);
     moduleId = newModule.id;
   }
@@ -466,6 +471,9 @@ export async function importModuleFromEnvelope(
     autoPublish?: boolean;
     // AA-5 (#653): agent-orchestrated imports carry a trace in the audit metadata.
     agent?: AgentAuthoringContext;
+    // #1153: kalleren er et agent-token (`request.context.agentToken`). Da kobles ingen kopi: agenten lager nytt innhold. Ikke
+    // `agent` over, som er revisjonsloggens spor og sendes for alle.
+    viaAgentToken?: boolean;
   },
 ): Promise<{ moduleId: string; moduleVersionId: string; heldBackByTranslationGate: boolean; published: boolean }> {
   // #995: returtypen strupte flagget som faktisk ble returnert i runtime (den eksisterende
@@ -482,7 +490,9 @@ export async function importModuleFromEnvelope(
   // #934 skive 4a: innholdslåsen er det første transaksjonen gjør.
   return runContentWrite(
     async (tx) => {
-      const result = await importModulePayload(moduleEnvelope, options, tx);
+      // #1153: «Dupliser» og en fil fra denne installasjonen kobler kopien til originalen. Ikke en agent (den lager nytt innhold).
+      const copiedFromId = options.mode === "createNew" && !options.viaAgentToken ? envelope.origin?.moduleId ?? null : null;
+      const result = await importModulePayload(moduleEnvelope, { ...options, copiedFromId }, tx);
       await recordAuditEvent(
         {
           entityType: auditEntityTypes.module,
@@ -609,6 +619,8 @@ export async function importSectionFromEnvelope(
     mode: ImportMode;
     targetSectionId?: string;
     agent?: AgentAuthoringContext;
+    // #1153: kalleren er et agent-token; da kobles ingen kopi (som modulimporten).
+    viaAgentToken?: boolean;
     // #937: sann når konvolutten ble laget av OSS rundt et fragment forfatteren lastet opp, ikke av
     // eksportøren. Da er `exportedAt` importtidspunktet — ikke et eksporttidspunkt.
     envelopeSynthesized?: boolean;
@@ -659,6 +671,8 @@ export async function importSectionFromEnvelope(
           ({ sectionId } = await persistStagedSection(tx, staged, options.actorId, {
             draft: true,
             agent: options.agent,
+            // #1153: som modulimporten — `origin` fra fila, bare for en ny seksjon, ikke med agent-token.
+            copiedFromId: options.viaAgentToken ? null : envelope.origin?.sectionId ?? null,
           }));
         }
 
@@ -993,6 +1007,8 @@ export async function importCourseFromEnvelope(
                 : null,
               sortOrder: payload.course.sortOrder ?? undefined,
               actorId: options.actorId,
+              // #1153: et kurs eksportert fra denne installasjonen og importert som nytt, er en kopi av det.
+              copiedFromId: payload.course.origin?.courseId ?? null,
             },
             tx,
           );
@@ -1051,13 +1067,14 @@ export async function importCourseFromEnvelope(
               const copy = stagedCopies.get(i);
               const newId = target.replace.newId;
               if (copy) {
-                const persisted = await persistStagedSection(tx, copy, options.actorId, { draft: false });
+                // #1153 (avgjørelse 5): kopien som erstatter en annens seksjon, kobles til originalen.
+                const persisted = await persistStagedSection(tx, copy, options.actorId, { draft: false, copiedFromId: target.targetId });
                 if (persisted.heldBackByTranslationGate) {
                   throw new DomainRuleError("replacement_not_publishable", `The live version of section ${target.targetId} cannot be republished as your copy (publish gate).`, { type: "SECTION", id: target.targetId });
                 }
                 await appendInactiveSectionVersion(tx, staged, newId);
               } else {
-                await persistStagedSection(tx, staged, options.actorId, { draft: true });
+                await persistStagedSection(tx, staged, options.actorId, { draft: true, copiedFromId: target.targetId });
               }
               // «Lest» følger med til kopien, i dette kurset.
               // #1156: den seneste lesingen per deltaker fra ALLE kurs, slik dette kurset teller den (`findSectionReadCredit`: en
@@ -1086,14 +1103,15 @@ export async function importCourseFromEnvelope(
               const live = target.replace.liveModule;
               let newModuleId: string;
               if (live) {
-                const copy = await importModulePayload(live, { actorId: options.actorId, mode: "createNew", autoPublish: true }, tx);
+                // #1153 (avgjørelse 5): kopien som erstatter en annens modul, kobles til originalen.
+                const copy = await importModulePayload(live, { actorId: options.actorId, mode: "createNew", autoPublish: true, copiedFromId: target.targetId }, tx);
                 if (!copy.published) {
                   throw new DomainRuleError("replacement_not_publishable", `The live version of module ${target.targetId} cannot be republished as your copy (publish gate).`, { type: "MODULE", id: target.targetId });
                 }
                 const next = await importModulePayload(entry.module, { actorId: options.actorId, mode: "replaceExisting", targetModuleId: copy.moduleId, autoPublish: false }, tx);
                 newModuleId = next.moduleId;
               } else {
-                newModuleId = (await importModulePayload(entry.module, { actorId: options.actorId, mode: "createNew", autoPublish: false }, tx)).moduleId;
+                newModuleId = (await importModulePayload(entry.module, { actorId: options.actorId, mode: "createNew", autoPublish: false, copiedFromId: target.targetId }, tx)).moduleId;
               }
               courseItemInputs.push({ type: "MODULE", moduleId: newModuleId });
               importedModuleIds.push(newModuleId);
@@ -1209,14 +1227,16 @@ export async function importCourseFromEnvelope(
             if (entry.type === "SECTION") {
               const staged = stagedSections.get(i);
               if (!staged) throw new Error("Internal: section was not staged before the import transaction.");
-              const persisted = await persistStagedSection(tx, staged, options.actorId);
+              // #1153: et nytt kurs fra fil kobler elementene til originalene (`origin` per element) når de finnes her. «Erstatt fra
+              // fil» (`replaceExisting`) lager erstatninger av kursets eget innhold, ikke kopier: ingen kobling.
+              const persisted = await persistStagedSection(tx, staged, options.actorId, { copiedFromId: options.mode === "createNew" ? entry.origin?.sectionId ?? null : null });
               // A held-back section has no active version, so publishing the course around it would
               // ship a blank page the participant can still mark as read. Same rule as modules.
               if (persisted.heldBackByTranslationGate) anyContentHeldBack = true;
               courseItemInputs.push({ type: "SECTION", sectionId: staged.sectionId });
               sectionCount += 1;
             } else {
-              const imported = await importModulePayload(entry.module, { actorId: options.actorId, mode: "createNew" }, tx);
+              const imported = await importModulePayload(entry.module, { actorId: options.actorId, mode: "createNew", copiedFromId: options.mode === "createNew" ? entry.origin?.moduleId ?? null : null }, tx);
               if (imported.heldBackByTranslationGate || (courseWantsPublish && !imported.published)) anyContentHeldBack = true;
               if (!imported.published) anyModuleUnpublished = true;
               courseItemInputs.push({ type: "MODULE", moduleId: imported.moduleId });

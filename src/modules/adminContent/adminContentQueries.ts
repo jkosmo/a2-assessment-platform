@@ -9,6 +9,7 @@ import { createRetentionContext, evaluateArchivedItems, type ArchivedRetention }
 import { decodeLocalizedText, safeParseJson, mapMcqSetVersion } from "./adminContentProjections.js";
 import { DomainRuleError, ValidationError } from "../../errors/AppError.js";
 import { getAssessmentRules } from "../../config/assessmentRules.js";
+import { copyLinksFor } from "../content/copiedFrom.js";
 
 // v1.2.20 (#460): "published_with_draft" skiller mellom (a) modul som aldri har vært
 // publisert (unpublished_draft) og (b) modul som er live med eldre publisert versjon
@@ -55,9 +56,14 @@ export async function listLibraryModules(
     ? await evaluateArchivedItems(await createRetentionContext(), "MODULE", archivedIds)
     : new Map<string, ArchivedRetention>();
 
+  // #1153: originalen og antallet kopier, fra radene over (også de arkiverte), uten nye spørringer.
+  const copies = copyLinksFor(modules, (module) => localizeContentText(locale, module.title) ?? module.title);
+
   return modules.map((module) => ({
     id: module.id,
     title: localizeContentText(locale, module.title) ?? module.title,
+    copiedFrom: copies.get(module.id)?.copiedFrom ?? null,
+    copyCount: copies.get(module.id)?.copyCount ?? 0,
     // #894: hvilke språk tittelen finnes på. Lista viser «nn mangler» av dette — og en ren
     // streng gir [], altså «skrevet på ett språk, ikke oversatt».
     titleLocales: localesPresent(module.title),
@@ -437,6 +443,8 @@ export async function buildSectionExportEnvelope(
     exportedAt: new Date().toISOString(),
     exportedBy: exportedBy.userId ?? null,
     exportedByEmail: exportedBy.email ?? null,
+    // #1153: opphavet, så en import på denne installasjonen (også «Dupliser») kobler kopien til seksjonen.
+    origin: { sectionId },
     scope: "section",
     section,
   };
@@ -511,6 +519,8 @@ export async function buildModuleExportEnvelope(
     exportedAt: new Date().toISOString(),
     exportedBy: exportedBy.userId ?? null,
     exportedByEmail: exportedBy.email ?? null,
+    // #1153: opphavet, så en import på denne installasjonen (også «Dupliser») kobler kopien til modulen.
+    origin: { moduleId },
     scope: "module",
     module: {
       module: {

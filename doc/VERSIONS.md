@@ -2,6 +2,39 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.195.0 - 2026-11-28
+
+**#1153: kopier husker opphavet** (etappe 5, den siste, i #1148; doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md, planlest; produkteier
+28.11.2026, doc/DECISIONS.md «Kopier husker opphavet», 1–6 som anbefalt) **og «Dupliser kurs» tar kildens modulkrav** (DECISIONS
+#1169 punkt 10).
+
+- **Databasen:** `copiedFromId` på `Module`, `CourseSection` og `Course`, selvrelasjon med `ON DELETE SET NULL` og indeks. Én
+  migrering, bare tillegg (`20261128190000_content_copied_from`). Ingen tilbakefylling: opphavet til eksisterende kopier er ukjent.
+- **Når koblingen settes:** bare når en rad lages, av `createModule`, `createSection` og `createCourse`, som slår id-en opp i samme
+  transaksjon (`resolveCopiedFrom`): en id som ikke finnes her, eller som hører til en annen type, gir ingen kobling og ingen feil.
+  - import fra fil med `createNew` (modul, seksjon, og elementene i et nytt kurs): modul- og seksjonseksporten har nå `origin` på
+    konvolutten (`{ moduleId }` / `{ sectionId }`), og «Dupliser» av modul og seksjon er en slik import;
+  - «Dupliser kurs» (`duplicateCourse`);
+  - «Oppdater kurs» som bytter ut en annens element med en kopi (avgjørelse 5).
+  - Ikke: `replaceExisting`, `updateExisting` (med unntaket over), og en import med agent-token (`viaAgentToken`; `agent`-feltet i
+    ruta er revisjonsloggens spor og sendes for alle, så det kunne ikke brukes).
+  - Vakt: `test/copied-from-writer-guard.test.js` — ingen `update`/`updateMany`/`upsert` nevner feltet.
+- **Det som vises:** listene (kurs, modul, seksjon) har «Kopi av «…»» under navnet, med lenke, og originalen «2 kopier» (arkiverte
+  kopier telles ikke). Hodet viser «Kopi av «…»» og «Kopiert til: «…», «…»». En arkivert original står med «(arkivert)». En slettet
+  original gir ingenting. Tjeneren regner listene i minnet fra radene den alt henter (`copyLinksFor`), uten nye spørringer;
+  detaljen gjør to små (`findCopyDetail`). Navnet er på visningsspråket (også i seksjonslista, som ellers sender lagret tekst).
+- **«Dupliser kurs», modulkravet:** kopien krever samme hovedversjon av hver modul som kilden (`syncModuleRequirements` med
+  `requirementsFrom`), ikke modulens nåværende. Før kunne et eldre bestått telle i kilden, men ikke i kopien (kjent mangel i 2.191.0).
+- **Tester:** `test/m2-content-copied-from-1153.test.ts` (7, også «Importer som nytt kurs» og «Erstatt fra fil»), utvidet `m2-course-update-import-1095` (kopien kobles til det den
+  erstattet), `m2-course-duplicate-1169` (+1, modulkravet), `test/e2e/copied-from-1153.spec.ts` (6), vakta.
+  **Mutasjoner:** 13 av 13 røde (modul- og seksjonsimporten ser bort fra `origin`, id-en slås ikke opp, agent-tokenet kobler,
+  arkiverte kopier telles, «Oppdater kurs» kobler ikke, modulkravet fra kilden, kursimporten kobler ikke kurset eller seksjonene,
+  «Erstatt fra fil» kobler; i klienten linja i lista, linja i hodet, «(arkivert)»).
+- **Gjennomgang (Claude-agent): GO.** Rettet: en test for «Importer som nytt kurs» (manglet), vakta ser alle `create`-kall som nevner
+  feltet (ikke bare én skriveform), og API-referansen sier at «Dupliser kurs» tar kildens krav og kobler kopien.
+- **Kjente mangler:** eldre filer uten `origin` (formatet `modules[]`, og elementer løftet ut av en kursfil) gir ingen kobling. En
+  kopi laget av gammel kode under utrullingen får ingen kobling. Filteret «Har kopier» kommer ikke nå (avgjørelse 4).
+
 ## 2.194.0 - 2026-11-28
 
 **#1155: de kjente manglene fra 2.158.1** — jobber som blir ferdige etter at forfatteren har gått videre. Bare klient.

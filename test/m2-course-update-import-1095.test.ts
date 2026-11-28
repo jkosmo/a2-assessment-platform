@@ -381,6 +381,13 @@ describe("#1095 oppdatere et publisert kurs fra en eksportfil", () => {
     }
     const byttet = svar.body.summary.replacedUnownedIds as Array<{ type: string; oldId: string; newId: string; oldArchived: boolean }>;
     expect(byttet.map((b) => [b.type, b.oldId, b.oldArchived])).toEqual([["SECTION", adminsSeksjon, true], ["SECTION", deltSeksjon, false], ["MODULE", adminsModul, true], ["SECTION", tittelSeksjon, true], ["SECTION", adminsUtkastId, true]]);
+    // #1153 (avgjørelse 5): hver kopi som erstatter en annens element, er koblet til elementet den erstattet.
+    for (const b of byttet) {
+      const rad = b.type === "MODULE"
+        ? await prisma.module.findUniqueOrThrow({ where: { id: b.newId }, select: { copiedFromId: true } })
+        : await prisma.courseSection.findUniqueOrThrow({ where: { id: b.newId }, select: { copiedFromId: true } });
+      expect(rad.copiedFromId, `${b.type} ${b.newId}`).toBe(b.oldId);
+    }
     // #1163: kopien av seksjonen der bare tittelen endret seg — v1 er det deltakerne så (med den gamle tittelen, aktiv), v2 fila.
     const tittelKopi = await prisma.courseSection.findUniqueOrThrow({ where: { id: byttet[3]!.newId }, select: { activeVersion: { select: { versionNo: true, title: true } }, versions: { orderBy: { versionNo: "asc" }, select: { title: true, publishedAt: true } } } });
     expect(tittelKopi.activeVersion?.versionNo).toBe(1);

@@ -46,6 +46,8 @@ import { generateLimiter } from "../middleware/rateLimiting.js";
 import { idempotency } from "../middleware/idempotency.js";
 import { respondWithAppError } from "./helpers/respondWithAppError.js";
 import { localesPresent } from "../i18n/content.js";
+import { localizeContentText } from "../i18n/content.js";
+import { copyLinksFor, findCopyDetail } from "../modules/content/copiedFrom.js";
 import { altTextWarnings } from "../modules/adminContent/altTextWarnings.js";
 
 const adminSectionsRouter = Router();
@@ -315,6 +317,7 @@ adminSectionsRouter.post("/import", idempotency("sections.import"), async (reque
       mode,
       targetSectionId: data.targetId,
       agent: { clientRef: data.clientRef, agentRunId: data.agentRunId },
+      viaAgentToken: Boolean(request.context?.agentToken),
       // #937: en innpakket fil har INGEN ekte `exportedAt` — vi satte importtidspunktet for å
       // tilfredsstille skjemaet. Uten dette flagget ville revisjonssporet vært bit for bit likt en
       // import av en ekte eksportpakke, og ingen kunne i ettertid sett at opphavsdataene var våre
@@ -400,12 +403,17 @@ adminSectionsRouter.get("/", async (request, response, next) => {
       actorUserId: request.context?.userId ?? "",
       roles: request.context?.roles ?? [],
     });
+    // #1153: originalen (navnet på visningsspråket) og antallet kopier, fra radene over.
+    const listLocale = requestLocale(request);
+    const copies = copyLinksFor(sections, (s) => localizeContentText(listLocale, s.title) ?? s.title);
     response.json({
       sections: sections.map((s) => {
         const courses = coursesBySection.get(s.id) ?? [];
         return {
           id: s.id,
           title: s.title,
+          copiedFrom: copies.get(s.id)?.copiedFrom ?? null,
+          copyCount: copies.get(s.id)?.copyCount ?? 0,
           // #894: hvilke språk tittelen finnes på — grunnlaget for «nn mangler» i lista. En ren
           // streng gir [], altså «skrevet på ett språk, ikke oversatt».
           titleLocales: localesPresent(s.title),
@@ -513,7 +521,9 @@ adminSectionsRouter.get("/:sectionId", async (request, response, next) => {
     });
     // #1163: publiseringsdialogen sier hvilke kurs som får den nye teksten — de aktive kursene seksjonen står i (som lista).
     const courses = (await findActiveCoursesForSections([section.id])).get(section.id) ?? [];
-    response.json({ section: { ...toDetail(section), canManage: manageable.has(section.id), courses } });
+    // #1153: opphavet og kopiene, for seksjonens hode.
+    const copyDetail = await findCopyDetail(prisma, "SECTION", section.id, (stored) => localizeContentText(requestLocale(request), stored) ?? stored);
+    response.json({ section: { ...toDetail(section), canManage: manageable.has(section.id), courses, ...copyDetail } });
   } catch (error) {
     next(error);
   }

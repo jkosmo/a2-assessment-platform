@@ -1,4 +1,7 @@
 import { createDateFormatter } from "./format-display.js";
+import { copyHeaderNoteHtml, copyListNoteHtml } from "/static/copy-origin.js";
+/** #1153: adressen til en modul, for «Kopi av». */
+const moduleHref = (id) => `/admin-content/module/${encodeURIComponent(id)}/conversation`;
 const formatDate = createDateFormatter(() => currentLocale);
 import { escapeHtml } from "./html-escape.js";
 import { createListPage } from "./list-page.js";
@@ -220,7 +223,8 @@ function getListPage() {
     search: { matches: (m, q) => (m.title ?? "").toLowerCase().includes(q) || m.id.toLowerCase().includes(q) },
     sort: { key: "title", dir: "asc", locale: () => currentLocale },
     columns: [
-      { key: "title", label: t("ui.name"), className: "col-name", sortValue: (m) => m.title ?? "", render: (m) => escapeHtml(m.title ?? m.id) },
+      // #1153: «Kopi av «…»» og antallet kopier under navnet.
+      { key: "title", label: t("ui.name"), className: "col-name", sortValue: (m) => m.title ?? "", render: (m) => escapeHtml(m.title ?? m.id) + copyListNoteHtml(m, { hrefFor: moduleHref, t, tf }) },
       // #894: hvilke språk tittelen MANGLER. Står ved siden av navnet fordi det er navnet det
       // gjelder — ikke modulens tilstand.
       { key: "lang", label: t("ui.lang.col"), className: "col-lang", sortValue: (m) => manglendeSpraak(m).length, render: (m) => spraakMerkeHtml(m, tf) },

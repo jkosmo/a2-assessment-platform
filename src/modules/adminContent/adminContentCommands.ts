@@ -1,4 +1,5 @@
 import { adminContentRepository, createAdminContentRepository, createAdminContentWriter } from "./adminContentRepository.js";
+import { resolveCopiedFrom } from "../content/copiedFrom.js";
 import { questionTypeOf, type McqQuestionType } from "../assessment/mcqQuestionTypes.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import { assertNotArchived, assertNotArchivedBeforeLock, deleteRequiresArchivedError } from "../content/archivedGuard.js";
@@ -92,6 +93,8 @@ type CreateModuleInput = {
   validFrom?: Date;
   validTo?: Date;
   actorId?: string;
+  /** #1153: modulen dette er en kopi av. Slås opp før raden lages (`resolveCopiedFrom`); finnes den ikke, ingen kobling. */
+  copiedFromId?: string | null;
 };
 
 type CreateBenchmarkExampleVersionInput = {
@@ -124,6 +127,7 @@ export async function createModule(input: CreateModuleInput, tx?: ContentWriteTx
 
   const run = async (client: ContentWriteTx) => {
     const repo = createAdminContentWriter(client);
+    const copiedFromId = await resolveCopiedFrom(client, "MODULE", input.copiedFromId);
     const created = await repo.createModule({
       title: input.title,
       description: input.description,
@@ -132,6 +136,7 @@ export async function createModule(input: CreateModuleInput, tx?: ContentWriteTx
       scopeMaxWords: input.scopeMaxWords,
       validFrom: input.validFrom,
       validTo: input.validTo,
+      ...(copiedFromId ? { copiedFromId } : {}),
     });
 
     await recordAuditEvent(
@@ -146,6 +151,7 @@ export async function createModule(input: CreateModuleInput, tx?: ContentWriteTx
           certificationLevel: created.certificationLevel ?? null,
           validFrom: created.validFrom?.toISOString() ?? null,
           validTo: created.validTo?.toISOString() ?? null,
+          ...(copiedFromId ? { copiedFromId } : {}),
         },
       },
       client,

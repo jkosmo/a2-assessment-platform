@@ -1627,7 +1627,11 @@ dialog::backdrop {
   border-radius: var(--radius-card); box-shadow: 0 6px 20px rgba(0,0,0,0.12);
 }
 /* #1169: «Mer» langt til venstre (telefon) — menyen åpner mot høyre i stedet for ut av skjermen (row-actions.js måler). */
-.row-more-menu.row-more-menu--start { right: auto; left: 0; }
+.row-more-menu/* #1153: «Kopi av «…»» og «2 kopier» under navnet, i listene og hodet. */
+.copy-origin-note { display: block; margin-top: 2px; font-size: 12px; color: var(--color-meta); font-weight: 400; }
+.copy-origin-note a { color: inherit; text-decoration: underline; }
+.form-page-copy-note { margin: 6px 0 0; }
+.row-more-menu--start { right: auto; left: 0; }
 .row-more-menu .row-action-btn { justify-content: flex-start; width: 100%; border-color: transparent; }
 /* #1169 (produkteier 28.11.2026): hovedhandlingen for tilstanden er en fylt knapp, så neste steg synes. */
 .row-action-btn.is-primary { background: var(--color-primary); border-color: var(--color-primary); color: #fff; }

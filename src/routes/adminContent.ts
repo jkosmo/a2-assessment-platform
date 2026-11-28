@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { mcqQuestionTypeFields, publishModuleVersionedBodySchema } from "../modules/adminContent/adminContentSchemas.js";
 import { prisma } from "../db/prisma.js";
 import { localizeContentText } from "../i18n/content.js";
+import { findCopyDetail } from "../modules/content/copiedFrom.js";
 import { findAffectedCourses, withVersionChoiceRights } from "../modules/course/courseVersioning.js";
 import { countCurrentModulePasses, hasValidModulePass } from "../modules/course/moduleCredit.js";
 import { publishModuleVersioned } from "../modules/course/versionedPublishService.js";
@@ -479,7 +480,9 @@ adminContentRouter.get("/modules/:moduleId/export", async (request, response) =>
       actorUserId: actorId,
       roles: request.context?.roles ?? [],
     });
-    response.json({ moduleExport: { ...bundle, canManage: manageable.has(request.params.moduleId) } });
+    // #1153: opphavet og kopiene, for modulens hode.
+    const copyDetail = await findCopyDetail(prisma, "MODULE", request.params.moduleId, (stored) => localizeContentText(requestLocale(request), stored) ?? stored);
+    response.json({ moduleExport: { ...bundle, canManage: manageable.has(request.params.moduleId), ...copyDetail } });
   } catch (error) {
     if (error instanceof AppError) {
       respondWithAppError(response, error);
@@ -548,6 +551,7 @@ adminContentRouter.post("/modules/import", idempotency("modules.import"), async 
       targetModuleId: data.targetId,
       autoPublish: data.autoPublish,
       agent: { clientRef: data.clientRef, agentRunId: data.agentRunId },
+      viaAgentToken: Boolean(request.context?.agentToken),
     });
     // AA-2 (#650): links + clientRef echo make the response agent-orchestrable.
     response.status(201).json({

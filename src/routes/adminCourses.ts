@@ -43,6 +43,7 @@ import { buildCourseExportEnvelope } from "../modules/adminContent/index.js";
 import { importCourseFromEnvelope } from "../modules/adminContent/contentImportService.js";
 import { localizedTextCodec } from "../codecs/localizedTextCodec.js";
 import { localizeContentText } from "../i18n/content.js";
+import { copyLinksFor, findCopyDetail } from "../modules/content/copiedFrom.js";
 import { localizeCourseCopy } from "../modules/adminContent/llmContentGenerationService.js";
 import { NotFoundError, AppError, ConflictError, DomainRuleError } from "../errors/AppError.js";
 import type { AdminCourseListItem, AdminCourseDetail } from "../modules/course/index.js";
@@ -252,9 +253,13 @@ adminCoursesRouter.get("/", async (request, response, next) => {
     const withDraft = await findCourseIdsWithDraft(prisma, courses.map((c) => c.id));
     // #1169 skive 4c: «Døp om» i lista starter fra navnet som blir publisert (utkastets tittel når et utkast har en).
     const draftTitles = withDraft.size > 0 ? await findCourseDraftTitles(prisma, [...withDraft]) : new Map<string, string>();
+    // #1153: originalen og antallet kopier, fra radene over (også de arkiverte).
+    const copies = copyLinksFor(courses, (c) => localizeContentText(locale, c.title) ?? c.title);
     const items: AdminCourseListItem[] = courses.map((c, i) => ({
       id: c.id,
       title: c.title,
+      copiedFrom: copies.get(c.id)?.copiedFrom ?? null,
+      copyCount: copies.get(c.id)?.copyCount ?? 0,
       ...(draftTitles.has(c.id) ? { draftTitle: draftTitles.get(c.id) } : {}),
       displayTitle: localizeContentText(locale, c.title) ?? c.title,
       description: c.description,
@@ -498,6 +503,8 @@ adminCoursesRouter.get("/:courseId", async (request, response, next) => {
         moduleTitle: cm.module.title,
         moduleArchivedAt: cm.module.archivedAt?.toISOString() ?? null,
       })),
+      // #1153: opphavet og kopiene, for kursets hode.
+      ...(await findCopyDetail(prisma, "COURSE", course.id, (stored) => localizeContentText(requestLocale(request), stored) ?? stored)),
     };
     response.json({ course: detail });
   } catch (error) {

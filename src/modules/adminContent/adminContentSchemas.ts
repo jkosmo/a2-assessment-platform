@@ -807,6 +807,9 @@ export const exportEnvelopeSchema = z.object({
   exportedBy: z.string().nullable().optional(),
   exportedByEmail: z.string().email().nullable().optional(),
   provenance: exportProvenanceSchema.optional(),
+  // #1153: elementet en modul- eller seksjonseksport kom fra, på denne installasjonen. Importen med `createNew` kobler kopien til det
+  // når det finnes her (`resolveCopiedFrom`); en fil fra en annen installasjon gir ingen kobling.
+  origin: z.object({ moduleId: z.string().min(1).optional(), sectionId: z.string().min(1).optional() }).optional(),
   // #916: a section can now travel on its own, not only inlined in a course package. The payload
   // shape is the SAME `sectionExportPayloadSchema` the course envelope already carries, so a
   // section lifted out of a course file and a standalone export are byte-compatible.

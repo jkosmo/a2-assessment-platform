@@ -61,6 +61,7 @@ export function formPageTexts(t, page) {
  * @property {() => boolean} [isNew]  elementet er aldri lagret (ingen id ennå): da står ikke «Alt lagret» (#1171).
  * @property {() => boolean} [isDirty]  sider som avleder «ulagret» fra egen tilstand (modulen: skjema,
  *   innstillinger eller utkast) i stedet for å bruke markDirty/markClean. Leses ved hver refreshDirty().
+ * @property {() => string} [titleNote]  #1153: ferdig HTML under navnet og tilstanden (f.eks. «Kopi av «…»»). Tom = ingenting.
  * @property {(root: HTMLElement) => void} [afterRender]
  * @property {(k: string) => string} [t]  oversetter for lifecycleBadge
  */
@@ -119,6 +120,7 @@ export function createFormPage(config) {
           <span class="form-page-type">${escapeHtml(T.typeLabel)}</span>
           <h1 id="formPageTitle" class="${title ? "" : "is-untitled"}">${escapeHtml(title || T.untitled)}</h1>
           <div class="form-page-state">${status}<span id="formPageDirty" class="form-state-badge is-clean">${escapeHtml(T.savedAll)}</span></div>
+          ${config.titleNote ? config.titleNote() : ""}
         </div>
       </div>
     </div>`;

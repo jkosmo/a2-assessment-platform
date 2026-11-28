@@ -166,6 +166,28 @@ describe("#1169 skive 4b — «Dupliser kurs»", () => {
     expect(await myOwnerships()).toBe(ownersBefore);
   });
 
+  it("modulkravet følger kilden (produkteier 28.11.2026): modulen er i v3, kilden krever v1, og kopien krever v1; KONTROLL: en modul uten krav i kilden får modulens nåværende", async () => {
+    const versjonert = (await prisma.module.create({ data: { title: JSON.stringify(L(`1169 versjonert modul ${RUN}`)) }, select: { id: true } })).id;
+    for (const [versionNo, versionMajor] of [[1, 1], [2, 2], [3, 3]] as const) {
+      await prisma.moduleVersion.create({ data: { moduleId: versjonert, versionNo, versionMajor, versionMinor: 0, assessmentMode: "MCQ_ONLY", publishedAt: new Date(), taskText: JSON.stringify(L("Oppgave")) } });
+    }
+    const uten = (await prisma.module.create({ data: { title: JSON.stringify(L(`1169 modul uten krav ${RUN}`)) }, select: { id: true } })).id;
+    for (const [versionNo, versionMajor] of [[1, 1], [2, 2]] as const) {
+      await prisma.moduleVersion.create({ data: { moduleId: uten, versionNo, versionMajor, versionMinor: 0, assessmentMode: "MCQ_ONLY", publishedAt: new Date(), taskText: JSON.stringify(L("Oppgave")) } });
+    }
+    const kilde = await createCourseRow({
+      items: { create: [{ itemType: "MODULE", moduleId: versjonert, sortOrder: 0 }, { itemType: "MODULE", moduleId: uten, sortOrder: 1 }] },
+    });
+    await prisma.courseModuleRequirement.create({ data: { courseId: kilde, moduleId: versjonert, minModuleMajor: 1 } });
+
+    const res = await request(app).post(`${C}/${kilde}/duplicate`).set(OTHER);
+    expect(res.status, show(res)).toBe(201);
+    const krav = await prisma.courseModuleRequirement.findMany({ where: { courseId: res.body.course.id }, select: { moduleId: true, minModuleMajor: true } });
+    const kravFor = (id: string) => krav.find((k) => k.moduleId === id)?.minModuleMajor;
+    expect(kravFor(versjonert)).toBe(1);
+    expect(kravFor(uten)).toBe(2);
+  });
+
   it("idempotens: samme nøkkel gir ett kurs; samme nøkkel for to ulike kilder gir to kopier", async () => {
     const key = `dup-1169-${RUN}`;
     const first = await request(app).post(`${C}/${sourceId}/duplicate`).set({ ...OWNER, "Idempotency-Key": key });

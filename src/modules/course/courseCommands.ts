@@ -1,4 +1,5 @@
 import { prisma } from "../../db/prisma.js";
+import { resolveCopiedFrom } from "../content/copiedFrom.js";
 import type { DbTransactionClient } from "../../db/transaction.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import { ConflictError, DomainRuleError, NotFoundError } from "../../errors/AppError.js";
@@ -135,11 +136,15 @@ export async function createCourse(input: {
   actorId?: string;
   // AA-5 (#653): agent-orchestrated creates carry a trace in the audit metadata.
   agent?: AgentAuthoringContext;
+  /** #1153: kurset dette er en kopi av. Slås opp før raden lages (`resolveCopiedFrom`); finnes det ikke, ingen kobling. */
+  copiedFromId?: string | null;
 }, tx?: ContentWriteTx) {
   // #803: create + its audit commit atomically.
   const run = async (client: ContentWriteTx) => {
+    const copiedFromId = await resolveCopiedFrom(client, "COURSE", input.copiedFromId);
     const created = await client.course.create({
       data: {
+        ...(copiedFromId ? { copiedFromId } : {}),
         title: input.title,
         description: input.description ?? null,
         certificationLevel: input.certificationLevel ?? null,
@@ -156,7 +161,7 @@ export async function createCourse(input: {
         entityId: created.id,
         action: auditActions.course.created,
         actorId: input.actorId,
-        metadata: { courseId: created.id, ...agentAuthoringAuditMetadata(input.agent) },
+        metadata: { courseId: created.id, ...(copiedFromId ? { copiedFromId } : {}), ...agentAuthoringAuditMetadata(input.agent) },
       },
       client,
     );
@@ -463,6 +468,8 @@ export async function duplicateCourse(sourceCourseId: string, actorId: string) {
     const themeIds = (await tx.courseThemeAssignment.findMany({ where: { courseId: sourceCourseId }, select: { themeId: true } })).map((row) => row.themeId);
     const items = courseItemInputsFromRows(sourceItems);
     const copy = await createCourse({
+      // #1153: kopien husker kilden.
+      copiedFromId: sourceCourseId,
       title: withCopySuffix(source.title),
       description: source.description,
       certificationLevel: source.certificationLevel,
@@ -471,7 +478,8 @@ export async function duplicateCourse(sourceCourseId: string, actorId: string) {
       themeIds,
       actorId,
     }, tx);
-    await setCourseItems(copy.id, items, { actorId, revision: { expected: copy.contentRevision } }, tx);
+    // Produkteier 28.11.2026: kopien krever samme versjon av hver modul som kilden, ikke modulens nåværende hovedversjon.
+    await setCourseItems(copy.id, items, { actorId, revision: { expected: copy.contentRevision }, requirementsFrom: sourceCourseId }, tx);
     await recordAuditEvent(
       {
         entityType: auditEntityTypes.course,
@@ -502,7 +510,8 @@ export async function setCourseItems(
   // #934 skive 3: hvordan endringen spør om versjonen (courseVersioning.ts). Utelatt = spørsmålet uten svar:
   // avvises når noen har kursbevis og innholdet er endret (`course_version_required`).
   // #934 skive 4a: `revision` — se `CourseRevisionCheck`. Telleren økes alltid; utelatt (importen) gjør bare det.
-  options?: { actorId?: string; agent?: AgentAuthoringContext; versionRequest?: CourseVersionRequest; revision?: CourseRevisionCheck },
+  // `requirementsFrom`: «Dupliser kurs» — modulkravene tas fra kildekurset (`syncModuleRequirements`).
+  options?: { actorId?: string; agent?: AgentAuthoringContext; versionRequest?: CourseVersionRequest; revision?: CourseRevisionCheck; requirementsFrom?: string },
   tx?: ContentWriteTx,
 ): Promise<CourseVersionBump | null> {
   // #796: when composing an import, existence checks must run on the tx client so they see the course,
@@ -575,7 +584,7 @@ async function writeCourseItems(
   client: ContentWriteTx,
   courseId: string,
   items: CourseItemInput[],
-  options?: { actorId?: string; agent?: AgentAuthoringContext; versionRequest?: CourseVersionRequest },
+  options?: { actorId?: string; agent?: AgentAuthoringContext; versionRequest?: CourseVersionRequest; requirementsFrom?: string },
 ): Promise<CourseVersionBump | null> {
   const { moduleIds, sectionIds } = assertNoDuplicateCourseItems(items);
   await assertContentUsableInCourse(client, { moduleIds, sectionIds });
@@ -612,7 +621,7 @@ async function writeCourseItems(
     }
     if (linkedThreads.length > 0) await relinkItemThreads(client, courseId, previous, linkedThreads);
     // #934 skive 5a-2: krav for nye moduler, sletting for dem som er tatt ut, i samme transaksjon som elementene.
-    await syncModuleRequirements(client, courseId);
+    await syncModuleRequirements(client, courseId, { requirementsFrom: options?.requirementsFrom });
     await client.course.update({ where: { id: courseId }, data: { updatedAt: new Date() } });
     // #803: itemsUpdated audit commits atomically with the item rewrite.
     await recordAuditEvent(

@@ -41,6 +41,7 @@ import { renderWorkspaceNavigationWithProfile } from "./workspace-nav.js";
 import { renderOwnerPanel } from "/static/owner-panel.js";
 import { createListPage } from "/static/list-page.js";
 import { lagretTittelkart, startOmdoping } from "/static/list-rename.js";
+import { copyHeaderNoteHtml, copyListNoteHtml } from "/static/copy-origin.js";
 import { createFormPage, formPageTexts } from "/static/form-page.js";
 import { changedFieldTranslations } from "/static/admin-content-localized-copy.js";
 
@@ -1116,6 +1117,8 @@ function getListPage() {
       // #1094: plasseringen i «Mine kurs» som merke ved navnet — forfatteren slipper å åpne hvert kurs
       // for å se den. Et merke, ikke en kolonne: lista skal ikke bli bredere enn ramma (#1084).
       { key: "title", label: t("ui.name"), className: "col-title", sortValue: (c) => courseRowModel(c).title, render: (c, { view }) => escapeHtml(courseRowModel(c).title)
+        // #1153: «Kopi av «…»» og antallet kopier.
+        + copyListNoteHtml(c, { hrefFor: courseHref, t, tf })
         + (Number.isInteger(c.sortOrder) ? ` <span class="status-chip course-placement-chip" title="${escapeHtml(t("courses.sortOrder"))}">${escapeHtml(tf("courses.list.placement", { n: c.sortOrder }))}</span>` : "")
         // Alfabetisk står temaene under navnet; etter tema sier overskriften det.
         + (view === "alphabetical" && (c.themes ?? []).length > 0 ? `<span class="list-group-themes">${escapeHtml(c.themes.map((theme) => theme.name).join(" · "))}</span>` : "") },
@@ -1237,6 +1240,11 @@ function omdopKursIRad(courseId, btn, item) {
       }
     },
   });
+}
+
+/** #1153: adressen til et kurs, for «Kopi av» og «Kopiert til». */
+function courseHref(id) {
+  return `/admin-content/courses/${encodeURIComponent(id)}`;
 }
 
 async function renderListView() {
@@ -2575,6 +2583,8 @@ function getCourseFormPage() {
     host: pageContent,
     texts: courseFormTexts,
     backHref: "/admin-content/courses",
+    // #1153: «Kopi av «…»» og «Kopiert til» under navnet.
+    titleNote: () => copyHeaderNoteHtml(courseDetail?.course, { hrefFor: courseHref, t }),
     title: () => {
       const nb = document.getElementById("title-nb")?.value?.trim();
       if (nb) return nb;

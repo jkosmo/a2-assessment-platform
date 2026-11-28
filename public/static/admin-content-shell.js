@@ -1,4 +1,5 @@
 import { escapeHtml } from "./html-escape.js";
+import { copyHeaderNoteHtml } from "/static/copy-origin.js";
 import { confirmLifecycleStep, confirmModuleArchive, confirmModuleDelete } from "./module-lifecycle-dialogs.js";
 import { duplicateModuleCopy } from "./content-duplicate.js";
 import { rowActionsHtml, installRowMoreMenus } from "./row-actions.js";
@@ -3734,6 +3735,8 @@ function createModuleFormPage() {
     backHref: "/admin-content",
     title: moduleHeaderTitle,
     statusHtml: moduleStatusBadgesHtml,
+    // #1153: «Kopi av «…»» og «Kopiert til» under navnet.
+    titleNote: () => copyHeaderNoteHtml(bundle, { hrefFor: (id) => `/admin-content/module/${encodeURIComponent(id)}/conversation`, t }),
     t,
     // `data-ws-key`: hvilken handling knappen er (testene og #1151 leser den); klikket slås fortsatt opp på indeksen.
     actions: () => moduleHeaderSlots(),

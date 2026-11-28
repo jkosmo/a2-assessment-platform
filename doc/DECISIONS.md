@@ -2593,7 +2593,24 @@ Etter gjennomgangen av 2.191.0 («Dupliser kurs») avgjorde produkteier 28.11.20
    kurs deltakeren ser»; spørsmålet sto åpent for moduler). Skal være på plass før «Dupliser kurs» går til prod: ellers gir en
    publisert kopi med bare moduler kursbevis til alle som har bestått dem. Plan: `doc/design/PLAN_MODULER_TELLER_DER_DELTAKEREN_SER.md`.
 
-**Sak:** #1169 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier (5–9)
+10. **En kopi av et kurs krever samme versjon av hver modul som kilden** (produkteier 28.11.2026: «Jeg vil anbefale det»), ikke
+    modulens nåværende hovedversjon. Ellers kunne et eldre bestått telle i kilden, men ikke i kopien. Seksjonene har ingen versjon
+    per kurs ennå (#1140 etappe 5), så kopien viser alltid samme seksjon som kilden.
+
+**Sak:** #1169 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier (5–10)
+
+## Kopier husker opphavet (#1153, 2026-11-28)
+
+Produkteier 28.11.2026, «1-6 følg anbefaling» (plan: `doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md`):
+
+1. **Originalen slettet:** kopien viser ingenting om opphavet (koblingen blir tom).
+2. **Import fra fil:** koblingen settes bare når originalen finnes på denne installasjonen.
+3. **Kurs også:** «Dupliser kurs» og kursimport kobler som moduler og seksjoner.
+4. **Filteret «Har kopier»:** ikke nå; lista viser antallet.
+5. **«Oppdater kurs» som bytter ut en annens element med en kopi:** kopien kobles til originalen.
+6. **Arkiverte kopier** telles ikke i «2 kopier».
+
+**Sak:** #1153 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier
 
 ## «Åpen» og «Alle deltakere» er to ting; produsenter leser alle klasser (2026-11-26)
 

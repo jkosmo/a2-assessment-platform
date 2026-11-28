@@ -4,6 +4,9 @@ import {
   translations as adminContentTranslations,
 } from "/static/i18n/admin-content-translations.js";
 import { pickLocalizedText, resolveInitialLocale, createTranslator } from "/static/i18n-locale.js";
+import { copyHeaderNoteHtml, copyListNoteHtml } from "/static/copy-origin.js";
+/** #1153: adressen til en seksjon, for «Kopi av». */
+const sectionHref = (id) => `/admin-content/sections?id=${encodeURIComponent(id)}`;
 import { apiFetch, buildConsoleHeaders, getConsoleConfig, hydrateContentAssetImages } from "/static/api-client.js";
 import { initConsentGuard } from "/static/consent-guard.js";
 // #1046 C5: samme datohjelper som Moduler og Kurs («28. aug. 2026»), ikke «28.8.2026».
@@ -242,7 +245,8 @@ function getListPage() {
     search: { matches: (s, q) => Object.values(parseLocalized(s.title)).some((v) => String(v ?? "").toLowerCase().includes(q)) || String(s.id).toLowerCase().includes(q) },
     sort: { key: "title", dir: "asc", locale: () => currentLocale },
     columns: () => [
-      { key: "title", label: L("colTitle"), className: "col-title", sortValue: (s) => displayTitle(s.title), render: (s) => escapeHtml(displayTitle(s.title)) },
+      // #1153: «Kopi av «…»» og antallet kopier under navnet.
+      { key: "title", label: L("colTitle"), className: "col-title", sortValue: (s) => displayTitle(s.title), render: (s) => escapeHtml(displayTitle(s.title)) + copyListNoteHtml(s, { hrefFor: sectionHref, t, tf }) },
       // #894: hvilke språk tittelen MANGLER. Ved siden av navnet, fordi det er navnet det gjelder.
       { key: "lang", label: t("ui.lang.col"), className: "col-lang", sortValue: (s) => manglendeSpraak(s).length, render: (s) => spraakMerkeHtml(s, tf) },
       // #1046 steg B/C8: «Nyere utkast»-brikken følger med når tjeneren sier published_with_draft.
@@ -936,6 +940,8 @@ function getFormPage() {
     host: pageContent,
     texts: sectionFormTexts,
     onBack: goBackFromEditor,
+    // #1153: «Kopi av «…»» og «Kopiert til» under navnet.
+    titleNote: () => copyHeaderNoteHtml(editing, { hrefFor: sectionHref, t }),
     title: () => (editing?.title?.[editing.editLocale] ?? "").trim() || pickLocalizedText(editing?.title ?? {}, currentLocale),
     item: () => sectionHeaderItem(),
     isNew: () => !editing?.id,
@@ -1214,6 +1220,9 @@ async function renderEditorView(sectionId) {
       // Uten merket (eldre svar) antas eierskap, som i lista: tjeneren vakter skrivingen uansett.
       session.canManage = data.section.canManage !== false;
       session.archivedAt = data.section.archivedAt ?? null;
+      // #1153: opphavet og kopiene, for hodet.
+      session.copiedFrom = data.section.copiedFrom ?? null;
+      session.copies = Array.isArray(data.section.copies) ? data.section.copies : [];
     } catch (err) {
       if (!stillHere()) return;
       pageContent.innerHTML = `<div class="empty-state"><p class="empty-state-title">${escapeHtml(apiErrorText(err))}</p></div>`;

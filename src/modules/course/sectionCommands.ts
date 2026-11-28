@@ -1,4 +1,5 @@
 import { prisma } from "../../db/prisma.js";
+import { resolveCopiedFrom } from "../content/copiedFrom.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import { AppError, ConflictError, DomainRuleError, NotFoundError, ValidationError } from "../../errors/AppError.js";
 import { sectionVersionTitle } from "./sectionTitle.js";
@@ -111,6 +112,8 @@ export async function createSection(input: {
   // #796: a transactional import pre-generates the section id so its asset blobs can be staged under the
   // final `sections/<id>/…` path before the graph transaction opens. Omitted → the DB generates the id.
   id?: string;
+  /** #1153: seksjonen dette er en kopi av. Slås opp før raden lages (`resolveCopiedFrom`); finnes den ikke, ingen kobling. */
+  copiedFromId?: string | null;
 }, tx?: ContentWriteTx) {
   // #916: door 2 of the publish gate. An explicit `draft: true` already keeps the section
   // unpublished; a language hole now does the same. `heldBackByTranslationGate` distinguishes the
@@ -120,8 +123,9 @@ export async function createSection(input: {
   const keepAsDraft = Boolean(input.draft) || heldBackByTranslationGate;
 
   const run = async (client: ContentWriteTx) => {
+    const copiedFromId = await resolveCopiedFrom(client, "SECTION", input.copiedFromId);
     const section = await client.courseSection.create({
-      data: { ...(input.id ? { id: input.id } : {}), title: input.title },
+      data: { ...(input.id ? { id: input.id } : {}), title: input.title, ...(copiedFromId ? { copiedFromId } : {}) },
     });
     const version = await client.courseSectionVersion.create({
       data: {

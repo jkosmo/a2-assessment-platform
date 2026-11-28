@@ -73,6 +73,9 @@ export interface AdminCourseListItem {
   title: string;
   // #1169 skive 4c: utkastets tittel (lagret tekst), bare når et utkast har en. «Døp om» i lista starter fra den.
   draftTitle?: string;
+  // #1153: kurset dette er en kopi av (navnet på visningsspråket), og antallet kopier som ikke er arkivert.
+  copiedFrom: { id: string; title: string; archived: boolean } | null;
+  copyCount: number;
   // #1038: samme tittel valgt for leserens språk, av serveren. For flater som bare VISER kurset
   // (klasseskjermen) og ikke skal ha sin egen mening om hvilket språk som gjelder når ett mangler.
   displayTitle: string;

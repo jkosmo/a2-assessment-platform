@@ -320,6 +320,18 @@ seksjoner endres bare det språket; «Oversett» tar de andre.
   merket «Nyere utkast» sier at noe venter.
 - Har noen andre endret navnet siden du åpnet lista, lagres ingenting, og lista lastes på nytt.
 
+### 5e. Kopier husker opphavet (fra 2.195.0, #1153)
+
+En kopi viser hva den er kopi av: «Kopi av «…»» under navnet i lista og i hodet, med lenke til originalen. Originalen viser hvor mange
+kopier den har («2 kopier») og, i hodet, «Kopiert til: «…»». Det gjelder kurs, moduler og seksjoner.
+- **Koblingen kommer** når du bruker «Dupliser», når du importerer en fil som er eksportert herfra som et nytt element, og når
+  «Oppdater kurs» bytter ut en annens modul eller seksjon med en kopi du eier.
+- **Den kommer ikke** for «Erstatt fra fil», for innhold en agent lager, for en fil fra en annen installasjon, og for kopier laget før
+  2.195.0.
+- Er originalen arkivert, står «(arkivert)» etter navnet. Er den slettet, vises ingenting.
+- Arkiverte kopier telles ikke i «2 kopier».
+- «Dupliser kurs» krever samme versjon av hver modul som kurset du kopierte.
+
 ### 5a. Andres klasser (fra 2.186.0, #1198)
 
 Du kan åpne og lese alle klasser, også dem andre eier, og systemklassen «Alle deltakere»: kursene med frister og deltakerne
