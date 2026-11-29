@@ -2,12 +2,13 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { readServiceAuth, stageBaseUrl } from "./stageAuth.js";
-import { forventMinstVersjon } from "./versjon.js";
+import { forventMinstVersjon, sammenlignVersjon } from "./versjon.js";
 import { vent } from "./pace.js";
 import { arkiverKurs } from "./arkiver.js";
 
-// 2.196.0–2.197.0 mot UTRULLET stage (#1177 skive 1 og 2): tittelen ligger i modulversjonen, og leserne tar den derfra. Til skive 3
-// speiler «Døp om» navnet i den aktive versjonen, så det deltakerne ser, skal være som før: det nye navnet, overalt.
+// 2.196.0–2.197.0 mot UTRULLET stage (#1177 skive 1 og 2): tittelen ligger i modulversjonen, og leserne tar den derfra. I 2.196–2.197
+// speiler «Døp om» navnet i den aktive versjonen, så deltakerne ser det nye navnet straks. Fra 2.198.0 (skive 3) skriver «Døp om»
+// utkastet, og deltakerne og eksporten (den aktive versjonen) har det GAMLE navnet til noen publiserer (release-2-198-modul-utkast).
 //   - en modul publiseres i et åpent kurs; «Døp om» i lista; modulsida, kursdetaljen og eksporten har det nye navnet;
 //   - rapportene som viser modulens navn, svarer (den nyeste publiserte versjonens tittel).
 // Det testen skriver på stage: én modul og ett kurs, merket «Stage-test 2.197.0 …». Ryddingen avpubliserer og arkiverer begge.
@@ -44,7 +45,7 @@ const stempel = Date.now();
 const L = (nb: string) => ({ "en-GB": `${nb} EN`, nb, nn: `${nb} NN` });
 const navn = `Stage-test 2.197.0 modul ${stempel}`;
 const nyttNavn = `${navn} omdøpt`;
-const tilstand: { moduleId?: string; kursId?: string } = {};
+const tilstand: { moduleId?: string; kursId?: string; versjon?: string } = {};
 
 test.afterAll(async () => {
   if (tilstand.kursId) {
@@ -55,7 +56,8 @@ test.afterAll(async () => {
 });
 
 test("versjonen er minst 2.197.0", async () => {
-  noter("versjon", await forventMinstVersjon(BASE, "2.197.0"));
+  tilstand.versjon = await forventMinstVersjon(BASE, "2.197.0");
+  noter("versjon", tilstand.versjon);
 });
 
 test("en publisert modul i et åpent kurs; «Døp om»; modulsida, kursdetaljen og eksporten har det nye navnet", async () => {
@@ -97,9 +99,11 @@ test("en publisert modul i et åpent kurs; «Døp om»; modulsida, kursdetaljen 
   const element = (detalj.json.course?.items ?? []).find((i: { moduleId?: string }) => i.moduleId === tilstand.moduleId);
   const fil = ut.json.envelope ?? ut.json;
   noter("etter «Døp om»", { side: side.json.module?.title, kursdetalj: element?.title, eksport: fil?.module?.module?.title?.nb, raaTekstISvaret: "title" in (side.json.module?.activeVersion ?? {}) });
-  expect(side.json.module?.title).toBe(nyttNavn);
-  expect(element?.title).toBe(nyttNavn);
-  expect(fil?.module?.module?.title?.nb).toBe(nyttNavn);
+  // Fra 2.198.0 er omdøpingen et utkast: det deltakerne ser og det som eksporteres (den aktive versjonen), er det gamle navnet.
+  const vist = tilstand.versjon && sammenlignVersjon(tilstand.versjon, "2.198.0") >= 0 ? navn : nyttNavn;
+  expect(side.json.module?.title).toBe(vist);
+  expect(element?.title).toBe(vist);
+  expect(fil?.module?.module?.title?.nb).toBe(vist);
   expect(side.json.module?.activeVersion ?? {}).not.toHaveProperty("title");
 });
 
