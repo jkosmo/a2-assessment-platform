@@ -67,6 +67,8 @@ export default defineConfig({
       "test/course-version-write-guard.test.js",
       // #1177: nekter en ny vei som lager en modulversjon uten tekst, eller skriver modulens tekst uten å speile.
       "test/module-version-text-guard.test.js",
+      // #1179: nekter en ny vei som deler ut et versjonsnummer for en seksjon uten nextSectionVersionNo.
+      "test/section-version-number-guard.test.js",
       // #934 skive 4a: nekter en skriving til innholdstabellene uten innholdslåsen.
       "test/content-lock-write-guard.test.js",
       // #958: nekter en niende kaller som går utenom de to navngitte dørene.

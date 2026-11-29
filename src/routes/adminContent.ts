@@ -10,6 +10,7 @@ import { z } from "zod";
 import {
   createModule,
   updateModuleTitle,
+  discardModuleDraft,
   createBenchmarkExampleVersion,
   createMcqSetVersion,
   createModuleVersion,
@@ -38,6 +39,7 @@ import {
   moduleCreateBodySchema,
   moduleTitleUpdateBodySchema,
   moduleRevisionFrom,
+  moduleDiscardDraftBodySchema,
   titleLocalizeBodySchema,
   rubricBodySchema,
   rubricEnsureBodySchema,
@@ -316,6 +318,35 @@ adminContentRouter.patch("/modules/:moduleId/title", async (request, response) =
       return;
     }
     response.status(400).json({ error: "update_title_failed", message: "Could not update module title." });
+  }
+});
+
+// #1179: «Forkast utkast» (doc/design/PLAN_1179_FORKAST_UTKAST.md). Eier eller administrator; agent-tokenet slipper ikke til.
+adminContentRouter.post("/modules/:moduleId/discard-draft", async (request, response) => {
+  const actorId = request.context?.userId;
+  if (!actorId) {
+    response.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  const { data, error } = parseRequest(moduleDiscardDraftBodySchema, request.body ?? {});
+  if (error) {
+    response.status(400).json({ error: "validation_error", issues: error });
+    return;
+  }
+  try {
+    await assertModuleOwnership(request.params.moduleId, actorId, request.context?.roles ?? []);
+    const result = await discardModuleDraft({
+      moduleId: request.params.moduleId,
+      actorId,
+      revision: { expectedVersionNo: data.expectedVersionNo, ...(data.expectedTitle === undefined ? {} : { expectedTitle: data.expectedTitle }) },
+    });
+    response.json(result);
+  } catch (error) {
+    if (error instanceof AppError) {
+      respondWithAppError(response, error);
+      return;
+    }
+    response.status(400).json({ error: "discard_draft_failed", message: "Could not discard the draft." });
   }
 });
 

@@ -7,7 +7,7 @@ import { escapeHtml } from "./html-escape.js";
 import { moduleRevisionFromRow } from "./module-revision.js";
 import { createListPage } from "./list-page.js";
 import { lifecycleBadge, lifecycleOf, retentionLineHtml, versionChipHtml } from "./content-status-badge.js";
-import { moduleVersionLabel } from "./version-label.js";
+import { moduleVersionLabel, moduleVersionNumber } from "./version-label.js";
 import {
   supportedLocales,
   localeLabels,
@@ -273,6 +273,8 @@ function getListPage() {
         canManage && !isArchived ? `<button class="row-action-btn" data-action="rename" data-module-id="${id}">${escapeHtml(t("ui.action.rename"))}</button>` : "",
         isArchived ? "" : `<button class="row-action-btn" data-action="duplicate" data-module-id="${id}">${escapeHtml(t("ui.action.duplicate"))}</button>`,
         `<button class="row-action-btn" data-action="export" data-module-id="${id}" data-module-title="${title}">${escapeHtml(t("ui.action.export"))}</button>`,
+        // #1179: bare når tjeneren sier at noe kan forkastes (publisert, med et upublisert utkast over); ikke for en annens modul.
+        canManage && !isArchived && m.discardable ? `<button class="row-action-btn" data-action="discard-draft" data-module-id="${id}" data-module-title="${title}">${escapeHtml(t("ui.action.discardDraft"))}</button>` : "",
         canManage && isPublished ? `<button class="row-action-btn" data-action="unpublish" data-module-id="${id}" data-module-title="${title}">${escapeHtml(t("ui.action.unpublish"))}</button>` : "",
         canManage && !isArchived ? `<button class="row-action-btn" data-action="archive" data-module-id="${id}" data-module-title="${title}">${escapeHtml(t("ui.action.archive"))}</button>` : "",
         // #705-UX: Slett vises kun for arkiverte moduler (terminal steg etter arkivering).
@@ -307,6 +309,7 @@ function getListPage() {
     describeError: (err) => apiErrorText(err),
     onAction: (action, id, btn, item) => {
       if (action === "rename") { omdopModulIRad(id, btn, item); return; }
+      if (action === "discard-draft") { discardModuleDraftFromRow(item, btn); return; }
       handleTableClick(btn);
     },
     afterRender: () => {
@@ -516,6 +519,31 @@ async function unpublishModuleFromRow(moduleId, moduleTitle, btn) {
   } catch (err) {
     apiErrorToast(err);
     btn.disabled = false;
+  }
+}
+
+/**
+ * #1179: «Forkast utkast» fra raden. Sender det raden så (`latestVersionNo`, `storedTitle`); har noen lagret siden, eller er det
+ * ingenting å forkaste lenger, svarer tjeneren 409 `module_changed`, og lista hentes på nytt. Bekreftelsen nevner versjonen
+ * deltakerne fortsatt ser, med samme nummer som merket i raden («v2.1»; eldre svar uten nummer: «v5»).
+ */
+async function discardModuleDraftFromRow(item, btn) {
+  const discardable = item?.discardable ?? null;
+  if (!item || !discardable) return;
+  const version = moduleVersionNumber({ versionMajor: item.activeVersionMajor, versionMinor: item.activeVersionMinor }) ?? String(discardable.keepsVersionNo);
+  if (!window.confirm(tf("modules.discardDraft.confirm", { version }))) return;
+  if (btn) btn.disabled = true;
+  try {
+    await apiFetch(`/api/admin/content/modules/${encodeURIComponent(item.id)}/discard-draft`, getHeaders, {
+      method: "POST",
+      body: JSON.stringify(moduleRevisionFromRow(item)),
+    });
+    showToast(t("modules.discardDraft.done"), "success");
+    await loadModules();
+  } catch (err) {
+    apiErrorToast(err);
+    if (apiErrorCode(err) === "module_changed") await loadModules();
+    else if (btn) btn.disabled = false;
   }
 }
 

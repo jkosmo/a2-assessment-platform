@@ -341,6 +341,19 @@ From 2.199.0 (#1177 slice 4) `POST …/modules/:id/versions` accepts `replaceTex
 map, and a locale missing from it is empty (a failed translation), instead of being merged with the stored text. Without the flag
 they merge as before. Blank locale values are still rejected; `description: null` clears.
 
+**«Forkast utkast» for modules and sections (#1179, 2.200.0).** `POST /api/admin/content/modules/:id/discard-draft` and
+`POST /api/admin/content/sections/:id/discard-draft` (owner or administrator; not the agent token) delete the unpublished versions
+above the published one and set the working title (and the module's description) back to the published version's. Participants see
+no change. The body `{ expectedVersionNo, expectedTitle }` is required (the tab must have seen what it discards): `409
+module_changed` / `section_changed` when something was saved since, or when there is nothing to discard (also a published,
+non-active version above the active one, or a submission on an old unpublished row). `module_not_published` /
+`section_not_published` without a published version; archived items are read-only. Modules answer
+`{ moduleId, discardedVersionNos, keptVersionNo }`, sections `{ section }`. A discarded version number is never reused
+(`discardedUpToVersionNo`). Lists, the module bundle and the section detail carry `discardable` (`{ keepsVersionNo }`, the bundle also
+`versionNos`; `null` = nothing to discard); the client shows the action only then. Criteria, prompts, question sets and figures the draft
+used are kept; rubric rows only the draft used are marked inactive, so «ensure rubric» returns the published version's. A course
+update file that carries a discarded draft is rejected with `origin_discarded`.
+
 **Copies remember their original (#1153, 2.195.0), additive.** `GET /api/admin/content/courses`, `GET /api/admin/content/modules/library`
 and `GET /api/admin/content/sections`: each row has `copiedFrom: { id, title, archived } | null` (the item this one is a copy of; `title`
 in the request locale; `null` when it is not a copy or the original was deleted) and `copyCount` (copies that are not archived). The

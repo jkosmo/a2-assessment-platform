@@ -80,6 +80,16 @@ const EXPECTED = new Map([
   ...each(by(`${AC}#updateModuleTitle`), [`${AR}#updateModuleTitle module.update`, 1]),
   // Detaljene skrives bare av lagringen (`composeModuleVersion`), som alltid ender i `createModuleVersion` i samme transaksjon.
   ...each(by(`${AC}#createModuleVersionLocked`), [`${AR}#updateModuleDetails module.update`, 1]),
+  // #1179: «Forkast utkast» sletter utkastets versjoner, merker kriteriene bare utkastet brukte, og husker nummeret. Kommandoen
+  // holder vakta (et arkivert element er skrivebeskyttet; ingen unntak som kursets forkasting).
+  ...each(by(`${AC}#discardModuleDraft`),
+    [`${AR}#discardModuleDraftVersions moduleVersion.deleteMany`, 1],
+    [`${AR}#discardModuleDraftVersions rubricVersion.updateMany`, 1],
+    [`${AR}#discardModuleDraftVersions module.update`, 1]),
+  // #1179: seksjonens «Forkast utkast» (vakta i `loadSectionForDraft`, som kommandoen kaller først).
+  ...each(by(`${SC}#loadSectionForDraft`),
+    [`${SC}#discardSectionDraft courseSectionVersion.deleteMany`, 1],
+    [`${SC}#discardSectionDraft courseSection.update`, 1]),
   // #1177 skive 3: «Døp om» skriver navnet i utkastet (samme vakt som omdøpingen).
   ...each(by(`${AC}#updateModuleTitle`), [`${AR}#updateDraftModuleVersionTitle moduleVersion.updateMany`, 1]),
   // #1152: skriveren sletter modulen med versjonene, flervalgsspørsmålene og -settene, kriteriene og ledetekstene (FK-rekkefølge).

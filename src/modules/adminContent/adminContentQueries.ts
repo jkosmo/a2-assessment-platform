@@ -11,6 +11,7 @@ import { DomainRuleError, ValidationError } from "../../errors/AppError.js";
 import { getAssessmentRules } from "../../config/assessmentRules.js";
 import { copyLinksFor } from "../content/copiedFrom.js";
 import { moduleVersionText } from "../content/moduleTitle.js";
+import { discardableDraft, discardableForClient, discardableForList } from "../content/draftDiscard.js";
 
 // v1.2.20 (#460): "published_with_draft" skiller mellom (a) modul som aldri har vært
 // publisert (unpublished_draft) og (b) modul som er live med eldre publisert versjon
@@ -75,6 +76,8 @@ export async function listLibraryModules(
     // #1046 steg B: samme tilstandsord som kurs og seksjoner. `status` (fem verdier) står til
     // klientene har gått over; da fjernes den.
     lifecycle: deriveContentLifecycle({ archivedAt: module.archivedAt, activeVersionId: module.activeVersionId, latestVersionId: module.versions[0]?.id ?? null }),
+    // #1179: hva «Forkast utkast» sletter (`null`: knappen vises ikke). Lista har bare den nyeste versjonen; forkastingen sjekker alle.
+    discardable: discardableForList(discardableDraft(module.activeVersion, module.versions, module.archivedAt !== null)),
     archivedAt: module.archivedAt?.toISOString() ?? null,
     updatedAt: module.updatedAt.toISOString(),
     activeVersionId: module.activeVersionId,
@@ -207,6 +210,12 @@ export async function getModuleContentBundle(moduleId: string) {
       title: decodeLocalizedText(module.title) ?? module.title,
       // #1177 skive 3: arbeidstittelen slik den er lagret (rå tekst), som redigereren sender med som `expectedTitle`.
       storedTitle: module.title,
+      // #1179: hva «Forkast utkast» sletter, og versjonen som står igjen (`null`: knappen vises ikke).
+      discardable: discardableForClient(discardableDraft(
+        module.versions.find((version) => version.id === module.activeVersionId) ?? null,
+        module.versions,
+        Boolean(module.archivedAt),
+      )),
       description: decodeLocalizedText(module.description) ?? module.description,
       certificationLevel: decodeLocalizedText(module.certificationLevel) ?? module.certificationLevel,
       validFrom: module.validFrom,

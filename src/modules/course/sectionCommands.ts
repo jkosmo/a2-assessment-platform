@@ -3,6 +3,7 @@ import { resolveCopiedFrom } from "../content/copiedFrom.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import { AppError, ConflictError, DomainRuleError, NotFoundError, ValidationError } from "../../errors/AppError.js";
 import { sectionVersionTitle } from "./sectionTitle.js";
+import { discardableDraft } from "../content/draftDiscard.js";
 import { recordAuditEvent } from "../../services/auditService.js";
 import { auditActions, auditEntityTypes, agentAuthoringAuditMetadata, type AgentAuthoringContext } from "../../observability/auditEvents.js";
 import {
@@ -280,17 +281,30 @@ function assertSectionRevision(
 
 const sectionDraftInclude = { activeVersion: true, versions: { orderBy: { versionNo: "desc" as const }, take: 1 } };
 
+/**
+ * #1179: neste versjonsnummer for en seksjon som finnes. Et nummer «Forkast utkast» har slettet, brukes aldri på nytt
+ * (`discardedUpToVersionNo`). Den ENE som deler ut nummer for en seksjon som finnes (test/section-version-number-guard.test.js);
+ * nye seksjoner (`createSection`, `persistStagedSection`) starter på sitt eget.
+ */
+export async function nextSectionVersionNo(client: Pick<ContentWriteTx, "courseSection" | "courseSectionVersion">, sectionId: string) {
+  const [latest, section] = await Promise.all([
+    client.courseSectionVersion.findFirst({ where: { sectionId }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }),
+    client.courseSection.findUnique({ where: { id: sectionId }, select: { discardedUpToVersionNo: true } }),
+  ]);
+  return Math.max(latest?.versionNo ?? 0, section?.discardedUpToVersionNo ?? 0) + 1;
+}
+
 /** Den ene skriveren av et seksjonsutkast. Kalleren holder innholdslåsen og har sjekket at seksjonen finnes og ikke er arkivert. */
 async function writeSectionDraft(
   client: ContentWriteTx,
   sectionId: string,
-  latestVersionNo: number | null,
+  _latestVersionNo: number | null,
   draft: { title: string; bodyMarkdown: string },
 ) {
   await client.courseSectionVersion.create({
     data: {
       sectionId,
-      versionNo: (latestVersionNo ?? 0) + 1,
+      versionNo: await nextSectionVersionNo(client, sectionId),
       title: draft.title,
       bodyMarkdown: draft.bodyMarkdown,
       publishedBy: null,
@@ -301,6 +315,57 @@ async function writeSectionDraft(
     where: { id: sectionId },
     data: { title: draft.title, updatedAt: new Date() },
     include: sectionDraftInclude,
+  });
+}
+
+/**
+ * #1179 (doc/design/PLAN_1179_FORKAST_UTKAST.md; produkteier 29.11.2026): «Forkast utkast». Sletter de upubliserte versjonene over den
+ * publiserte og setter arbeidstittelen tilbake til den publiserte versjonens. Deltakerne merker ingenting; figurene beholdes
+ * (spørsmål 1). Fanen skal ha sett det den forkaster (409 `section_changed`); avvist for en arkivert seksjon og en uten publisert
+ * versjon (`section_not_published`). Seksjonsversjoner har ingen fremmednøkler inn. Kursene får ingen ny versjon.
+ */
+export async function discardSectionDraft(sectionId: string, actorId: string | undefined, revision: SectionRevisionCheck) {
+  return runContentWrite(async (tx) => {
+    const current = await loadSectionForDraft(tx, sectionId);
+    assertSectionRevision(sectionId, { title: current.title, latestVersionNo: current.latest?.versionNo ?? null }, revision);
+    const section = await tx.courseSection.findUniqueOrThrow({
+      where: { id: sectionId },
+      select: {
+        title: true,
+        archivedAt: true,
+        discardedUpToVersionNo: true,
+        activeVersion: { select: { id: true, versionNo: true, title: true } },
+        versions: { select: { id: true, versionNo: true, publishedAt: true } },
+      },
+    });
+    if (!section.activeVersion) {
+      throw new DomainRuleError("section_not_published", "The section has no published version to go back to. Archive or delete it instead.");
+    }
+    const draft = discardableDraft(section.activeVersion, section.versions, section.archivedAt !== null);
+    if (!draft) {
+      throw new ConflictError("section_changed", "There is no unpublished draft to discard, or it has changed. Nothing was discarded; reload the section.", { sectionId });
+    }
+    await tx.courseSectionVersion.deleteMany({ where: { id: { in: draft.versionIds }, sectionId, publishedAt: null } });
+    const updated = await tx.courseSection.update({
+      where: { id: sectionId },
+      data: {
+        title: sectionVersionTitle(section.activeVersion, section.title),
+        discardedUpToVersionNo: Math.max(section.discardedUpToVersionNo ?? 0, ...draft.versionNos),
+        updatedAt: new Date(),
+      },
+      include: sectionDraftInclude,
+    });
+    await recordAuditEvent(
+      {
+        entityType: auditEntityTypes.courseSection,
+        entityId: sectionId,
+        action: auditActions.section.draftDiscarded,
+        actorId,
+        metadata: { sectionId, discardedVersionNos: draft.versionNos, keptVersionNo: draft.keepsVersionNo },
+      },
+      tx,
+    );
+    return updated;
   });
 }
 
@@ -409,7 +474,8 @@ export function listSections() {
       activeVersion: { select: { id: true, versionNo: true, publishedAt: true } },
       // #1046 steg B: nyeste versjon, så `lifecycle` kan si «published_with_draft» som for moduler.
       // #1163: og nummeret, som «Døp om» og masseoversettingen sender med (`expectedVersionNo`).
-      versions: { orderBy: { versionNo: "desc" }, take: 1, select: { id: true, versionNo: true } },
+      // #1179: `publishedAt` for `discardable` i lista.
+      versions: { orderBy: { versionNo: "desc" }, take: 1, select: { id: true, versionNo: true, publishedAt: true } },
     },
   });
 }

@@ -411,3 +411,13 @@ Det kommer an på kurset:
 Gjenoppretter du et arkivert kurs der en modul eller seksjon er arkivert for seg (ikke sammen med kurset), står kurset som
 utkast. Det kan ikke publiseres før elementet er gjenopprettet eller tatt ut av kurset. Dialogen for «Gjenopprett» viser
 hvilke elementer det gjelder (se «Arkivere og gjenopprette et kurs» over).
+
+### «Forkast utkast» for moduler og seksjoner (#1179, 2.200.0)
+
+Har du lagret et utkast av en publisert modul eller seksjon og vil tilbake til det som er publisert, velg «Forkast utkast» under «Mer»
+(i lista eller i redigereren). Utkastet slettes: tittelen, beskrivelsen og innholdet blir det publiserte igjen. Deltakerne merker
+ingenting; de ser den publiserte versjonen hele tiden. Knappen vises bare når det finnes et utkast over den publiserte versjonen. En
+modul eller seksjon som aldri er publisert, har ingenting å falle tilbake til: bruk «Gjenopprett» (moduler), arkiver eller slett.
+Kriterier, ledetekst, spørsmålssett og figurer utkastet brukte, ligger igjen til elementet slettes, men tas ikke tilbake ved neste
+lagring. Nivå, omfang og gyldighet er ikke en del av utkastet og endres ikke. Har noen lagret i en annen fane, sier siden fra, og
+ingenting forkastes. En kursfil som ble eksportert mens utkastet fantes, avvises ved «Oppdater kurs»: eksporter på nytt.

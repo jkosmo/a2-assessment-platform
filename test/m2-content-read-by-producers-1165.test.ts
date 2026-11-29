@@ -253,6 +253,8 @@ const moduleRows: Row[] = [
   { route: "POST /modules/:moduleId/unpublish", call: () => other.post(M(moduleId, "/unpublish")) },
   { route: "POST /modules/:moduleId/archive", call: () => other.post(M(moduleId, "/archive")) },
   { route: "POST /modules/:moduleId/restore", call: () => other.post(M(moduleId, "/restore")) },
+  // #1179: «Forkast utkast».
+  { route: "POST /modules/:moduleId/discard-draft", call: () => other.post(M(moduleId, "/discard-draft"), { expectedVersionNo: 1 }) },
 ];
 
 // #1180: seksjonsruterens stier er relative til `/sections`.
@@ -264,6 +266,8 @@ const sectionRows: Row[] = [
   { route: "POST /:sectionId/unpublish", call: () => other.post(S(sectionId, "/unpublish")) },
   { route: "POST /:sectionId/archive", call: () => other.post(S(sectionId, "/archive")) },
   { route: "POST /:sectionId/restore", call: () => other.post(S(sectionId, "/restore")) },
+  // #1179: «Forkast utkast».
+  { route: "POST /:sectionId/discard-draft", call: () => other.post(S(sectionId, "/discard-draft"), { expectedVersionNo: 1, expectedTitle: "x" }) },
   { route: "DELETE /:sectionId", call: () => other.del(S(sectionId)) },
 ];
 

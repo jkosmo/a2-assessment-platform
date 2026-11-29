@@ -48,6 +48,7 @@ export {
   listSections,
   publishSection,
   unpublishSection,
+  discardSectionDraft,
   archiveSection,
   restoreSection,
   deleteSection,

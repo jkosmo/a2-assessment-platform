@@ -194,3 +194,7 @@ Give the author the file, the change list as approved, and say:
 If the platform answers that the file is **out of date** («utdatert», `origin_stale`), someone
 changed an element after the export. Ask for a fresh export, run `adjust-from-export.mjs` again
 into a new folder, and carry your changes over to the changed elements only.
+
+If it answers that the file carries a **discarded draft** (`origin_discarded`, platform 2.200.0+), the
+author discarded an unpublished draft of a module or section after this file was exported, so the
+file would bring it back. Same remedy: ask for a fresh export and carry your changes over to it.

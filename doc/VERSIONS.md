@@ -2,6 +2,35 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.200.0 - 2026-11-29
+
+**#1179: «Forkast utkast» for moduler og seksjoner** (plan: doc/design/PLAN_1179_FORKAST_UTKAST.md, kartlagt og planlest; produkteier
+29.11.2026, doc/DECISIONS.md «Forkast utkast for moduler og seksjoner», 1–4 som anbefalt; prinsipp 5).
+
+- **Tjeneren:** `POST …/modules/:id/discard-draft` og `POST …/sections/:id/discard-draft` sletter de upubliserte versjonene over den
+  publiserte og setter arbeidstittelen (og modulens beskrivelse) tilbake til den publiserte versjonens; deltakerne merker ingenting.
+  Fanen skal ha sett det den forkaster (revisjonen er påkrevd, 409). Avvist uten publisert versjon og for arkiverte (ikke som
+  kursets forkasting, som virker også der: for moduler og seksjoner finnes «Gjenopprett vN» og arkiver/slett). En publisert, ikke
+  aktiv versjon over den aktive, eller en innlevering på en gammel upublisert rad, gir 409, ikke 500.
+- **Nummeret fortsetter å stige:** `discardedUpToVersionNo` på `Module` og `CourseSection` (migrering, bare tillegg). Modulene får
+  nummer bare fra `getNextVersionNo`; seksjonene fra den nye `nextSectionVersionNo` (ny vakt: `test/section-version-number-guard.test.js`).
+  Konfliktsjekkene og importens `origin_stale` leser det ikke.
+- **Kriteriene (planlesingen, blokker):** «ensure» og «Behold kriteriene» tok modulens NYESTE rubrikkrad. Etter en forkasting ville
+  neste lagring da tatt de forkastede kriteriene tilbake. Forkastingen merker kriteriene bare utkastet brukte, som ikke aktive (de
+  beholdes, spørsmål 1), og oppslaget tar den nyeste AKTIVE (finnes ingen, den nyeste, som før).
+- **`discardable`** i listene, modulbunten og seksjonsdetaljen: knappen vises bare når tjeneren sier at noe kan forkastes (spørsmål 2).
+- **Importen (spørsmål 4):** en kursfil som har med et forkastet utkast, avvises med `origin_discarded`.
+- **Tester:** `m2-module-discard-draft-1179` (7), `m2-section-discard-draft-1179` (4, også at figuren står), vakta for seksjonens
+  nummer. **Mutasjoner, tjeneren:** 16 av 16 røde etter én retting: vakta for seksjonens nummer så bare at funksjonen ble kalt et sted,
+  ikke at nummeret i `create` kom fra den.
+- **Kjent mangel:** etter «Gjenopprett vN» kan «ensure» fortsatt gi kriteriene i en nyere versjon (gjenopprettingen merker ingen rader
+  som ikke aktive); det har vært slik siden #896.
+- **Gjennomgang (Claude-agent): GO.** Kjente mangler: lista og redigereren ser ikke etter innleveringer på gamle upubliserte rader, så
+  knappen kan vises der tjeneren svarer 409 (`module_changed`, som også tømmer det ulagrede i modulredigereren, som forfatteren alt har
+  sagt ja til); har modulen ingen aktiv kriterierad, gir reserven i oppslaget den nyeste, også en forkastet; modulnumrene har ingen
+  mekanisk vakt (seksjonene har); fokus havner på siden etter forkastingen, som etter andre radhandlinger. Brukerdokumentasjonen
+  (`doc/roles/admin-content.md`), flatekartet (§41) og skillens beskrivelse av `origin_discarded` er lagt til.
+
 ## 2.199.0 - 2026-11-29
 
 **#1177 skive 4 av 4: lagringen oversetter bare det som er endret, og et språk som ikke ble oversatt, står tomt** (plan:

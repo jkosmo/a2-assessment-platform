@@ -35,6 +35,7 @@ import { applyMinorVersionToCoursesContaining } from "../course/courseVersioning
 import { clientOutdatedForVersionChoice } from "../course/modulePassSwitch.js";
 import type { ModuleVersionKind } from "./moduleVersioning.js";
 import { moduleVersionText, type ModuleText } from "../content/moduleTitle.js";
+import { discardableDraft } from "../content/draftDiscard.js";
 
 type CreateRubricVersionInput = {
   moduleId: string;
@@ -652,7 +653,66 @@ async function getNextVersionNo(
   }
 
   const latest = await repo.findLatestModuleVersion(moduleId);
-  return (latest?.versionNo ?? 0) + 1;
+  // #1179: et nummer «Forkast utkast» har slettet, brukes aldri på nytt.
+  const discardedUpTo = await repo.findModuleDiscardedUpTo(moduleId);
+  return Math.max(latest?.versionNo ?? 0, discardedUpTo ?? 0) + 1;
+}
+
+/**
+ * #1179 (doc/design/PLAN_1179_FORKAST_UTKAST.md; produkteier 29.11.2026): «Forkast utkast». Sletter de upubliserte versjonene over den
+ * publiserte, og setter arbeidstittelen og -beskrivelsen tilbake til den publiserte versjonens. Deltakerne merker ingenting.
+ *
+ * Fanen skal ha sett det den forkaster (`revision` er påkrevd: 409 `module_changed`). Avvist: arkivert (#1151), ingen publisert
+ * versjon (`module_not_published`: bruk «Gjenopprett vN», arkiver eller slett), ingenting å forkaste eller en innlevering på en av
+ * versjonene (409). Kriteriene bare utkastet brukte, beholdes, men merkes som ikke aktive (spørsmål 1). Kursene får ingen ny versjon.
+ */
+export async function discardModuleDraft(input: { moduleId: string; actorId: string; revision: ModuleRevisionCheck }) {
+  return runContentWrite(async (tx) => {
+    const reader = createAdminContentRepository(tx);
+    await ensureModuleExists(input.moduleId, reader);
+    await assertNotArchived(tx, { type: "MODULE", id: input.moduleId });
+    await assertModuleRevision(tx, input.moduleId, input.revision);
+    const module = await reader.findModuleForDraftDiscard(input.moduleId);
+    if (!module) throw new NotFoundError("Module", "module_not_found", "Module not found.");
+    if (!module.activeVersion) {
+      throw new DomainRuleError("module_not_published", "The module has no published version to go back to. Restore a version, archive or delete it instead.");
+    }
+    const draft = discardableDraft(module.activeVersion, module.versions, module.archivedAt !== null);
+    const withSubmissions = draft
+      ? await tx.submission.count({ where: { moduleVersionId: { in: draft.versionIds } } })
+      : 0;
+    if (!draft || withSubmissions > 0) {
+      throw new ConflictError(
+        "module_changed",
+        "There is no unpublished draft to discard, or it has changed. Nothing was discarded; reload the module.",
+        { moduleId: input.moduleId },
+      );
+    }
+    const discardedIds = new Set(draft.versionIds);
+    const keptRubrics = new Set(module.versions.filter((version) => !discardedIds.has(version.id)).map((version) => version.rubricVersionId).filter(Boolean));
+    const inactiveRubricIds = [...new Set(module.versions
+      .filter((version) => discardedIds.has(version.id))
+      .map((version) => version.rubricVersionId)
+      .filter((id): id is string => typeof id === "string" && !keptRubrics.has(id)))];
+    const upToVersionNo = Math.max(module.discardedUpToVersionNo ?? 0, ...draft.versionNos);
+    const writer = createAdminContentWriter(tx);
+    await writer.discardModuleDraftVersions(input.moduleId, { versionIds: draft.versionIds, upToVersionNo, inactiveRubricIds });
+    // Arbeidstittelen og -beskrivelsen blir den publiserte versjonens.
+    const text = moduleVersionText(module.activeVersion, module);
+    await writer.updateModuleTitle(input.moduleId, text.title);
+    await writer.updateModuleDetails(input.moduleId, { description: text.description });
+    await recordAuditEvent(
+      {
+        entityType: auditEntityTypes.module,
+        entityId: input.moduleId,
+        action: auditActions.adminContent.moduleDraftDiscarded,
+        actorId: input.actorId,
+        metadata: { moduleId: input.moduleId, discardedVersionNos: draft.versionNos, keptVersionNo: draft.keepsVersionNo },
+      },
+      tx,
+    );
+    return { moduleId: input.moduleId, discardedVersionNos: draft.versionNos, keptVersionNo: draft.keepsVersionNo };
+  });
 }
 
 // #1151: kriterier, ledetekst og flervalgssett skrives under innholdslåsen, som resten av modulen. Før gikk de i en egen

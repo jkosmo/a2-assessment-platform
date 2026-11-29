@@ -3950,9 +3950,9 @@ function createModuleFormPage() {
 const MODULE_SLOT = {
   publish: "primary", restore: "primary",
   generateContent: "tools", resumeChatEdit: "tools", revise: "tools", generateMcq: "tools",
-  duplicate: "more", export: "more", import: "more", unpublish: "more", archive: "more", delete: "more",
+  duplicate: "more", export: "more", import: "more", discardDraft: "more", unpublish: "more", archive: "more", delete: "more",
 };
-const MODULE_MORE_ORDER = ["duplicate", "export", "import", "unpublish", "archive", "delete"];
+const MODULE_MORE_ORDER = ["duplicate", "export", "import", "discardDraft", "unpublish", "archive", "delete"];
 function moduleHeaderSlots() {
   const slots = { primary: [], tools: [], more: [] };
   const more = [];
@@ -4033,7 +4033,7 @@ document.addEventListener("change", (event) => {
 });
 
 // Rekkefølgen i raden: det som endrer hva deltakerne ser først (Publiser/Avpubliser), så resten.
-const WS_ACTION_ORDER = ["publish", "unpublish", "generateContent", "resumeChatEdit", "revise", "generateMcq", "export", "import"];
+const WS_ACTION_ORDER = ["publish", "unpublish", "generateContent", "resumeChatEdit", "revise", "generateMcq", "export", "import", "discardDraft"];
 function renderWorkspaceActions(actions) {
   // #1151 skive 3c: for en arkivert modul er raden alltid den samme, uansett hvilken flyt som tegner den (modulen lastet,
   // et utkast klart, språkbytte). Ett sted, så ingen vei inn kan tegne «Publiser» eller «Erstatt fra fil» på den.
@@ -4112,8 +4112,62 @@ function showModuleActions() {
       { key: "import", labelKey: "shell.module.importPackage", action: () => startImportPackageFlow() },
       { key: "archive", labelKey: "ui.action.archive", action: () => archiveModuleFromHeader() },
     );
+    // #1179: bare når tjeneren sier at noe kan forkastes (publisert, med et upublisert utkast over). En arkivert modul og en annens
+    // modul får `archivedModuleActions` i stedet (renderWorkspaceActions), så knappen kommer aldri dit.
+    if (bundle?.module?.discardable && moduleCanManage()) {
+      actions.push({ key: "discardDraft", labelKey: "ui.action.discardDraft", action: () => discardModuleDraftFromHeader() });
+    }
   }
   renderWorkspaceActions(actions);
+}
+
+/** #1179: versjonen deltakerne fortsatt ser etter forkastingen, med samme nummer som merket i hodet («2.1»; eldre svar: «5»). */
+function keptModuleVersionLabel(keepsVersionNo) {
+  const kept = (bundle?.versions?.moduleVersions ?? []).find((version) => version?.versionNo === keepsVersionNo);
+  return moduleVersionNumber(kept) ?? String(keepsVersionNo);
+}
+
+/**
+ * #1179: «Forkast utkast» fra hodet. Tjeneren sletter de upubliserte versjonene over den publiserte og setter tittelen og
+ * beskrivelsen tilbake; deltakerne merker ingenting. Kroppen er det fanen lastet (`moduleRevisionFromBundle`): har noen lagret
+ * siden, svarer tjeneren 409 `module_changed`. Det ulagrede i fanen er en del av utkastet og går med (bekreftelsen sier det).
+ * Etterpå lastes modulen på nytt, og alt ulagret tømmes, også id-en for sist lagrede versjon: ellers ville «Publiser» pekt på
+ * en slettet versjon.
+ */
+async function discardModuleDraftFromHeader() {
+  const moduleId = selectedModuleId;
+  const discardable = bundle?.module?.discardable ?? null;
+  if (!moduleId || !discardable || moduleLifecycleBusy) return;
+  const question = [tf("modules.discardDraft.confirm", { version: keptModuleVersionLabel(discardable.keepsVersionNo) })];
+  if (moduleDirtyKind()) question.push(t("ui.discardDraft.unsavedToo"));
+  if (!window.confirm(question.join(" "))) return;
+  moduleLifecycleBusy = true;
+  const resetUnsaved = () => {
+    sessionDraft = null;
+    sessionDraftFromForm = false;
+    latestSavedModuleVersionId = null;
+    settingsTab.discardSettingsEdits();
+    settingsTab.clearDraftValues();
+  };
+  try {
+    await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/discard-draft`, getHeaders, {
+      method: "POST",
+      body: JSON.stringify(moduleRevisionFromBundle(bundle)),
+    });
+    resetUnsaved();
+    showToast(t("modules.discardDraft.done"), "success");
+    await loadModule(moduleId);
+  } catch (err) {
+    moduleLifecycleErrorToast(err);
+    // Lagret et annet sted, eller ingenting å forkaste lenger: vis det som er lagret nå. Forfatteren har alt svart ja til å miste
+    // det ulagrede.
+    if (apiErrorCode(err) === "module_changed") {
+      resetUnsaved();
+      await loadModule(moduleId);
+    }
+  } finally {
+    moduleLifecycleBusy = false;
+  }
 }
 
 /**

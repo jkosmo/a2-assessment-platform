@@ -244,6 +244,8 @@ model Module {
   id                     String                  @id @default(cuid())
   title                  String
   description            String?
+  // #1179: det høyeste versjonsnummeret «Forkast utkast» har slettet. Neste nummer er max(versionNo, dette) + 1.
+  discardedUpToVersionNo Int?
   certificationLevel     String?
   // #1049: forfatterens forventede svarlengde. NULL = nivåets standard (LEVEL_SCOPE).
   //
@@ -1073,6 +1075,8 @@ model CourseGroupAssignment {
 model CourseSection {
   id              String                 @id @default(cuid())
   title           String // lokalisert JSON: {"en-GB":"...","nb":"...","nn":"..."}
+  // #1179: det høyeste versjonsnummeret «Forkast utkast» har slettet. Neste nummer er max(versionNo, dette) + 1.
+  discardedUpToVersionNo Int?
   activeVersionId String?
   archivedAt      DateTime?
   // #1150 skive 2a-2: som på `Module`. Satt bare når seksjonen fulgte et kurs inn i arkivet; nullstilt ved all gjenoppretting.

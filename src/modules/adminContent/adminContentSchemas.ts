@@ -139,6 +139,12 @@ export const moduleTitleUpdateBodySchema = z.object({
   expectedTitle: z.string().optional(),
 });
 
+/** #1179: «Forkast utkast». Det fanen så er PÅKREVD: den skal ha sett det den forkaster. */
+export const moduleDiscardDraftBodySchema = z.object({
+  expectedVersionNo: z.number().int().min(0),
+  expectedTitle: z.string().optional(),
+});
+
 /** #1177 skive 3: `{ expectedVersionNo, expectedTitle }` fra en kropp, eller `undefined` når fanen ikke sendte nummeret. */
 export function moduleRevisionFrom(body: { expectedVersionNo?: number; expectedTitle?: string }) {
   return body.expectedVersionNo === undefined

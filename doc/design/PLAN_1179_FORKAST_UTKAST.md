@@ -41,8 +41,9 @@ kreve et filter i om lag 20 spørringer etter «nyeste versjon» (lister, porter
 
 - **Kriteriene (planlesingen, blokker):** `ensure-rubric` og `syncActiveRubricBlueprintHash` tar i dag modulens NYESTE rubrikkrad, uansett
   versjon (adminContentRepository.ts:290-307, adminContentCommands.ts:773-787, :865). Etter en forkasting er den utkastets, og neste
-  lagring ville tatt de forkastede kriteriene tilbake. Begge skal bruke rubrikken til den nyeste MODULVERSJONEN. Samme hull finnes i dag
-  etter «Gjenopprett vN», og rettes med det.
+  lagring ville tatt de forkastede kriteriene tilbake. Bygget: forkastingen merker kriteriene bare utkastet brukte, som ikke aktive, og
+  oppslaget tar den nyeste AKTIVE raden («den nyeste modulversjonens» ville mistet raden «Behold kriteriene» lager før neste lagring).
+  Hullet etter «Gjenopprett vN» står som kjent mangel (gjenopprettingen merker ingen rader).
 - `Module.title`/`.description` = den aktive versjonens tekst (`moduleVersionText`), `CourseSection.title` = den aktive versjonens.
   Nivå, omfang og gyldighet er ikke i versjonen (#1177, spørsmål 3) og endres ikke.
 - Lista og hodet følger av seg selv (`published`, ingen «Nyere utkast»). Redigereren laster på nytt og tømmer det ulagrede
@@ -82,7 +83,7 @@ kreve et filter i om lag 20 spørringer etter «nyeste versjon» (lister, porter
 4. Klienten, seksjoner: det samme.
 5. Stage-test (publiser, lagre et utkast, forkast; deltakeren ser det samme hele veien), dokumentasjon, versjon.
 
-## Det produkteier må avgjøre
+## Avgjort av produkteier 29.11.2026: «1-4 følg anbefaling» (doc/DECISIONS.md)
 
 1. **Figurer og deler (kriterier, ledetekst, spørsmålssett) som bare utkastet brukte.** Beholdes til elementet slettes (anbefalt:
    ingen ny opprydding med referansetelling på tvers av historikken, og slik løse rader har det alltid vært; forutsetter rettingen av

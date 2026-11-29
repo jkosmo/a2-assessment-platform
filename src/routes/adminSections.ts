@@ -2,6 +2,7 @@ import { Router, type Request, type RequestHandler } from "express";
 import { requireContentOwnership } from "./requireContentOwnership.js";
 import { assertContentOwnership, listManageableContentIds } from "../modules/content/contentOwnershipService.js";
 import { deriveContentLifecycle } from "../modules/content/lifecycle.js";
+import { discardableDraft, discardableForList } from "../modules/content/draftDiscard.js";
 import multer from "multer";
 import { z } from "zod";
 import {
@@ -13,6 +14,7 @@ import {
   listSections,
   publishSection,
   unpublishSection,
+  discardSectionDraft,
   archiveSection,
   restoreSection,
   deleteSection,
@@ -122,6 +124,8 @@ const saveSchema = z.object({
   sourceLocale: generationLocaleSchema.optional(),
 });
 const publishSchema = z.object({ expectedVersionNo: z.number().int().min(1).optional() }).optional();
+// #1179: «Forkast utkast». Det fanen så er påkrevd: den skal ha sett det den forkaster.
+const discardDraftSchema = z.object(revisionFields);
 // `variant: "moduleText"` (modularbeidsflatens forhåndsvisning, #1051): modulens tekst tegnes uten øvelsene
 // steg for steg, skriv selv og repetisjonskort, slik deltakeren får den (ContentBlockVariant).
 const previewSchema = z.object({
@@ -136,7 +140,7 @@ const localizeSchema = z.object({
   targetLocale: generationLocaleSchema,
 }).refine((v) => Boolean(v.title || v.bodyMarkdown), { message: "At least one field is required." });
 
-type SectionVersionRow = { id: string; bodyMarkdown: string; versionNo: number; title?: string | null; createdAt?: Date };
+type SectionVersionRow = { id: string; bodyMarkdown: string; versionNo: number; title?: string | null; createdAt?: Date; publishedAt?: Date | null };
 type SectionWithActiveVersion = {
   id: string;
   title: string;
@@ -173,6 +177,13 @@ function toDetail(section: SectionWithActiveVersion) {
     publishedTitle: section.activeVersionId && section.activeVersion ? sectionVersionTitle(section.activeVersion, section.title) : null,
     // Når utkastet ble lagret (stripens tidspunkt). Bare når det finnes et utkast over den publiserte versjonen.
     draftSavedAt: hasUnpublishedChanges && latest?.createdAt ? latest.createdAt.toISOString() : null,
+    // #1179: noe kan forkastes, og versjonen som står igjen (`null`: knappen vises ikke). Seksjonsversjoner over den aktive er aldri
+    // publisert (publiseringen tar den nyeste), så den nyeste avgjør.
+    discardable: discardableForList(discardableDraft(
+      section.activeVersionId && section.activeVersion ? { versionNo: section.activeVersion.versionNo } : null,
+      latest ? [{ id: latest.id, versionNo: latest.versionNo, publishedAt: latest.publishedAt ?? null }] : [],
+      Boolean(section.archivedAt),
+    )),
     updatedAt: section.updatedAt.toISOString(),
     archivedAt: section.archivedAt?.toISOString() ?? null,
   };
@@ -422,6 +433,12 @@ adminSectionsRouter.get("/", async (request, response, next) => {
           versionNo: s.activeVersion?.versionNo ?? null,
           // #1163: nummeret på den nyeste versjonen (utkastet). «Døp om», masseoversettingen og «Publiser» sender det med.
           latestVersionNo: s.versions[0]?.versionNo ?? null,
+          // #1179: noe kan forkastes (`null`: knappen vises ikke), og versjonen som står igjen.
+          discardable: discardableForList(discardableDraft(
+            s.activeVersionId && s.activeVersion ? { versionNo: s.activeVersion.versionNo } : null,
+            s.versions[0] ? [{ id: s.versions[0].id, versionNo: s.versions[0].versionNo, publishedAt: s.versions[0].publishedAt ?? null }] : [],
+            Boolean(s.archivedAt),
+          )),
           updatedAt: s.updatedAt.toISOString(),
           archivedAt: s.archivedAt?.toISOString() ?? null,
           // #1046 steg B: tilstanden regnet ut av tjeneren, samme ord for modul, kurs og seksjon.
@@ -638,6 +655,20 @@ adminSectionsRouter.post("/:sectionId/publish", requireContentOwnership("SECTION
       });
       return;
     }
+    next(error);
+  }
+});
+
+adminSectionsRouter.post("/:sectionId/discard-draft", requireContentOwnership("SECTION", "sectionId"), async (request, response, next) => {
+  const parsed = discardDraftSchema.safeParse(request.body ?? {});
+  if (!parsed.success) {
+    response.status(400).json({ error: "validation_error", issues: parsed.error.issues });
+    return;
+  }
+  try {
+    const section = await discardSectionDraft(request.params.sectionId, request.context?.userId, parsed.data);
+    response.json({ section: toDetail(section) });
+  } catch (error) {
     next(error);
   }
 });

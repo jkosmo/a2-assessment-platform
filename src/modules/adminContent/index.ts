@@ -1,6 +1,7 @@
 export {
   createModule,
   updateModuleTitle,
+  discardModuleDraft,
   deleteModule,
   createRubricVersion,
   ensureRubricVersion,

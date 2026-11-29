@@ -2612,6 +2612,21 @@ Produkteier 28.11.2026, «1-6 følg anbefaling» (plan: `doc/design/PLAN_1153_KO
 
 **Sak:** #1153 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier
 
+## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
+
+Produkteier 29.11.2026, «1-4 følg anbefaling» (plan: `doc/design/PLAN_1179_FORKAST_UTKAST.md`, planlest):
+
+1. **Figurer og deler som bare utkastet brukte** (kriterier, ledetekst, spørsmålssett, figurer) beholdes til elementet slettes. Kriteriene
+   bare utkastet brukte, merkes som ikke aktive, og oppslaget («ensure», «Behold kriteriene») tar den nyeste AKTIVE raden, så de
+   forkastede kommer ikke tilbake. (Valgt under byggingen i stedet for «den nyeste modulversjonens»: «Behold kriteriene» lager en
+   rad ingen versjon peker på før neste lagring, og den ville ellers gått tapt.)
+2. **Knappen vises bare på «Publisert · Nyere utkast»**, og bare når tjeneren sier at noe kan forkastes. Ikke på avpubliserte eller
+   arkiverte elementer.
+3. **Nivå, omfang og gyldighet** følger ikke med (de er ikke i versjonen); dialogen sier at tittelen, beskrivelsen og innholdet forkastes.
+4. **En eksportfil som har med et forkastet utkast,** avvises ved import med beskjed om å eksportere på nytt.
+
+**Sak:** #1179 · **Dato:** 2026-11-29 · **Status:** avgjort av produkteier
+
 ## Modulens tittel i utkastet (#1177, 2026-11-28)
 
 Produkteier 28.11.2026, «1-5 følg anbefaling» (plan: `doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md`):

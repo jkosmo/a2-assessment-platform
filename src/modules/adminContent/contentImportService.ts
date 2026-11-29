@@ -33,7 +33,7 @@ import { courseTextGateIssues } from "../course/courseTextGate.js";
 import { findActiveUsesOfItems } from "../course/contentLifecycle.js";
 import { applyCourseVersionChange, NO_SECTION_SNAPSHOT, renameSectionInVersionSnapshots, sameLocalizedText, type CourseVersionChoice, type CourseVersionRequest } from "../course/courseVersioning.js";
 import { randomUUID } from "node:crypto";
-import { createSection, evaluateSectionTranslationGate } from "../course/sectionCommands.js";
+import { createSection, evaluateSectionTranslationGate, nextSectionVersionNo } from "../course/sectionCommands.js";
 import { moduleExportPayloadSchema, sectionExportPayloadSchema } from "./adminContentSchemas.js";
 import { stageSectionAssets, reclaimAssetBlobs, type StagedSectionAsset } from "../course/assetCommands.js";
 import { AppError, ConflictError, DomainRuleError, ForbiddenError, ValidationError } from "../../errors/AppError.js";
@@ -572,11 +572,8 @@ async function appendInactiveSectionVersion(
 ): Promise<{ sectionVersionId: string; versionNo: number }> {
   // #1151: en arkivert seksjon får ingen ny versjon, verken fra seksjonsimporten eller fra kursets «Oppdater dette kurset».
   await assertNotArchived(tx, { type: "SECTION", id: targetSectionId });
-  const last = await tx.courseSectionVersion.findFirst({
-    where: { sectionId: targetSectionId },
-    orderBy: { versionNo: "desc" },
-    select: { versionNo: true },
-  });
+  // #1179: neste nummer fra den felles funksjonen, så et forkastet nummer aldri brukes på nytt.
+  const nextVersionNo = await nextSectionVersionNo(tx, targetSectionId);
   await tx.courseSection.update({
     where: { id: targetSectionId },
     data: { title: staged.title, updatedAt: new Date() },
@@ -584,7 +581,7 @@ async function appendInactiveSectionVersion(
   const created = await tx.courseSectionVersion.create({
     data: {
       sectionId: targetSectionId,
-      versionNo: (last?.versionNo ?? 0) + 1,
+      versionNo: nextVersionNo,
       title: staged.title,
       bodyMarkdown: staged.bodyMarkdown,
       publishedBy: null,
@@ -828,15 +825,18 @@ export async function importCourseFromEnvelope(
       let currentVersionNo: number | null = null;
       let newestVersionId: string | null = null;
       let activeVersionId: string | null = null;
+      let discardedUpTo: number | null = null;
       if (entry.type === "SECTION") {
-        const section = await prisma.courseSection.findUnique({ where: { id: entry.targetId }, select: { activeVersionId: true } });
+        const section = await prisma.courseSection.findUnique({ where: { id: entry.targetId }, select: { activeVersionId: true, discardedUpToVersionNo: true } });
         activeVersionId = section?.activeVersionId ?? null;
+        discardedUpTo = section?.discardedUpToVersionNo ?? null;
         const newest = await prisma.courseSectionVersion.findFirst({ where: { sectionId: entry.targetId }, orderBy: { versionNo: "desc" }, select: { id: true, versionNo: true } });
         currentVersionNo = newest?.versionNo ?? null;
         newestVersionId = newest?.id ?? null;
       } else {
-        const module = await prisma.module.findUnique({ where: { id: entry.targetId }, select: { activeVersionId: true } });
+        const module = await prisma.module.findUnique({ where: { id: entry.targetId }, select: { activeVersionId: true, discardedUpToVersionNo: true } });
         activeVersionId = module?.activeVersionId ?? null;
+        discardedUpTo = module?.discardedUpToVersionNo ?? null;
         const newest = await prisma.moduleVersion.findFirst({ where: { moduleId: entry.targetId }, orderBy: { versionNo: "desc" }, select: { id: true, versionNo: true } });
         currentVersionNo = newest?.versionNo ?? null;
         newestVersionId = newest?.id ?? null;
@@ -848,6 +848,21 @@ export async function importCourseFromEnvelope(
       // kopiens v2 ville da manglet eierens siste retting.
       if (entry.exportedVersionNo !== undefined && currentVersionNo !== null && currentVersionNo > entry.exportedVersionNo) {
         throw new DomainRuleError("origin_stale", `The file is out of date: ${entry.type.toLowerCase()} ${entry.targetId} has version ${currentVersionNo}, the file was exported at version ${entry.exportedVersionNo}.`, {
+          type: entry.type,
+          id: entry.targetId,
+          exportedVersionNo: entry.exportedVersionNo,
+          currentVersionNo,
+        });
+      }
+      // #1179 (produkteier 29.11.2026, spørsmål 4): fila har med et utkast som er forkastet siden (nummeret er over det som finnes,
+      // men ikke over det forkastingen slettet). Avvis, så en forkasting ikke angres ved et uhell; forfatteren eksporterer på nytt.
+      if (
+        entry.exportedVersionNo !== undefined
+        && discardedUpTo !== null
+        && entry.exportedVersionNo > (currentVersionNo ?? 0)
+        && entry.exportedVersionNo <= discardedUpTo
+      ) {
+        throw new DomainRuleError("origin_discarded", `The file has a draft that was discarded: ${entry.type.toLowerCase()} ${entry.targetId} version ${entry.exportedVersionNo}. Export again.`, {
           type: entry.type,
           id: entry.targetId,
           exportedVersionNo: entry.exportedVersionNo,

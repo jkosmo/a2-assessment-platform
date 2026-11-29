@@ -79,7 +79,8 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
           versions: {
             orderBy: { versionNo: "desc" },
             take: 1,
-            select: { id: true, versionNo: true, publishedAt: true },
+            // #1179: `versionMajor` for `discardable` i lista.
+            select: { id: true, versionNo: true, publishedAt: true, versionMajor: true },
           },
         },
       });
@@ -290,20 +291,21 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
     // Returns the most recently created RubricVersion for the module, regardless of `active` flag.
     // Used by the ensure-rubric flow to decide whether auto-generation is needed (#447). Any
     // existing rubric — generic default or task-specific — skips the LLM call.
-    findActiveRubricVersionForModule(moduleId: string) {
-      return client.rubricVersion.findFirst({
-        where: { moduleId },
-        orderBy: { versionNo: "desc" },
-        select: {
-          id: true,
-          moduleId: true,
-          versionNo: true,
-          criteriaJson: true,
-          scalingRuleJson: true,
-          active: true,
-          createdAt: true,
-        },
-      });
+    // #1179: den nyeste AKTIVE raden. «Forkast utkast» merker kriteriene bare utkastet brukte, som ikke aktive (de beholdes,
+    // produkteier 29.11.2026, spørsmål 1); ellers ville neste lagring tatt de forkastede kriteriene tilbake. Finnes ingen aktiv rad
+    // (eldre data), gjelder den nyeste, som før.
+    async findActiveRubricVersionForModule(moduleId: string) {
+      const select = {
+        id: true,
+        moduleId: true,
+        versionNo: true,
+        criteriaJson: true,
+        scalingRuleJson: true,
+        active: true,
+        createdAt: true,
+      } as const;
+      const active = await client.rubricVersion.findFirst({ where: { moduleId, active: true }, orderBy: { versionNo: "desc" }, select });
+      return active ?? client.rubricVersion.findFirst({ where: { moduleId }, orderBy: { versionNo: "desc" }, select });
     },
 
     findLatestPromptTemplateVersion(moduleId: string) {
@@ -327,6 +329,28 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
         where: { moduleId },
         orderBy: { versionNo: "desc" },
         select: { versionNo: true },
+      });
+    },
+
+    /** #1179: det høyeste nummeret «Forkast utkast» har slettet (`null` når ingenting er forkastet). */
+    async findModuleDiscardedUpTo(moduleId: string) {
+      const row = await client.module.findUnique({ where: { id: moduleId }, select: { discardedUpToVersionNo: true } });
+      return row?.discardedUpToVersionNo ?? null;
+    },
+
+    /** #1179: det «Forkast utkast» trenger: den aktive versjonen, alle versjonene over den, og modulens tekst. */
+    findModuleForDraftDiscard(moduleId: string) {
+      return client.module.findUnique({
+        where: { id: moduleId },
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          archivedAt: true,
+          discardedUpToVersionNo: true,
+          activeVersion: { select: { id: true, versionNo: true, title: true, description: true, rubricVersionId: true } },
+          versions: { select: { id: true, versionNo: true, publishedAt: true, versionMajor: true, rubricVersionId: true } },
+        },
       });
     },
 
@@ -667,6 +691,20 @@ export function createAdminContentWriter(client: ContentWriteTx) {
      * aldri: `where` krever at den er upublisert, og svaret er antallet rader (0 = ikke et utkast). Kalles bare fra
      * `updateModuleTitle` i adminContentCommands.ts.
      */
+    /**
+     * #1179: «Forkast utkast». Sletter utkastets versjoner (bare upubliserte: `publishedAt: null` i `where`), merker kriteriene bare
+     * utkastet brukte som ikke aktive (radene beholdes), og husker det høyeste forkastede nummeret. Kalles bare fra
+     * `discardModuleDraft` i adminContentCommands.ts, som har sjekket alt under innholdslåsen.
+     */
+    async discardModuleDraftVersions(moduleId: string, input: { versionIds: string[]; upToVersionNo: number; inactiveRubricIds: string[] }) {
+      const deleted = await client.moduleVersion.deleteMany({ where: { id: { in: input.versionIds }, moduleId, publishedAt: null } });
+      if (input.inactiveRubricIds.length > 0) {
+        await client.rubricVersion.updateMany({ where: { id: { in: input.inactiveRubricIds }, moduleId }, data: { active: false } });
+      }
+      await client.module.update({ where: { id: moduleId }, data: { discardedUpToVersionNo: input.upToVersionNo } });
+      return deleted.count;
+    },
+
     async updateDraftModuleVersionTitle(moduleVersionId: string, title: string, description?: string | null) {
       const result = await client.moduleVersion.updateMany({
         where: { id: moduleVersionId, publishedAt: null },

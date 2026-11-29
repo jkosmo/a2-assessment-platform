@@ -2145,3 +2145,16 @@ arbeidstittelen. En publisert versjons tekst endres aldri. Konfliktsjekken: `exp
 | Rapporter, køer, kalibrering, feilede vurderinger | den nyeste publiserte versjonen | `publishedModuleTextSelect` + `publishedModuleTitle` |
 | Portene (modul, kurs med moduler), eksporten | versjonen som publiseres eller eksporteres | `moduleVersionText` |
 | Forfatterflatene, `?adminFacing=true` | arbeidstittelen | — |
+
+## 41. «Forkast utkast» for moduler og seksjoner (#1179, 2.200.0)
+
+Tjeneren avgjør (`discardableDraft`, `src/modules/content/draftDiscard.ts`); klienten viser knappen bare når svaret har `discardable`.
+
+| Flate | Hvor | Test |
+| --- | --- | --- |
+| Modullista, «Mer» | `admin-content-library.js` `discardModuleDraftFromRow` | `test/e2e/discard-draft-1179.spec.ts` |
+| Modulens hode, «Mer» | `admin-content-shell.js` `discardModuleDraftFromHeader` | samme |
+| Seksjonslista, «Mer» | `admin-content-sections.js` `discardSectionDraftFromList` | samme |
+| Seksjonens redigerer, «Mer» | `admin-content-sections.js` `discardSectionDraftInEditor` | samme |
+| Tjeneren | `discardModuleDraft`, `discardSectionDraft`; nummeret: `getNextVersionNo`, `nextSectionVersionNo` | `m2-module-discard-draft-1179`, `m2-section-discard-draft-1179`, `section-version-number-guard` |
+| «Oppdater kurs» | `origin_discarded` i `contentImportService.ts` | `m2-module-discard-draft-1179` |

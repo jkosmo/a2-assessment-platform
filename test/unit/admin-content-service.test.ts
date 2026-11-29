@@ -38,6 +38,8 @@ const adminContentRepositoryMock = {
   findLatestPromptTemplateVersion,
   findLatestMcqSetVersion,
   findLatestModuleVersion,
+  // #1179: neste nummer leser det forkastede; ingenting er forkastet her.
+  findModuleDiscardedUpTo: async () => null,
   createRubricVersion: createRubricVersionRecord,
   createPromptTemplateVersion: createPromptTemplateVersionRecord,
   createMcqSetVersion: createMcqSetVersionRecord,
