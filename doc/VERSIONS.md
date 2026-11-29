@@ -2,6 +2,37 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.199.0 - 2026-11-29
+
+**#1177 skive 4 av 4: lagringen oversetter bare det som er endret, og et språk som ikke ble oversatt, står tomt** (plan:
+doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md, «4. Oversettingen»; produkteier 28.11.2026, spørsmål 5; prinsipp 3 og 5).
+
+- **Tjeneren:** `replaceText: true` på lagringen gjør tittelen og beskrivelsen til hele kartet; et språk som mangler (oversettingen
+  feilet), står tomt i versjonen og arbeidstittelen, og porten sier fra. Uten flagget slås de sammen som før (faner fra før
+  utrullingen, «Døp om», importen). Brødtekstfeltene og flervalgstekstene tok alt imot et delvis kart.
+- **Redigereren:** lagringen oversetter bare feltene som er endret siden sist lagret (`changedFieldTranslations`, som seksjonene),
+  fra språket som ble endret, og bare spørsmålene som er endret (sammenlignet på innhold, ikke på plass). Grunnlinjen settes fra
+  bundelen og byttes ut når et generert utkast tas inn. Fanebyttet slår sammen spørsmålene per språk i stedet for å skrive over de
+  oversatte. Knappen heter «Fyll inn det som mangler», som for seksjoner.
+- **Valgt under byggingen (likt seksjonene):** en rettelse i nynorsk oversettes til de andre språkene. Egne saker: kommandoen
+  «oversett» i samtalen, og tekst innstillingsfanen lagrer uten oversetting.
+- **Tester:** tre integrasjonstester for flagget i `m2-module-version-text-1177`, `unit/module-save-translation-1177`,
+  `e2e/module-save-translation-1177`, og to eksisterende e2e som festet «oversett alt» (`admin-content-workspaces`,
+  `translation-structure-1109`) følger nå regelen. **Mutasjoner, tjeneren:** 4 av 5 røde; den femte (`null` når alle språk er tomme)
+  er forsvar: skjemaet avviser tomme språk før komponisten.
+- **Gjennomgang og mutasjoner (Claude-agent): NO-GO, rettet.** Et spørsmål ble oversatt fra et språk som bare HADDE tekst, ikke fra
+  språket som var endret: endret forfatteren stammen på bokmål og lagret fra nynorsk, ble den gamle nynorsken oversatt over
+  endringen, uten et ord (bekreftet med en e2e-probe). Nå finnes spørsmålets lagrede motstykke (likt på flest språk), og kilden er et
+  endret språk; har forfatteren endret to språk, står begge (`keepAuthoredLocales`), som for tekstfeltene. Mutasjoner i klienten: 10 av
+  12 røde i gjennomgangen; de to som overlevde, fikk test (en tømt beskrivelse sendes som `null`: rød nå) eller føres under. Rettingen
+  er mutert: kilden og språkene som holdes, er røde i enhetstestene.
+- **Kjente mangler:** at redigereren holder forfatterens tekst på to språk i samme spørsmål, er prøvd i enhetstesten av hjelperen, ikke
+  i e2e (språkbyttet midt i en redigering spør om å forkaste). Påfyllingen av spørsmålsbanken fra samtalen har ingen test for
+  grunnlinjen. Etter en lagring som feilet på nettet, lagrer «Lagre» i hodet fra en annen fane utkastet uten oversetting (tittelen
+  slås da sammen, som før skive 4), og en tømt beskrivelse tømmes ikke da; «Prøv igjen» i loggen virker riktig. Ny modul der første
+  lagring bare har navnet: må sjekkes mot ekte tjener (mocken lager alltid et fullt kart). Tekstfelt kan gå gjennom
+  seksjonsoversetteren når kildespråket mangler oppgave eller veiledning, og da hoppes strukturkontrollen fra #1109 over.
+
 ## 2.198.0 - 2026-11-29
 
 **#1177 skive 3 av 4: lagringen og «Døp om» skriver utkastet, og konfliktsjekken** (plan: doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md;

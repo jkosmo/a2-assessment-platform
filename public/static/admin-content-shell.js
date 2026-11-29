@@ -66,6 +66,14 @@ import {
   mcqCorrectPositions,
   normalizeModuleTitlePatch,
   strictLocaleValue,
+  asLocaleMap,
+  changedFieldTranslations,
+  changedMcqQuestions,
+  keepAuthoredLocales,
+  formValueIntoLocaleMap,
+  mcqQuestionFromForm,
+  projectMcqQuestion,
+  translationPairs,
 } from "/static/admin-content-localized-copy.js";
 
 // ---------------------------------------------------------------------------
@@ -1064,30 +1072,6 @@ function updateStateRail() {
 
 }
 
-// #896 S2 / #892: localizeDraftAcrossLocalesWithTitle does NOT reject when a locale fails - it
-// falls back to the source text for that locale and names it in `failedLocales`. Saving that map
-// as-is stores the source language under every locale: content that looks translated and reads
-// as the wrong language, which is exactly what #892 fixed for titles.
-//
-// So strip the failed locales back out. What remains is the truth: the locales that really were
-// translated. If nothing survives but the source, send a plain string - the agreed encoding for
-// "written in one language, not translated yet".
-function dropFailedLocales(localizedValue, failedLocales, sourceLocale) {
-  if (!failedLocales?.length || !localizedValue || typeof localizedValue !== "object") return localizedValue;
-  const kept = {};
-  for (const [locale, value] of Object.entries(localizedValue)) {
-    if (!failedLocales.includes(locale)) kept[locale] = value;
-  }
-  const remaining = Object.keys(kept);
-  if (remaining.length === 0) return "";
-  // #896 S4 QA: this used to collapse "only the source survived" back to a BARE STRING. The schema
-  // accepts that — it is the #892 encoding for "one language, not translated yet" — but it throws
-  // away WHICH language, and the publish gate then has to assume nb. An author working in English
-  // was told English and Nynorsk were missing, and the gap-fill filled the wrong two. A one-key
-  // map says exactly as much, minus the guess.
-  return kept;
-}
-
 function buildPreviewCandidate(patch) {
   const baseDraft = previewDraft ?? sessionDraft ?? {};
   return {
@@ -1285,30 +1269,6 @@ async function localizeTitleOnly(title, sourceLocale, targetLocale) {
   return typeof result?.title === "string" && result.title.trim() ? result.title.trim() : null;
 }
 
-/**
- * #1064: beskrivelsen er deltakersynlig (kurslista) og skal oversettes som de andre feltene når den
- * lagres fra Rediger. Modul-oversetteren har den ikke i ordforrådet, så den går samme vei som
- * tittelen — ett kall per språk. Et språk som ikke ble oversatt, SLIPPES (#1016), ikke kildefylles.
- * Tom beskrivelse oversettes ikke: da er svaret ett-nøkkels tomt (forfatteren slettet den).
- */
-async function localizeDescriptionAcrossLocales(description, sourceLocale) {
-  const text = String(description ?? "").trim();
-  if (!text) return { description: { [sourceLocale]: "" }, failedLocales: [] };
-  const map = { [sourceLocale]: text };
-  const failedLocales = [];
-  for (const targetLocale of supportedLocales) {
-    if (targetLocale === sourceLocale) continue;
-    try {
-      const translated = await localizeTitleOnly(text, sourceLocale, targetLocale);
-      if (translated) map[targetLocale] = translated;
-      else failedLocales.push(targetLocale);
-    } catch {
-      failedLocales.push(targetLocale);
-    }
-  }
-  return { description: map, failedLocales };
-}
-
 async function localizeDraftAcrossLocalesWithTitle(title, taskText, assessorExpectedContent, sourceLocale, candidateTaskConstraints) {
   const localized = {
     title: buildLocalizedTextMap(sourceLocale, title),
@@ -1481,6 +1441,136 @@ let editFormSnapshot = null;
 // (previewEditConfirm), ikke lagre utkastet rått som «Lagre utkast» gjorde for genererte utkast.
 let sessionDraftFromForm = false;
 
+// #1177 skive 4 (prinsipp 3, doc/DECISIONS.md «felles prinsipper»): «sist lagret», grunnlaget lagringen i Rediger måler «hva er
+// endret» mot (`changedFieldTranslations`, som seksjonene). Det lagrede leses fra bundelen (loadModule laster den). Et generert
+// utkast som tas inn (commitSessionDraftPatch), er det nye utgangspunktet for feltene det fylte, så en endring etter genereringen
+// oversettes: ellers var alle tre språkene «endret» mot bundelen, og ingenting ble oversatt. Spørsmålene samles, de lagrede og
+// de genererte, fordi spørsmål sammenlignes på innhold, ikke på plass.
+let generatedTextBaseline = null;
+const MODULE_TEXT_FIELDS = ["title", "description", "taskText", "assessorExpectedContent", "candidateTaskConstraints"];
+
+function savedTextBaseline() {
+  const version = bundle?.selectedConfiguration?.moduleVersion;
+  const saved = {
+    title: asLocaleMap(bundle?.module?.title),
+    description: asLocaleMap(bundle?.module?.description),
+    taskText: asLocaleMap(version?.taskText),
+    assessorExpectedContent: asLocaleMap(version?.assessorExpectedContent),
+    candidateTaskConstraints: asLocaleMap(version?.candidateTaskConstraints),
+  };
+  for (const field of MODULE_TEXT_FIELDS) {
+    if (generatedTextBaseline?.[field]) saved[field] = generatedTextBaseline[field];
+  }
+  return {
+    ...saved,
+    mcqQuestions: [...(bundle?.selectedConfiguration?.mcqSetVersion?.questions ?? []), ...(generatedTextBaseline?.mcqQuestions ?? [])],
+  };
+}
+
+function noteGeneratedBaseline(values) {
+  if (!values) return;
+  const next = { ...(generatedTextBaseline ?? {}) };
+  for (const field of MODULE_TEXT_FIELDS) {
+    if (values[field] !== undefined) next[field] = asLocaleMap(values[field]);
+  }
+  if (Array.isArray(values.mcqQuestions)) next.mcqQuestions = [...(next.mcqQuestions ?? []), ...JSON.parse(JSON.stringify(values.mcqQuestions))];
+  generatedTextBaseline = next;
+}
+
+const DRAFT_BODY_FIELDS = ["taskText", "assessorExpectedContent", "candidateTaskConstraints"];
+
+/**
+ * #1177 skive 4: oversettingen ved lagring i Rediger. `plan` er `changedFieldTranslations`: bare feltene som er endret siden sist
+ * lagret, fra språket som ble endret, til språkene som ikke ble endret. Ett par (kilde, mål) om gangen:
+ *   - Har paret et brødtekstfelt, går det til modul-oversetteren, som krever oppgaveteksten og fasiten på kildespråket. Tittelen
+ *     følger med når den også er endret (ett kall, som før). Bare de planlagte feltene tas fra svaret.
+ *   - Resten (tittelen og beskrivelsen alene, og et brødtekstfelt modul-oversetteren ikke ga tilbake) går ett felt om gangen til
+ *     seksjons-oversetteren, som tittelen og beskrivelsen gjorde før (`localizeTitleOnly`).
+ * Et mål som ikke ble oversatt, står TOMT i kopien (prinsipp 4, som seksjonene): den gamle teksten er en oversettelse av noe som ikke
+ * står der lenger. Kalte modul-oversetteren og feilet, prøves ikke de samme feltene én og én (det er samme språkmodell).
+ */
+async function translateModuleTextForSave(plan, current) {
+  const values = Object.fromEntries(Object.entries(current).map(([field, map]) => [field, { ...map }]));
+  const failed = new Set();
+  for (const { sourceLocale, target, fields } of translationPairs(plan)) {
+    const source = (field) => String(values[field]?.[sourceLocale] ?? "").trim();
+    const translated = {};
+    const sentToDraft = new Set();
+    let draftFailed = false;
+    if (fields.some((field) => DRAFT_BODY_FIELDS.includes(field)) && source("taskText") && source("assessorExpectedContent")) {
+      const withTitle = fields.includes("title") && source("title");
+      for (const field of fields) if (DRAFT_BODY_FIELDS.includes(field) || (field === "title" && withTitle)) sentToDraft.add(field);
+      try {
+        const result = await apiFetch("/api/admin/content/generate/module-draft/localize", getHeaders, {
+          method: "POST",
+          body: JSON.stringify({
+            ...(withTitle ? { title: source("title") } : {}),
+            taskText: source("taskText"),
+            assessorExpectedContent: source("assessorExpectedContent"),
+            candidateTaskConstraints: source("candidateTaskConstraints"),
+            sourceLocale,
+            targetLocale: target,
+          }),
+        });
+        const draft = result?.draft ?? result;
+        for (const field of sentToDraft) {
+          const text = typeof draft?.[field] === "string" ? draft[field].trim() : "";
+          if (text) translated[field] = text;
+        }
+      } catch {
+        draftFailed = true;
+      }
+    }
+    for (const field of fields) {
+      if (translated[field] || (draftFailed && sentToDraft.has(field)) || !source(field)) continue;
+      const key = DRAFT_BODY_FIELDS.includes(field) ? "bodyMarkdown" : "title";
+      try {
+        const result = await apiFetch("/api/admin/content/sections/localize", getHeaders, {
+          method: "POST",
+          body: JSON.stringify({ [key]: source(field), sourceLocale, targetLocale: target }),
+        });
+        const text = typeof result?.[key] === "string" ? result[key].trim() : "";
+        if (text) translated[field] = text;
+      } catch {
+        // Målet står tomt under, og meldes.
+      }
+    }
+    for (const field of fields) {
+      if (translated[field]) values[field][target] = translated[field];
+      else {
+        delete values[field][target];
+        failed.add(target);
+      }
+    }
+  }
+  return { values, failedLocales: [...failed] };
+}
+
+/**
+ * #1177 skive 4: bare spørsmålene som er endret siden sist lagret, går til oversetteren (`changedMcqQuestions`: på innhold, ikke på
+ * plass). De andre sendes slik de står. Et endret spørsmål oversettes fra sitt kildespråk til de to andre; et språk som feilet,
+ * står tomt i spørsmålet (`localizeMcqAcrossLocales`).
+ */
+async function translateChangedMcqForSave(questions, editLocale) {
+  const changed = changedMcqQuestions(questions, savedTextBaseline().mcqQuestions, { editLocale, locales: supportedLocales });
+  const result = questions.slice();
+  const failed = new Set();
+  const bySource = new Map();
+  const keepOf = new Map();
+  for (const item of changed) {
+    if (!bySource.has(item.sourceLocale)) bySource.set(item.sourceLocale, []);
+    bySource.get(item.sourceLocale).push(item.index);
+    keepOf.set(item.index, item.keepLocales ?? []);
+  }
+  for (const [sourceLocale, indexes] of bySource) {
+    const localized = await localizeMcqAcrossLocales(indexes.map((index) => projectMcqQuestion(questions[index], sourceLocale)), sourceLocale);
+    // Gjennomgangen av skive 4: språk forfatteren selv endret i samme lagring, står (bare de andre er oversatt).
+    indexes.forEach((index, i) => { result[index] = keepAuthoredLocales(localized.questions[i], questions[index], keepOf.get(index)); });
+    for (const locale of localized.failedLocales) failed.add(locale);
+  }
+  return { questions: result, failedLocales: [...failed], changed };
+}
+
 /**
  * #1077: første «velg alle» uten noe riktig alternativ, eller -1. Tjeneren avviser slike; uten
  * sjekken fikk forfatteren «noe i skjemaet mangler», uten noe markert felt — og først etter at
@@ -1595,14 +1685,23 @@ function captureEditFormIntoDraft({ force = false } = {}) {
   if (!snap.changed && !force) return false;
   const loc = snap.editingLocale;
   const stored = bundle?.selectedConfiguration?.moduleVersion;
-  const merge = (current, text) => mergeLocaleInto(current, loc, text);
+  const opened = snap.opened ?? {};
+  // #1177 skive 4: et felt som står slik skjemaet viste det, er urørt og står som det er. Skjemaet viser et reservespråk når
+  // språket mangler; den teksten skal ikke flettes inn som om den var skrevet på dette språket.
+  // En tom tekst er «ingen verdi» (undefined), som mergeLocaleInto gir: en tom beskrivelse sendt videre avvises av tjeneren.
+  const merge = (current, text, openedText) => (text === openedText ? (current === "" ? undefined : current) : mergeLocaleInto(current, loc, text));
+  // #1177 skive 4 (#902-klassen): spørsmålene flettes inn språk for språk, som tekstfeltene. Før ble de byttet ut med tekstene i
+  // redigeringsspråket, så de andre språkene forsvant ved et fanebytte.
+  const storedQuestions = sessionDraft?.mcqQuestions?.length
+    ? sessionDraft.mcqQuestions
+    : (bundle?.selectedConfiguration?.mcqSetVersion?.questions ?? []);
   sessionDraft = buildPreviewCandidate({
-    title: merge(sessionDraft?.title ?? bundle?.module?.title ?? "", snap.title) ?? "",
-    description: merge(sessionDraft?.description ?? bundle?.module?.description ?? "", snap.description),
-    taskText: merge(sessionDraft?.taskText ?? stored?.taskText ?? "", snap.taskText) ?? "",
-    assessorExpectedContent: merge(sessionDraft?.assessorExpectedContent ?? stored?.assessorExpectedContent ?? "", snap.assessorExpectedContent) ?? "",
-    candidateTaskConstraints: merge(sessionDraft?.candidateTaskConstraints ?? stored?.candidateTaskConstraints ?? "", snap.candidateTaskConstraints) ?? "",
-    mcqQuestions: snap.mcqQuestions,
+    title: merge(sessionDraft?.title ?? bundle?.module?.title ?? "", snap.title, opened.title) ?? "",
+    description: merge(sessionDraft?.description ?? bundle?.module?.description ?? "", snap.description, opened.description),
+    taskText: merge(sessionDraft?.taskText ?? stored?.taskText ?? "", snap.taskText, opened.taskText) ?? "",
+    assessorExpectedContent: merge(sessionDraft?.assessorExpectedContent ?? stored?.assessorExpectedContent ?? "", snap.assessorExpectedContent, opened.assessorExpectedContent) ?? "",
+    candidateTaskConstraints: merge(sessionDraft?.candidateTaskConstraints ?? stored?.candidateTaskConstraints ?? "", snap.candidateTaskConstraints, opened.candidateTaskConstraints) ?? "",
+    mcqQuestions: snap.mcqQuestions.map((question, index) => mcqQuestionFromForm(storedQuestions[index], loc, question, opened.mcqQuestions?.[index])),
   });
   sessionState = "draft-pending";
   sessionDraftFromForm = true;
@@ -1731,7 +1830,10 @@ function resolveCurrentDraftSnapshot(locale = (contentLocale)) {
   };
 }
 
-function commitSessionDraftPatch(patch, { scroll = "top" } = {}) {
+// #1177 skive 4: det som tas inn her (generert, oversatt eller fylt inn), er grunnlaget lagringen måler «endret» mot for feltene det
+// fyller (`savedTextBaseline`). `baseline` når bare en del av patchen er nytt (spørsmål lagt til en bank med forfatterens egne).
+function commitSessionDraftPatch(patch, { scroll = "top", baseline = patch } = {}) {
+  noteGeneratedBaseline(baseline);
   sessionDraft = buildPreviewCandidate(patch);
   sessionState = "draft-pending";
   clearPreviewCandidate();
@@ -1741,9 +1843,9 @@ function commitSessionDraftPatch(patch, { scroll = "top" } = {}) {
 
 // Det genererte legges rett inn i skjemaet (dialogen sa det på forhånd). Har forfatteren skrevet
 // noe mens genereringen pågikk, tas det med i utkastet først — ingenting overskrives stille.
-function commitOrProposeGenerated({ patch, slot, readyHtml, warningHtml = "", scroll = "top", onCommit }) {
+function commitOrProposeGenerated({ patch, slot, readyHtml, warningHtml = "", scroll = "top", onCommit, baseline = patch }) {
   if (hasOpenEditForm()) captureEditFormIntoDraft();
-  commitSessionDraftPatch(patch, { scroll });
+  commitSessionDraftPatch(patch, { scroll, baseline });
   onCommit?.();
   if (activeTab === "edit") enterPreviewEditMode({ force: true });
   logResolveSlot(slot, () => `${readyHtml()}${warningHtml}`);
@@ -1950,6 +2052,8 @@ async function generateMcqInBackground(sourceMaterial, certLevel, locale, genera
     : "";
   commitOrProposeGenerated({
     patch: { mcqQuestions: append ? [...existing, ...localizedQuestions] : localizedQuestions },
+    // Bare de nye er generert; spørsmålene som sto i banken, kan ha ulagrede endringer som skal oversettes ved lagring.
+    baseline: { mcqQuestions: localizedQuestions },
     slot,
     scroll: "bottom",
     // #982: kvalitetsadvarslene (#551) som eget `warningHtml`, ikke inne i `readyHtml` — en advarsel
@@ -2214,7 +2318,12 @@ async function refreshLocalizedDraftInBackground({ draft, mcq }) {
 }
 
 async function saveDraftBundleInBackground(options = {}) {
-  const { afterSave = null } = options;
+  const { afterSave = null, textOverride = null } = options;
+  // #1177 skive 4 (prinsipp 5): lagringen fra Rediger sender de oversatte tekstene her, mens fanen (`sessionDraft`) har det
+  // forfatteren skrev. Oversettelsene kommer inn i fanen først når lagringen lyktes (modulen lastes på nytt); en 409 eller en
+  // nettverksfeil etterlater ingen oversettelse ingen har lagret. Gjelder bare for utkastet de ble regnet ut fra: er fanen endret
+  // siden («Prøv igjen» etter mer skriving), lagres fanen som før, uten dem.
+  const override = textOverride && textOverride.draft === sessionDraft ? textOverride : null;
   // #1046 A1: et nytt element finnes ikke på tjeneren før første Lagre. Navnet er det som kreves.
   if (!selectedModuleId && sessionDraft) {
     const created = await createModuleFromDraft();
@@ -2223,7 +2332,11 @@ async function saveDraftBundleInBackground(options = {}) {
     // versjon å lagre. Last den inn, behold utkastet (typen!) og gå til Rediger for innholdet.
     const hasContent = Object.keys(nonEmptyLocaleMap(sessionDraft.taskText)).length > 0 || (sessionDraft.mcqQuestions?.length ?? 0) > 0;
     if (!hasContent) {
-      const keep = sessionDraft;
+      // #1177 skive 4: modulen er laget med navnet på ett språk (opprettingen tar ikke et delvis kart). Det oversatte navnet blir i
+      // utkastet og lagres med første versjon; ellers ville det gått tapt.
+      const keep = override
+        ? { ...sessionDraft, title: override.title, ...(override.description !== undefined ? { description: override.description ?? undefined } : {}) }
+        : sessionDraft;
       await loadModule(selectedModuleId);
       // #1171 (QA-porten 27.11.2026): «Ulagrede endringer» etter denne lagringen er SANT, ikke en feil. Typen (fritekst/flervalg)
       // lagres på modulversjonen, ikke med navnet (`POST /modules` tar den ikke), og finnes bare i det beholdte utkastet til
@@ -2241,7 +2354,29 @@ async function saveDraftBundleInBackground(options = {}) {
     return;
   }
 
-  const { taskText, assessorExpectedContent, candidateTaskConstraints, assessmentBlueprint, mcqQuestions, criteria } = resolveDraftForSave();
+  const resolvedDraft = resolveDraftForSave();
+  const { assessmentBlueprint, criteria } = resolvedDraft;
+  const { taskText, assessorExpectedContent, candidateTaskConstraints } = override ?? resolvedDraft;
+  // Samme regel som resolveDraftForSave: et tomt sett i utkastet betyr det lagrede.
+  const mcqQuestions = override?.mcqQuestions?.length ? override.mcqQuestions : resolvedDraft.mcqQuestions;
+  // #1177 skive 4: tittelen og beskrivelsen er HELE kartet fra Rediger (`replaceText`): et språk som ikke ble oversatt, står tomt
+  // i stedet for å beholde den gamle oversettelsen. Andre lagringer (et generert utkast, «Fyll inn det som mangler») slås sammen
+  // med det lagrede, som før. En tom beskrivelse er en tømt beskrivelse (`null`); tjeneren avviser tomme tekster.
+  const emptyToNull = (value) => (value && typeof value === "object" && Object.keys(nonEmptyLocaleMap(value)).length === 0 ? null : value);
+  // The title rides along in the composed body rather than as a separate PATCH.
+  const titlePatch = normalizeModuleTitlePatch(override ? override.title : sessionDraft?.title);
+  const textPayload = override
+    ? {
+      replaceText: true,
+      ...(titlePatch ? { title: titlePatch } : {}),
+      ...(override.description !== undefined ? { description: override.description } : {}),
+    }
+    : {
+      ...(titlePatch ? { title: titlePatch } : {}),
+      // #896 S3b: the description travels with the save as a locale patch, so the composer
+      // merges it onto the stored value instead of replacing the other languages.
+      ...(sessionDraft?.description !== undefined ? { description: emptyToNull(sessionDraft.description) } : {}),
+    };
   // #928: teksten kriteriene ble laget fra (forrige versjon, innholdsspråket), og om det fantes
   // kriterier. Leses FØR lagringen, fordi lagringen laster modulen på nytt.
   // ⚠️ EKSAKT språk, uten reservespråk. Med reserve ble bokmål sammenlignet med nynorsk første gang
@@ -2363,8 +2498,6 @@ async function saveDraftBundleInBackground(options = {}) {
   try {
     const promptPayload = resolveCurrentPromptPayload();
 
-    const titlePatch = normalizeModuleTitlePatch(sessionDraft?.title);
-
     // #555: MCQ-only save path — MCQ set plus an MCQ_ONLY version with a pass-mark policy, no
     // rubric/prompt/taskText. #906: one composed call, so the rename, the MCQ set and the
     // version share a transaction instead of committing one at a time.
@@ -2374,10 +2507,8 @@ async function saveDraftBundleInBackground(options = {}) {
         body: JSON.stringify({
           // #1177 skive 3: det fanen lastet (409 `module_changed` når noen har lagret siden).
           ...(bundle?.module?.id === moduleId ? moduleRevisionFromBundle(bundle) : {}),
-          ...(titlePatch ? { title: titlePatch } : {}),
-        // #896 S3b: the description travels with the save as a locale patch, so the composer
-        // merges it onto the stored value instead of replacing the other languages.
-        ...(sessionDraft?.description !== undefined ? { description: sessionDraft.description } : {}),
+          // Tittelen og beskrivelsen (textPayload over).
+          ...textPayload,
           assessmentMode: "MCQ_ONLY",
           mcqSet: { title: resolveMcqTitlePayload(), questions: mcqQuestions },
           ...(assessmentPolicyPayload ? { assessmentPolicy: assessmentPolicyPayload } : {}),
@@ -2445,10 +2576,8 @@ async function saveDraftBundleInBackground(options = {}) {
       body: JSON.stringify({
         // #1177 skive 3: det fanen lastet (409 `module_changed` når noen har lagret siden).
         ...(bundle?.module?.id === moduleId ? moduleRevisionFromBundle(bundle) : {}),
-        ...(titlePatch ? { title: titlePatch } : {}),
-        // #896 S3b: the description travels with the save as a locale patch, so the composer
-        // merges it onto the stored value instead of replacing the other languages.
-        ...(sessionDraft?.description !== undefined ? { description: sessionDraft.description } : {}),
+        // Tittelen og beskrivelsen (textPayload over).
+        ...textPayload,
         assessmentMode: isFreetextOnly ? "FREETEXT_ONLY" : "FREETEXT_PLUS_MCQ",
         // #905: send the value as it is. translateLocalizedText used to blow a plain string up
         // into three identical locales here - not because the API demanded it, but out of
@@ -2565,6 +2694,7 @@ function startIdle() {
   selectedModuleId = null;
   sessionDraft = null;
   sessionDraftFromForm = false;
+  generatedTextBaseline = null;
   newModulePlaceholder = false;
   previewDraft = null;
   latestSavedModuleVersionId = null;
@@ -2580,6 +2710,8 @@ async function loadModule(moduleId, options = {}) {
   selectedModuleId = moduleId;
   sessionDraft = null;
   sessionDraftFromForm = false;
+  // #1177 skive 4: «sist lagret» er bundelen som lastes nå (savedTextBaseline).
+  generatedTextBaseline = null;
   newModulePlaceholder = false;
   previewDraft = null;
   latestSavedModuleVersionId = null;
@@ -3085,10 +3217,21 @@ function enterPreviewEditMode({ force = false } = {}) {
   // rekkefølge — så et urørt skjema var «endret», fanebyttet laget et utkast ingen hadde skrevet,
   // og Innstillinger kunne ikke lagres (Lagre i hodet klikket en knapp som ikke var tegnet).
   let editFormBaseline = null;
+  // #1177 skive 4: det samme, som verdier: et felt eller spørsmål som står slik, er urørt (captureEditFormIntoDraft og Lagre).
+  let editFormOpened = null;
   editFormSnapshot = () => {
     const fields = readEditFormFields();
     const changed = editFormBaseline === null || JSON.stringify(fields) !== editFormBaseline;
-    return { changed, editingLocale, ...fields };
+    return { changed, editingLocale, opened: editFormOpened ?? {}, ...fields };
+  };
+  // #1177 skive 4: kartene skjemaet ble tegnet fra (ett språk vises). Lagringen legger feltene inn i dem.
+  const openedBase = {
+    title: sessionDraft?.title ?? bundle?.module?.title ?? "",
+    description: sessionDraft?.description ?? bundle?.module?.description ?? "",
+    taskText: sessionDraft?.taskText ?? bundle?.selectedConfiguration?.moduleVersion?.taskText ?? "",
+    assessorExpectedContent: sessionDraft?.assessorExpectedContent ?? bundle?.selectedConfiguration?.moduleVersion?.assessorExpectedContent ?? "",
+    candidateTaskConstraints: sessionDraft?.candidateTaskConstraints ?? bundle?.selectedConfiguration?.moduleVersion?.candidateTaskConstraints ?? "",
+    mcqQuestions: sessionDraft?.mcqQuestions?.length ? sessionDraft.mcqQuestions : (bundle?.selectedConfiguration?.mcqSetVersion?.questions ?? []),
   };
 
   // Produkteier 13.09: navnet er et vanlig felt med etikett («Navn (påkrevd)»), ikke en understreket
@@ -3114,6 +3257,7 @@ function enterPreviewEditMode({ force = false } = {}) {
   // so an unstamped field would read as changed from the first render.
   stampEditFormValues();
   editFormBaseline = JSON.stringify(readEditFormFields());
+  editFormOpened = JSON.parse(editFormBaseline);
   // Legg til / fjern spørsmål: det som står i feltene tas med i utkastet, lista endres, skjemaet
   // tegnes på nytt fra utkastet. Ingenting går tapt, og tellingen stemmer.
   const rebuildWithQuestions = (mutate) => {
@@ -3384,7 +3528,30 @@ function enterPreviewEditMode({ force = false } = {}) {
     }, { once: true });
     slot.abortBtn.addEventListener("click", () => abort.abort());
 
-    const commit = (localized, localizedMcqQuestions, failedLocales, localizedDescription = null) => {
+    // #1177 skive 4 (prinsipp 3): lagringen oversetter bare det som er endret siden sist lagret, fra språket som ble endret
+    // (`changedFieldTranslations`, som seksjonene og kursene). Først det forfatteren har nå, felt for felt som hele språkkart:
+    // kartet skjemaet ble tegnet fra, med skjemaets tekst på redigeringsspråket. Et urørt felt står som det er; skjemaet viser et
+    // reservespråk når språket mangler, og den teksten er ikke skrevet på dette språket (formValueIntoLocaleMap).
+    const opened = editFormOpened ?? {};
+    const current = {
+      title: formValueIntoLocaleMap(openedBase.title, editingLocale, newTitle, opened.title),
+      description: formValueIntoLocaleMap(openedBase.description, editingLocale, newDescription, opened.description, { optional: true }),
+      taskText: formValueIntoLocaleMap(openedBase.taskText, editingLocale, newTaskText, opened.taskText),
+      assessorExpectedContent: formValueIntoLocaleMap(openedBase.assessorExpectedContent, editingLocale, newGuidanceText, opened.assessorExpectedContent),
+      candidateTaskConstraints: formValueIntoLocaleMap(openedBase.candidateTaskConstraints, editingLocale, newCandidateTaskConstraints, opened.candidateTaskConstraints, { optional: true }),
+    };
+    const descriptionTouched = newDescription !== opened.description;
+    // Tømt beskrivelse: borte på alle språk (`description: null`), som før.
+    const descriptionCleared = Object.keys(current.description).length === 0 && Object.keys(asLocaleMap(openedBase.description)).length > 0;
+    // Spørsmålene språk for språk (#902-klassen): et urørt spørsmål står som det er lagret i utkastet.
+    const currentQuestions = newMcqQuestions.map((question, index) => mcqQuestionFromForm(openedBase.mcqQuestions[index], editingLocale, question, opened.mcqQuestions?.[index]));
+    const baseline = savedTextBaseline();
+    const plan = changedFieldTranslations(
+      Object.fromEntries(MODULE_TEXT_FIELDS.map((field) => [field, { current: current[field], saved: baseline[field] }])),
+      { editLocale: editingLocale, locales: supportedLocales },
+    );
+
+    const commit = ({ values, mcqQuestions: savedQuestions, failedLocales }) => {
       // The author has the discard dialog open and has not answered yet. Do not commit - the
       // values may be about to be discarded - but do not abort either: aborting would throw
       // away a translation that already succeeded, so "Bli vaerende" would leave them with
@@ -3396,25 +3563,18 @@ function enterPreviewEditMode({ force = false } = {}) {
       setFormBusy(false);
       // The form goes away only now, once there is something to save.
       exitEditMode();
-      // Only the TITLE can carry the truth today. Its patch route keeps a plain string as
-      // "not translated yet" (#892). Body fields cannot: localizedTextSchema accepts either
-      // all three locales or a plain string, so a partial map is a 400 - and a plain string
-      // is expanded right back into three identical copies by translateLocalizedText before
-      // it is sent. Until that contract changes, a failed body translation is stored as the
-      // source text under every locale, and only the chat warning says otherwise. Registered
-      // rather than papered over; the publish gate in S4 is where it has to be resolved.
-      sessionDraft = buildPreviewCandidate({
-        title: dropFailedLocales(localized.title, failedLocales, editingLocale),
-        // #1064: en endret beskrivelse oversettes til de andre språkene som tittelen. Kunne den
-        // ikke oversettes (eller ble slettet), sendes den som ett-nøkkels kart — patchet inn på det
-        // lagrede av komponisten, så de andre språkene står.
-        ...(newDescription !== currentDescription
-          ? { description: localizedDescription ?? { [editingLocale]: newDescription } }
-          : {}),
-        taskText: localized.taskText,
-        assessorExpectedContent: localized.assessorExpectedContent,
-        candidateTaskConstraints: localized.candidateTaskConstraints,
-        mcqQuestions: localizedMcqQuestions,
+      // #1177 skive 4 (prinsipp 5): fanen får det forfatteren skrev, UTEN oversettelsene. De sendes med lagringen
+      // (`textOverride`) og kommer inn i fanen når den lyktes (modulen lastes på nytt). Avvises lagringen (409 `module_changed`,
+      // nettverket), står fanen som forfatteren hadde den, og neste lagring oversetter det samme igjen.
+      // Brødtekstfeltene og spørsmålene tar et delvis språkkart (#930), og tittelen og beskrivelsen sendes som hele kart
+      // (`replaceText`), så et språk som ikke ble oversatt, står tomt der det lagres (#892, #905).
+      const draft = buildPreviewCandidate({
+        title: Object.keys(current.title).length > 0 ? current.title : "",
+        ...(descriptionTouched ? { description: current.description } : {}),
+        taskText: current.taskText,
+        assessorExpectedContent: current.assessorExpectedContent,
+        candidateTaskConstraints: current.candidateTaskConstraints,
+        mcqQuestions: currentQuestions,
         // Only send criteria when they were actually edited: rewriting an untouched rubric on
         // every save collapses its localized labels to one language (#902). OMIT the key -
         // passing null would overwrite criteria the draft is already carrying (generated or
@@ -3425,6 +3585,9 @@ function enterPreviewEditMode({ force = false } = {}) {
         ...(editAssessmentMode ? { assessmentMode: editAssessmentMode } : {}),
         ...(Number.isFinite(editMcqMinPercent) ? { mcqMinPercent: editMcqMinPercent } : {}),
       });
+      sessionDraft = draft;
+      // Utkastet er skjemaets, uten oversettelser: avvises lagringen, går neste Lagre veien om oversettingen igjen (saveFromHeader).
+      sessionDraftFromForm = true;
       sessionState = "draft-pending";
       newModulePlaceholder = false;
       clearPreviewCandidate();
@@ -3438,44 +3601,55 @@ function enterPreviewEditMode({ force = false } = {}) {
           })}`
         : "";
       logResolveSlot(slot, () => `<strong>${escapeHtml(t("shell.directEdit.saving"))}</strong>${escapeHtml(warning)}`);
-      saveDraftBundleInBackground();
+      saveDraftBundleInBackground({
+        textOverride: {
+          draft,
+          title: values.title,
+          description: descriptionCleared ? null : (Object.keys(values.description).length > 0 ? values.description : undefined),
+          taskText: values.taskText,
+          assessorExpectedContent: values.assessorExpectedContent,
+          candidateTaskConstraints: values.candidateTaskConstraints,
+          mcqQuestions: savedQuestions,
+        },
+      });
     };
 
+    // Ingen endret tekst gir ingen KI-kall: planen er tom, og ingen spørsmål er endret.
     Promise.all([
-      localizeDraftAcrossLocalesWithTitle(newTitle, newTaskText, newGuidanceText, editingLocale, newCandidateTaskConstraints),
-      currentMcqQuestions.length
-        ? localizeMcqAcrossLocales(newMcqQuestions, editingLocale)
-        : Promise.resolve({ questions: [], failedLocales: [] }),
-      newDescription !== currentDescription
-        ? localizeDescriptionAcrossLocales(newDescription, editingLocale)
-        : Promise.resolve({ description: null, failedLocales: [] }),
+      Object.keys(plan).length > 0 ? translateModuleTextForSave(plan, current) : Promise.resolve({ values: current, failedLocales: [] }),
+      translateChangedMcqForSave(currentQuestions, editingLocale),
     ])
-      .then(([localizedDraft, localizedMcq, localizedDesc]) => {
+      .then(([text, mcq]) => {
         if (abort.signal.aborted) return;
-        // #1014: MCQ-veien kan naa feile for ETT sprak uten at utkastveien gjorde det. Sprakene fra
-        // alle veiene slaas sammen, ellers rapporterer flaten bare halve sannheten.
-        const alleFeilede = [...new Set([...(localizedDraft.failedLocales ?? []), ...localizedMcq.failedLocales, ...localizedDesc.failedLocales])];
-        commit(localizedDraft, localizedMcq.questions, alleFeilede, localizedDesc.description);
+        // #1014: MCQ-veien kan feile for ETT språk uten at tekstveien gjorde det. Språkene fra begge slås sammen, ellers
+        // rapporterer flaten bare halve sannheten.
+        commit({ values: text.values, mcqQuestions: mcq.questions, failedLocales: [...new Set([...text.failedLocales, ...mcq.failedLocales])] });
       })
       .catch(() => {
         // Already handled by the abort listener above - the form is back and the slot is
         // resolved. Nothing was written, so there is nothing to undo here.
         if (abort.signal.aborted) return;
-        // Translation failed outright. Send PLAIN STRINGS: under #892 a plain string means
-        // "written in one language, not translated yet", which is the truth here.
-        // buildLocalizedTextMap would instead copy the source text into all three locales -
-        // content that looks translated and reads as the wrong language, the exact bug #892
-        // fixed. Every target locale is reported as failed so the author is told.
-        commit(
-          {
-            title: newTitle,
-            taskText: newTaskText,
-            assessorExpectedContent: newGuidanceText,
-            candidateTaskConstraints: newCandidateTaskConstraints,
-          },
-          newMcqQuestions,
-          supportedLocales.filter((locale) => locale !== editingLocale),
-        );
+        // Oversettingen feilet helt. Det endrede sendes på språkene forfatteren endret (et ett-nøkkels kart, ikke en ren
+        // streng: den leses som bokmål), målene står tomme og meldes; det uendrede sendes som det er lagret.
+        const values = Object.fromEntries(Object.entries(current).map(([field, map]) => [field, { ...map }]));
+        const failed = new Set();
+        for (const [field, { targetLocales }] of Object.entries(plan)) {
+          for (const locale of targetLocales) {
+            delete values[field][locale];
+            failed.add(locale);
+          }
+        }
+        const questions = currentQuestions.slice();
+        for (const { index, sourceLocale } of changedMcqQuestions(currentQuestions, baseline.mcqQuestions, { editLocale: editingLocale, locales: supportedLocales })) {
+          const copy = JSON.parse(JSON.stringify(currentQuestions[index]));
+          for (const locale of supportedLocales) {
+            if (locale === sourceLocale) continue;
+            dropMcqQuestionLocale(copy, locale);
+            failed.add(locale);
+          }
+          questions[index] = copy;
+        }
+        commit({ values, mcqQuestions: questions, failedLocales: [...failed] });
       });
   });
 
@@ -3817,7 +3991,13 @@ function saveFromHeader() {
     && !window.confirm(t("shell.save.settingsLostConfirm"))) return;
   if (kind === "form") { document.getElementById("previewEditConfirm")?.click(); return; }
   if (kind === "draft") {
-    if (activeTab === "edit" && isEditFormOpen() && sessionDraftFromForm) { document.getElementById("previewEditConfirm")?.click(); return; }
+    // #1177 skive 4: også etter en lagring som ble avvist (skjemaet er revet, fanen har det forfatteren skrev, uten oversettelser):
+    // skjemaets Lagre oversetter det som er endret og lagrer tittelen som hele kartet.
+    if (activeTab === "edit" && sessionDraftFromForm) {
+      if (!isEditFormOpen()) enterPreviewEditMode({ force: true });
+      document.getElementById("previewEditConfirm")?.click();
+      return;
+    }
     void saveDraftBundleInBackground();
   }
 }
@@ -4546,6 +4726,7 @@ function startNewEmptyModule() {
   selectedModuleId = null;
   previewDraft = null;
   latestSavedModuleVersionId = null;
+  generatedTextBaseline = null;
   sessionDraft = buildPreviewCandidate({
     title: "",
     taskText: "",

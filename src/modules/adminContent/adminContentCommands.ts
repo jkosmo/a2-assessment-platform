@@ -216,10 +216,16 @@ function normalizeLocalizedTitlePatch(titlePatch: LocalizedTextObject): Localize
   return Object.fromEntries(normalizedEntries) as LocalizedTextObject;
 }
 
-function resolveNextModuleTitle(storedTitle: string, titlePatch: LocalizedText): string {
+function resolveNextModuleTitle(storedTitle: string, titlePatch: LocalizedText, replace = false): string {
   // A plain-string patch replaces outright: it says "the whole title is this, in one language".
   if (typeof titlePatch === "string") {
     return localizedTextCodec.serialize(titlePatch);
+  }
+  // #1177 skive 4 (spørsmål 5): redigereren sender hele kartet med `replaceText`. Et språk som ikke ble oversatt, står da tomt i
+  // stedet for å beholde den gamle oversettelsen. Et kart der alle språk er tomme, tømmer ikke tittelen.
+  if (replace) {
+    const whole = normalizeLocalizedTitlePatch(titlePatch);
+    return Object.keys(whole).length > 0 ? localizedTextCodec.serialize(whole) : storedTitle;
   }
 
   const merged = {
@@ -292,7 +298,7 @@ export async function updateModuleTitle(
    * gjenopprettingen). Det publiserte er urørt til noen publiserer. Lagringen (`composeModuleVersion`) lager selv versjonen med
    * navnet, og sender ikke `asDraft`. `revision`: konfliktsjekken.
    */
-  options: { asDraft?: boolean; revision?: ModuleRevisionCheck } = {},
+  options: { asDraft?: boolean; revision?: ModuleRevisionCheck; replace?: boolean } = {},
 ) {
   // #934 skive 4a: den lagrede tittelen leses etter innholdslåsen — en sammenslåing med en tittel fra før en
   // samtidig endring ville skrevet over den.
@@ -304,7 +310,7 @@ export async function updateModuleTitle(
     // #1151: en arkivert modul får ikke nytt navn (også omdøping i lista og lagringen i modulsida).
     await assertNotArchived(tx, { type: "MODULE", id: moduleId });
     await assertModuleRevision(tx, moduleId, options.revision);
-    const title = resolveNextModuleTitle(existingModule.title, titlePatch);
+    const title = resolveNextModuleTitle(existingModule.title, titlePatch, options.replace === true);
     const repo = createAdminContentWriter(tx);
     const updated = await repo.updateModuleTitle(moduleId, title);
     const draft = options.asDraft ? await writeTitleIntoDraft(tx, moduleId, title) : null;

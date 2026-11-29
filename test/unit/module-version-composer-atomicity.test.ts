@@ -85,7 +85,8 @@ describe("#906 composeModuleVersion is one transaction", () => {
     await composeModuleVersion(baseInput());
 
     // The rename takes it as its last argument; the component writers as their second.
-    expect(updateModuleTitle).toHaveBeenCalledWith("module-1", { nb: "Fagforeninger" }, "user-1", TX);
+    // #1177 skive 4: `replace` bare med `replaceText` fra redigereren.
+    expect(updateModuleTitle).toHaveBeenCalledWith("module-1", { nb: "Fagforeninger" }, "user-1", TX, { replace: false });
     expect(createRubricVersion).toHaveBeenCalledWith(expect.anything(), TX);
     expect(createPromptTemplateVersion).toHaveBeenCalledWith(expect.anything(), TX);
     expect(createMcqSetVersion).toHaveBeenCalledWith(expect.anything(), TX);

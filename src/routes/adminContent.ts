@@ -918,6 +918,7 @@ adminContentRouter.post("/modules/:moduleId/versions", idempotency((req) => `mod
       actorId,
       title: data.title,
       revision: moduleRevisionFrom(data),
+      replaceText: data.replaceText === true,
       // null clears, undefined leaves alone.
       ...(data.description !== undefined ? { description: data.description } : {}),
       ...(data.certificationLevel !== undefined ? { certificationLevel: data.certificationLevel } : {}),

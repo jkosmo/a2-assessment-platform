@@ -337,6 +337,9 @@ raw working title, `storedTitle` on library rows and on the module bundle); a mi
 Without them the request saves as before (one rollout). Restoring `vN` sets the working title and description to `vN`'s.
 `GET …/publish-preview-versioned` adds `textOnly`: when only the title or description differ from the active version, the publish
 is always minor, also when `publish-versioned` is sent with `moduleVersion: "major"` and in «Publiser nye versjoner».
+From 2.199.0 (#1177 slice 4) `POST …/modules/:id/versions` accepts `replaceText: true`: `title` and `description` are then the whole
+map, and a locale missing from it is empty (a failed translation), instead of being merged with the stored text. Without the flag
+they merge as before. Blank locale values are still rejected; `description: null` clears.
 
 **Copies remember their original (#1153, 2.195.0), additive.** `GET /api/admin/content/courses`, `GET /api/admin/content/modules/library`
 and `GET /api/admin/content/sections`: each row has `copiedFrom: { id, title, archived } | null` (the item this one is a copy of; `title`

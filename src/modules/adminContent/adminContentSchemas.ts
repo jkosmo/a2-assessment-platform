@@ -401,6 +401,8 @@ export const moduleVersionBodySchema = z
 export const composeModuleVersionBodySchema = z.object({
   /** Renamed in the same transaction as the version, so a failed save leaves the name alone. */
   title: localizedTextPatchSchema.optional(),
+  // #1177 skive 4: tittelen og beskrivelsen er hele kartet (et språk som mangler, står tomt). Uten: slått sammen, som før.
+  replaceText: z.boolean().optional(),
   // #1177 skive 3: det fanen eller lista så (konfliktsjekken, 409 `module_changed`). Valgfrie i én utrulling: en fane fra før
   // utrullingen sender dem ikke, og lagrer som før.
   expectedVersionNo: z.number().int().min(0).optional(),

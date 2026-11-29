@@ -102,6 +102,23 @@ publiserte versjonen: høyeste `versionNo` med `publishedAt` satt. Hvert utvalg 
   den). Innstillingsfanen (lagrer uten tittel) og «Oversett titlene som mangler» sender tallet de også.
 
 **4. Oversettingen (klienten).**
+- **Kartlagt 29.11.2026 (agent, etter skive 3):** brødtekstfeltene og flervalgstekstene tar alt imot et delvis språkkart, og et
+  språk som feilet, lagres alt tomt der (kommentaren i `commit` i admin-content-shell.js er utdatert). Porten melder manglende
+  språk, og modulen har alt utfyllingen (`translateMissingLocalesThenPublish`). Det som gjenstår:
+  - **Tittel og beskrivelse slås sammen med det gamle** (`mergeLocalized`, `resolveNextModuleTitle`). Ny valgfri `replaceText: true` på
+    lagringen: da erstatter kartet det lagrede, så et språk som feilet, står tomt. Uten flagget som før (faner fra før utrullingen,
+    «Døp om», importen).
+  - **Lagringen i redigereren** (`previewEditConfirm`) oversetter bare feltene som er endret siden sist lagret
+    (`changedFieldTranslations` mot en grunnlinje fra bundelen, som byttes ut når et generert utkast tas inn), og bare spørsmålene som
+    er endret (sammenlignet på innhold i redigeringsspråket, ikke på plass). Oversettingene tas inn i fanen først når lagringen lyktes
+    (prinsipp 5; en 409 skal ikke etterlate oversettelser ingen har lagret).
+  - **Fanebyttet slår sammen spørsmålene per språk** (i dag skrives tekstene i redigeringsspråket over de oversatte; det har vært
+    skjult fordi hver lagring oversatte alt).
+- **Valgt under byggingen (likt seksjonene, ikke spurt):** en rettelse i nynorsk oversettes til de andre språkene, som for seksjoner
+  (`changedFieldTranslations`; regelen kan ikke skille «rette en oversettelse» fra «endre innholdet»). Testlinja «en rettelse i
+  nynorsk oversetter ingenting» under er erstattet. Knappen heter «Fyll inn det som mangler», som for seksjoner. Egne saker, utenfor
+  #1177: kommandoen «oversett» i samtalen (prinsipp 3 sier at slike ikke skal finnes), og at innstillingsfanen lagrer tekst deltakerne
+  ser (eksempelsvaret, plassholderne) uten oversetting.
 - Lagringen oversetter bare feltene som er endret siden sist lagret (`changedFieldTranslations`, som seksjonen), fra språket som
   ble endret. Spørsmålene oversettes bare når de er endret.
 - Et språk som ikke ble oversatt (oversettingen feilet), står tomt i versjonen, som for seksjoner; publiseringsporten sier fra og
@@ -141,7 +158,9 @@ publiserte versjonen: høyeste `versionNo` med `publishedAt` satt. Hvert utvalg 
   kurs låst til en eldre hovedversjon viser den versjonens tittel; porten ser utkastets tittel; eksport/import tur-retur med tittel.
 - 3: lagring og «Døp om» endrer ikke det deltakerne ser før publisering; 409 ved samtidig lagring; kontroll: samme fane to ganger;
   «Gjenopprett vN» setter arbeidstittelen, og en lagring eller «Døp om» etterpå beholder vN sin tittel.
-- 4: e2e: en rettelse i nynorsk oversetter ingenting; en endret bokmålstittel oversetter bare tittelen; spørsmål bare når endret.
+- 4: e2e: ingen endring gir ingen oversetting; en endret bokmålstittel oversetter bare tittelen; brødtekst alene rører ikke tittelen;
+  spørsmål bare når endret (bare det endrede); et språk som feiler, mangler i lagringen; fanebytte og så lagring beholder
+  spørsmålenes språk; generert utkast og så en endring oversetter endringen. Integrasjon: `replaceText` lar et språk stå tomt.
 - Mutasjoner per skive.
 
 Status: lest av en uavhengig agent 28.11.2026: to blokkere (skive 1 var ikke nøytral; reserven for beskrivelsen ville vist et utkast),

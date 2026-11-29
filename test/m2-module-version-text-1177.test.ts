@@ -396,3 +396,39 @@ describe("#1177 skive 3: «bare tekst» ser det vurderingen leser (gjennomgangen
     expect(await textOnly(moduleId, v2)).toBe(false);
   });
 });
+
+describe("#1177 skive 4 (spørsmål 5): `replaceText` — et språk som ikke ble oversatt, står tomt", () => {
+  const twoLocales = (text: string) => ({ "en-GB": `${text} EN`, nb: text });
+
+  it("med flagget: tittelen og beskrivelsen er hele kartet; nynorsk mangler i versjonen og arbeidstittelen, og porten sier fra", async () => {
+    const moduleId = await createModule("1177 s4 erstatt");
+    await save(moduleId);
+    const v2 = await save(moduleId, { replaceText: true, title: twoLocales(`Uten nynorsk ${RUN}`), description: twoLocales("Beskrivelse uten nynorsk") });
+    const text = await versionText(v2);
+    expect(parse(text.title)).toEqual(twoLocales(`Uten nynorsk ${RUN}`));
+    expect(parse(text.description)).toEqual(twoLocales("Beskrivelse uten nynorsk"));
+    expect(parse((await moduleText(moduleId)).title)).toEqual(twoLocales(`Uten nynorsk ${RUN}`));
+    const blocked = await publish(moduleId, v2);
+    expect(blocked.status, show(blocked)).toBe(422);
+    expect(JSON.stringify(blocked.body)).toContain("nn");
+  });
+
+  it("KONTROLL: uten flagget slås kartet sammen med det lagrede, som før (nynorsk står)", async () => {
+    const moduleId = await createModule("1177 s4 slå sammen");
+    await save(moduleId);
+    const stored = parse((await moduleText(moduleId)).title);
+    const v2 = await save(moduleId, { title: { nb: `Bare bokmål ${RUN}` }, description: { nb: "Bare bokmål" } });
+    const text = await versionText(v2);
+    expect(parse(text.title).nn).toBe(stored.nn);
+    expect(parse(text.title).nb).toBe(`Bare bokmål ${RUN}`);
+    expect(parse(text.description).nn).toBeTruthy();
+  });
+
+  it("med flagget og `description: null`: beskrivelsen tømmes i versjonen og på modulen (tomme språk avvises av skjemaet)", async () => {
+    const moduleId = await createModule("1177 s4 tom");
+    await save(moduleId);
+    const v2 = await save(moduleId, { replaceText: true, description: null });
+    expect((await versionText(v2)).description).toBeNull();
+    expect((await moduleText(moduleId)).description).toBeNull();
+  });
+});
