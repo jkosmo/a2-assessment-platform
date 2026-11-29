@@ -35,7 +35,6 @@ import { applyMinorVersionToCoursesContaining } from "../course/courseVersioning
 import { clientOutdatedForVersionChoice } from "../course/modulePassSwitch.js";
 import type { ModuleVersionKind } from "./moduleVersioning.js";
 import { moduleVersionText, type ModuleText } from "../content/moduleTitle.js";
-import type { ModuleTextMirror } from "./adminContentRepository.js";
 
 type CreateRubricVersionInput = {
   moduleId: string;
@@ -252,6 +251,34 @@ function resolveNextModuleTitle(storedTitle: string, titlePatch: LocalizedText):
  * #981: it merges onto the existing MAP — never onto an existing plain string, which carries no
  * locale to merge with. See `localizedTitleMergeBase`.
  */
+/** #1177 skive 3 (prinsipp 6): det fanen eller lista så. Er modulen lagret siden, avvises skrivingen (409 `module_changed`). */
+export type ModuleRevisionCheck = {
+  /** Nummeret på den nyeste versjonen (`latestVersionNo` i lista, den nyeste i redigererens bundel); 0 når ingen finnes. */
+  expectedVersionNo: number;
+  /** Arbeidstittelen slik tjeneren sendte den (rå tekst). Fanger en omdøping som ikke laget en ny versjon. */
+  expectedTitle?: string;
+};
+
+/**
+ * #1177 skive 3: leses inne i innholdslåsen. Uten `revision` (en fane fra før utrullingen) lagres det som før, uten sjekk, i én
+ * utrulling, som #1163 valgte: en 409 ville tatt lagringen fra den.
+ */
+export async function assertModuleRevision(tx: ContentWriteTx, moduleId: string, revision: ModuleRevisionCheck | undefined) {
+  if (!revision) return;
+  const current = await createAdminContentRepository(tx).findModuleTitle(moduleId);
+  if (!current) throw new NotFoundError("Module", "module_not_found", "Module not found.");
+  const newest = await tx.moduleVersion.findFirst({ where: { moduleId }, orderBy: { versionNo: "desc" }, select: { versionNo: true } });
+  const versionChanged = (newest?.versionNo ?? 0) !== revision.expectedVersionNo;
+  const titleChanged = revision.expectedTitle !== undefined && revision.expectedTitle !== current.title;
+  if (versionChanged || titleChanged) {
+    throw new ConflictError(
+      "module_changed",
+      "The module was saved somewhere else after you opened it. Nothing was saved; copy your text and reload the module.",
+      { moduleId, expectedVersionNo: revision.expectedVersionNo, currentVersionNo: newest?.versionNo ?? 0, titleChanged },
+    );
+  }
+}
+
 export async function updateModuleTitle(
   moduleId: string,
   titlePatch: LocalizedText,
@@ -259,8 +286,13 @@ export async function updateModuleTitle(
   // #906: when the caller is already composing a version, the rename has to land in the SAME
   // transaction — otherwise a failed version leaves the module renamed and nothing else changed.
   existingTx?: ContentWriteTx,
-  // #1177 skive 1: lagringen lager en ny versjon med navnet, og speiler bare i den aktive (`mirrorModuleTextToVersions`).
-  mirror: ModuleTextMirror = "activeAndNewest",
+  /**
+   * #1177 skive 3: `asDraft` — «Døp om» og «Oversett titlene som mangler» i lista. Navnet skrives i UTKASTET: i den nyeste versjonen
+   * når den er upublisert, ellers i en ny upublisert kopi av den nyeste (samme rubrikk, prompt og spørsmålssett, som
+   * gjenopprettingen). Det publiserte er urørt til noen publiserer. Lagringen (`composeModuleVersion`) lager selv versjonen med
+   * navnet, og sender ikke `asDraft`. `revision`: konfliktsjekken.
+   */
+  options: { asDraft?: boolean; revision?: ModuleRevisionCheck } = {},
 ) {
   // #934 skive 4a: den lagrede tittelen leses etter innholdslåsen — en sammenslåing med en tittel fra før en
   // samtidig endring ville skrevet over den.
@@ -271,22 +303,60 @@ export async function updateModuleTitle(
     }
     // #1151: en arkivert modul får ikke nytt navn (også omdøping i lista og lagringen i modulsida).
     await assertNotArchived(tx, { type: "MODULE", id: moduleId });
+    await assertModuleRevision(tx, moduleId, options.revision);
     const title = resolveNextModuleTitle(existingModule.title, titlePatch);
     const repo = createAdminContentWriter(tx);
-    const updated = await repo.updateModuleTitle(moduleId, title, mirror);
+    const updated = await repo.updateModuleTitle(moduleId, title);
+    const draft = options.asDraft ? await writeTitleIntoDraft(tx, moduleId, title) : null;
     await recordAuditEvent(
       {
         entityType: auditEntityTypes.module,
         entityId: moduleId,
         action: auditActions.adminContent.moduleTitleUpdated,
         actorId,
-        metadata: { moduleId, title },
+        metadata: { moduleId, title, ...(draft ? { draft } : {}) },
       },
       tx,
     );
-    return updated;
+    return { ...updated, draft };
   };
   return existingTx ? applyIn(existingTx) : runContentWrite(applyIn);
+}
+
+/**
+ * #1177 skive 3: navnet i utkastet. «Utkastet» er en versjon med `publishedAt IS NULL`: en versjon som har vært publisert, kan ha
+ * innleveringer og beståtte og endres aldri. Svaret: `"updated"` (utkastet som lå der, fikk navnet), `"created"` (en ny upublisert
+ * kopi av den nyeste), eller `null` når modulen ingen versjoner har (bare arbeidstittelen finnes).
+ */
+async function writeTitleIntoDraft(tx: ContentWriteTx, moduleId: string, title: string): Promise<"updated" | "created" | null> {
+  const reader = createAdminContentRepository(tx);
+  const newest = await tx.moduleVersion.findFirst({ where: { moduleId }, orderBy: { versionNo: "desc" }, select: { id: true, publishedAt: true, title: true } });
+  if (!newest) return null;
+  const writer = createAdminContentWriter(tx);
+  // Et utkast gammel kode laget (`title = NULL`) leste beskrivelsen fra modulen: den følger med, så utkastet ikke mister den.
+  const legacyDescription = newest.title === null ? (await requireModuleText(reader, moduleId)).description : undefined;
+  if (newest.publishedAt === null && (await writer.updateDraftModuleVersionTitle(newest.id, title, legacyDescription)) === 1) return "updated";
+  const source = await reader.findActiveModuleVersionForClone(newest.id);
+  if (!source) throw new NotFoundError("ModuleVersion", "module_version_not_found", "Module version not found.");
+  const sourceText = moduleVersionText(source, await requireModuleText(reader, moduleId));
+  await writer.createModuleVersion({
+    moduleId,
+    versionNo: await getNextVersionNo("module", moduleId, reader),
+    title,
+    description: sourceText.description,
+    assessmentMode: source.assessmentMode,
+    taskText: source.taskText,
+    assessorExpectedContent: source.assessorExpectedContent ?? undefined,
+    modelAnswer: source.modelAnswer ?? undefined,
+    candidateTaskConstraints: source.candidateTaskConstraints ?? undefined,
+    assessmentBlueprint: source.assessmentBlueprint ?? undefined,
+    rubricVersionId: source.rubricVersionId,
+    promptTemplateVersionId: source.promptTemplateVersionId,
+    mcqSetVersionId: source.mcqSetVersionId,
+    submissionSchemaJson: source.submissionSchemaJson ?? undefined,
+    assessmentPolicyJson: source.assessmentPolicyJson ?? undefined,
+  });
+  return "created";
 }
 
 // v1.2.11: bulk-purge alle uplubliserte moduler (activeVersionId=null) som ikke er i kurs
@@ -1318,6 +1388,9 @@ export async function restoreModuleVersion(input: {
       submissionSchemaJson: sourceVersion.submissionSchemaJson ?? undefined,
       assessmentPolicyJson: sourceVersion.assessmentPolicyJson ?? undefined,
     });
+    // #1177 skive 3 (spørsmål 4): arbeidstittelen og -beskrivelsen blir vN sine, så en lagring eller «Døp om» etterpå bygger på dem.
+    await repo.updateModuleTitle(input.moduleId, restoredText.title);
+    await repo.updateModuleDetails(input.moduleId, { description: restoredText.description });
 
     await recordAuditEvent(
       {

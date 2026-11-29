@@ -8,7 +8,8 @@ import { mockCommonApis, revealRowAction } from "./admin-content-helpers.js";
 
 const MODULER = [
   // Skrevet på ett språk: lagret som ren streng, så `titleLocales` er tom → to hull.
-  { id: "mod-ett", title: "Risikovurdering", titleLocales: [], status: "published", courseCount: 0 },
+  // #1177 skive 3: `latestVersionNo` og `storedTitle` er det «Døp om» sender med som `expectedVersionNo`/`expectedTitle`.
+  { id: "mod-ett", title: "Risikovurdering", titleLocales: [], status: "published", courseCount: 0, latestVersionNo: 4, storedTitle: "Risikovurdering" },
   // Fullt oversatt: ingen hull.
   { id: "mod-alle", title: "Sikkerhetskultur", titleLocales: ["nb", "nn", "en-GB"], status: "published", courseCount: 0 },
   // Hull, men eid av noen andre. Ligger her fordi en samlet oversetting som tok denne ville fått
@@ -76,6 +77,35 @@ test.describe("#894 — omdøping i lista", () => {
     await felt.press("Enter");
 
     await expect.poll(() => sendt.body?.title).toEqual({ nb: "Risikovurdering i praksis" });
+  });
+
+  test("#1177 skive 3: «Døp om» sender det raden så, og sier at navnet er lagret i utkastet", async ({ page }) => {
+    await åpneLista(page);
+    const sendt: { body: Record<string, unknown> | null } = { body: null };
+    await page.route("**/api/admin/content/modules/*/title", (route: Route) => {
+      sendt.body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ module: { id: "mod-ett" }, draft: "created" }) });
+    });
+    await (await revealRowAction(page, rad(page, "mod-ett").locator('[data-action="rename"]'))).click();
+    const felt = rad(page, "mod-ett").locator(".row-rename input");
+    await felt.fill("Risikovurdering i praksis");
+    await felt.press("Enter");
+    await expect.poll(() => sendt.body).toEqual({ title: { nb: "Risikovurdering i praksis" }, expectedVersionNo: 4, expectedTitle: "Risikovurdering" });
+    await expect(page.locator("#toastRegion")).toContainText("lagret i utkastet");
+  });
+
+  test("#1177 skive 3: lagret et annet sted (409 module_changed): forfatteren får vite det, og lista lastes på nytt", async ({ page }) => {
+    await åpneLista(page);
+    let lastet = 0;
+    page.on("request", (req) => { if (req.url().includes("/api/admin/content/modules/library")) lastet += 1; });
+    await page.route("**/api/admin/content/modules/*/title", (route: Route) =>
+      route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "module_changed", message: "x" }) }));
+    await (await revealRowAction(page, rad(page, "mod-ett").locator('[data-action="rename"]'))).click();
+    const felt = rad(page, "mod-ett").locator(".row-rename input");
+    await felt.fill("Noe annet");
+    await felt.press("Enter");
+    await expect(page.locator("#toastRegion")).toContainText("lagret et annet sted");
+    await expect.poll(() => lastet).toBeGreaterThan(0);
   });
 
   test("Escape avbryter uten å lagre", async ({ page }) => {

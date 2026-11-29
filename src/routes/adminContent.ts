@@ -37,6 +37,7 @@ import { hasAnyRole, ADMIN_ONLY } from "../auth/roleSets.js";
 import {
   moduleCreateBodySchema,
   moduleTitleUpdateBodySchema,
+  moduleRevisionFrom,
   titleLocalizeBodySchema,
   rubricBodySchema,
   rubricEnsureBodySchema,
@@ -119,6 +120,7 @@ import { respondWithAppError } from "./helpers/respondWithAppError.js";
 import { requestLocale } from "../i18n/requestLocale.js";
 import { normalizeLocale } from "../i18n/locale.js";
 import { evaluateModulePublishGate } from "../modules/adminContent/modulePublishGate.js";
+import { isTextOnlyChange } from "../modules/adminContent/moduleTextOnlyChange.js";
 
 const adminContentRouter = Router();
 
@@ -302,8 +304,12 @@ adminContentRouter.patch("/modules/:moduleId/title", async (request, response) =
   }
   try {
     await assertModuleOwnership(request.params.moduleId, actorId, request.context?.roles ?? []);
-    const module = await updateModuleTitle(request.params.moduleId, data.title, actorId);
-    response.json({ module });
+    // #1177 skive 3: navnet skrives i utkastet (`draft`: "updated" | "created" | null); det publiserte er urørt til noen publiserer.
+    const module = await updateModuleTitle(request.params.moduleId, data.title, actorId, undefined, {
+      asDraft: true,
+      revision: moduleRevisionFrom(data),
+    });
+    response.json({ module, draft: module.draft });
   } catch (error) {
     if (error instanceof AppError) {
       respondWithAppError(response, error);
@@ -911,6 +917,7 @@ adminContentRouter.post("/modules/:moduleId/versions", idempotency((req) => `mod
       moduleId: request.params.moduleId,
       actorId,
       title: data.title,
+      revision: moduleRevisionFrom(data),
       // null clears, undefined leaves alone.
       ...(data.description !== undefined ? { description: data.description } : {}),
       ...(data.certificationLevel !== undefined ? { certificationLevel: data.certificationLevel } : {}),
@@ -1182,6 +1189,8 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
       moduleVersion: version,
       currentMajor: highest._max.versionMajor,
       anyonePassed: await hasValidModulePass(prisma, request.params.moduleId),
+      // #1177 skive 3 (spørsmål 2): bare tittelen eller beskrivelsen er endret. Publiseringen blir mindre uansett; dialogen spør ikke.
+      textOnly: await isTextOnlyChange(prisma, request.params.moduleId, request.params.moduleVersionId),
       courses: courses.map((course) => ({ ...course, title: localizeContentText(locale, course.title) ?? course.title })),
     });
   } catch (error) {

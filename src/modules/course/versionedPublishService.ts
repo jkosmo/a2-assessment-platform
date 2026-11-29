@@ -32,6 +32,7 @@ import {
   type SectionSnapshot,
 } from "./courseVersioning.js";
 import { publishSection } from "./sectionCommands.js";
+import { isTextOnlyChange } from "../adminContent/moduleTextOnlyChange.js";
 
 export type CourseVersionAnswers = Record<string, CourseVersionChoice>;
 export type EmailConfirmations = Record<string, number>;
@@ -123,7 +124,10 @@ export async function publishModuleVersioned(
     // #1151: en arkivert modul publiseres ikke. Ruta har sjekket det før låsen (`item_archived`); dette er svaret som gjelder.
     await assertNotArchived(tx, { type: "MODULE", id: moduleId });
     const affected = await findAffectedCourses(tx, [{ moduleId }]);
-    const major = input.moduleVersion === "major";
+    // #1177 skive 3 (spørsmål 2): bare tittelen eller beskrivelsen endret → alltid mindre, uansett hva som ble sendt.
+    const textOnly = input.moduleVersion === "major" && (await isTextOnlyChange(tx, moduleId, moduleVersionId));
+    const kind: ModuleVersionKind = textOnly ? "minor" : input.moduleVersion;
+    const major = kind === "major";
     const given = input.courseVersions ?? {};
     let answers = given;
     if (major) {
@@ -134,7 +138,7 @@ export async function publishModuleVersioned(
     }
     const snapshots = major ? await snapshotsOf(tx, affected) : new Map<string, SectionSnapshot>();
 
-    const published = await publishModuleVersion(moduleId, moduleVersionId, actor.userId, tx, { moduleVersionKind: input.moduleVersion });
+    const published = await publishModuleVersion(moduleId, moduleVersionId, actor.userId, tx, { moduleVersionKind: kind });
 
     // Et nytt forsøk på en versjon som alt er aktiv, setter ingenting live, så ingen kursversjon endres. Som hovedversjon når den
     // aldri hit: nummeret er gitt, og `publishModuleVersion` har avvist den.
@@ -195,7 +199,17 @@ export async function publishCoursePendingVersioned(
     const mayChoose = await coursesActorMayChoose(tx, affected, actor);
     assertExpectedCourses(affected, input.expectedCourseIds);
     assertAnswers(affected, given, mayChoose);
-    const answers = answersWithOwnership(affected, given, mayChoose);
+    // #1177 skive 3 (spørsmål 2): modulversjoner der bare tittelen eller beskrivelsen er endret, blir mindre. Er ALT som står klar slike
+    // (gjennomgangen av skive 3), blir også kursene mindre, uansett svaret: ellers ville en omdøping gitt kurset en hovedversjon og
+    // e-post til kursbevisholderne uten at innholdet er endret.
+    const textOnlyModules = new Set<string>();
+    for (const item of fresh.items) {
+      if (item.type === "MODULE" && item.versionId && (await isTextOnlyChange(tx, item.id, item.versionId))) textOnlyModules.add(item.id);
+    }
+    const onlyText = fresh.items.every((item) => item.type === "MODULE" && textOnlyModules.has(item.id));
+    const answers: CourseVersionAnswers = onlyText
+      ? Object.fromEntries(affected.map((course) => [course.courseId, "minor" as CourseVersionChoice]))
+      : answersWithOwnership(affected, given, mayChoose);
 
     // Resultatet for hvert kurs, med samme regel som `applyCourseVersionChange` bruker under. Ingen endrer kursbevis mens vi
     // holder den eksklusive låsen: utstedelsen tar den delt.
@@ -210,6 +224,8 @@ export async function publishCoursePendingVersioned(
       else modulesInCourse.set(placement.courseId, new Set([placement.moduleId]));
       if (courseKind.get(placement.courseId) === "major") majorModules.add(placement.moduleId);
     }
+    // #1177 skive 3 (spørsmål 2): en modulversjon der bare tittelen eller beskrivelsen er endret, blir mindre også her.
+    for (const id of textOnlyModules) majorModules.delete(id);
 
     const snapshots = await snapshotsOf(tx, affected);
 

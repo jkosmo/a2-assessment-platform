@@ -2129,8 +2129,11 @@ Produkteier 28.11.2026 (doc/DECISIONS.md «Modulens tittel i utkastet»). `Modul
 `Module.title` er forfatterens arbeidstittel. `title = NULL` bare på en rad gammel kode laget: da gjelder modulens (`moduleVersionText`,
 `src/modules/content/moduleTitle.ts`).
 
-**Skriverne:** bare `createModuleVersion` i repositoryet lager versjoner (tittel og beskrivelse påkrevd i typen), og til skive 3 speiler
-`updateModuleTitle`/`updateModuleDetails` i versjonene. Vakt: `test/module-version-text-guard.test.js`.
+**Skriverne:** bare `createModuleVersion` i repositoryet lager versjoner (tittel og beskrivelse påkrevd i typen). Fra skive 3
+(2.198.0): lagringen lager en ny versjon med teksten, «Døp om» og «Oversett titlene som mangler» skriver navnet i utkastet
+(`updateDraftModuleVersionTitle`, bare `publishedAt IS NULL`, eller en ny kopi av den nyeste), «Gjenopprett vN» setter
+arbeidstittelen. En publisert versjons tekst endres aldri. Konfliktsjekken: `expectedVersionNo`/`expectedTitle` → 409
+`module_changed`. Vakt: `test/module-version-text-guard.test.js`.
 
 **Leserne** (hver ny leser av en modultittel må velge én av disse; testen er `test/m2-module-title-readers-1177.test.ts`):
 

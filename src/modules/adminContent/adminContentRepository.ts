@@ -6,32 +6,6 @@ import { resolvePublishNumber, type ModuleVersionKind } from "./moduleVersioning
 import { deliveredSubmissionWhere, openedOnlySubmissionWhere } from "../content/openedOnlySubmission.js";
 import { moduleVersionText, moduleVersionTextSelect, type ModuleText } from "../content/moduleTitle.js";
 
-/**
- * #1177 skive 1: til skive 3 er bygget (lagringen og «Døp om» skriver utkastet), speiles hver skriving av modulens tittel eller
- * beskrivelse i den AKTIVE versjonen, og i den NYESTE når skrivingen ikke selv lager en ny versjon («Døp om» i lista,
- * «Oversett titlene som mangler»). Ellers ville en omdøping etter migreringen gitt deltakerne det gamle navnet så snart leserne
- * (skive 2) leser versjonen. Lagringen lager en ny versjon med teksten, og speiler derfor bare i den aktive: ellers ville den
- * forrige versjonen mistet sin egen tittel (gjenopprett-testen fant det). En versjon uten tittel (gammel kode) leses fra modulen
- * og røres ikke: å gi den bare en tittel ville tatt beskrivelsen fra den. Kalles bare fra `updateModuleTitle` og
- * `updateModuleDetails` her (test/module-version-text-guard.test.js).
- */
-export type ModuleTextMirror = "activeAndNewest" | "activeOnly";
-
-async function mirrorModuleTextToVersions(
-  client: ContentWriteTx,
-  moduleId: string,
-  patch: { title?: string; description?: string | null },
-  mirror: ModuleTextMirror,
-) {
-  const module = await client.module.findUnique({ where: { id: moduleId }, select: { activeVersionId: true } });
-  const newest = mirror === "activeAndNewest"
-    ? await client.moduleVersion.findFirst({ where: { moduleId }, orderBy: { versionNo: "desc" }, select: { id: true } })
-    : null;
-  const ids = [module?.activeVersionId, newest?.id].filter((id): id is string => typeof id === "string");
-  if (ids.length === 0) return;
-  await client.moduleVersion.updateMany({ where: { id: { in: ids }, title: { not: null } }, data: patch });
-}
-
 type AdminContentRepositoryClient = Pick<typeof prisma, "module" | "moduleVersion" | "rubricVersion" | "promptTemplateVersion" | "mCQSetVersion" | "courseItem" | "contentOwner">;
 
 /** Det «Slett» for en modul trenger å vite om den (`checkModuleDelete`, `checkModuleDeletes`, kaskaden). */
@@ -678,20 +652,33 @@ export function createAdminContentWriter(client: ContentWriteTx) {
       });
     },
 
-    async updateModuleTitle(moduleId: string, title: string, mirror: ModuleTextMirror) {
-      const updated = await client.module.update({
+    // #1177 skive 3: arbeidstittelen. Det deltakerne ser, står i versjonen; «Døp om» skriver også utkastet
+    // (`updateDraftModuleVersionTitle`), lagringen lager en ny versjon med navnet.
+    updateModuleTitle(moduleId: string, title: string) {
+      return client.module.update({
         where: { id: moduleId },
         data: { title },
         select: { id: true, title: true },
       });
-      await mirrorModuleTextToVersions(client, moduleId, { title }, mirror);
-      return updated;
+    },
+
+    /**
+     * #1177 skive 3: tittelen i et UTKAST (`publishedAt IS NULL`). En versjon som har vært publisert, kan ha innleveringer og endres
+     * aldri: `where` krever at den er upublisert, og svaret er antallet rader (0 = ikke et utkast). Kalles bare fra
+     * `updateModuleTitle` i adminContentCommands.ts.
+     */
+    async updateDraftModuleVersionTitle(moduleVersionId: string, title: string, description?: string | null) {
+      const result = await client.moduleVersion.updateMany({
+        where: { id: moduleVersionId, publishedAt: null },
+        data: { title, ...(description === undefined ? {} : { description }) },
+      });
+      return result.count;
     },
 
     // #896 S3b: the module-level fields an author edits after creation. Until now these were
     // create-only — the only update path on a module was the title — so «beskrivelse»,
     // «sertifiseringsnivå» and validity could be set once and never corrected.
-    async updateModuleDetails(
+    updateModuleDetails(
       moduleId: string,
       data: {
         description?: string | null;
@@ -701,17 +688,12 @@ export function createAdminContentWriter(client: ContentWriteTx) {
         validFrom?: Date | null;
         validTo?: Date | null;
       },
-      mirror: ModuleTextMirror,
     ) {
-      const updated = await client.module.update({
+      return client.module.update({
         where: { id: moduleId },
         data,
         select: { id: true, description: true, certificationLevel: true, scopeMinWords: true, scopeMaxWords: true, validFrom: true, validTo: true },
       });
-      if (data.description !== undefined) {
-        await mirrorModuleTextToVersions(client, moduleId, { description: data.description }, mirror);
-      }
-      return updated;
     },
 
     /**

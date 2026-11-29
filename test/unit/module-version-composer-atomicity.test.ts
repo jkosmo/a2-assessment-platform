@@ -29,6 +29,8 @@ vi.mock("../../src/db/prisma.js", () => ({
 
 vi.mock("../../src/modules/adminContent/adminContentCommands.js", () => ({
   updateModuleTitle: (...args: unknown[]) => updateModuleTitle(...args),
+  // #1177 skive 3: konfliktsjekken. Uten `revision` i kallet gjør den ingenting.
+  assertModuleRevision: async () => undefined,
   createRubricVersion: (...args: unknown[]) => createRubricVersion(...args),
   createPromptTemplateVersion: (...args: unknown[]) => createPromptTemplateVersion(...args),
   createMcqSetVersion: (...args: unknown[]) => createMcqSetVersion(...args),
@@ -83,8 +85,7 @@ describe("#906 composeModuleVersion is one transaction", () => {
     await composeModuleVersion(baseInput());
 
     // The rename takes it as its last argument; the component writers as their second.
-    // #1177 skive 1: lagringen lager en ny versjon med navnet, og speiler bare i den aktive.
-    expect(updateModuleTitle).toHaveBeenCalledWith("module-1", { nb: "Fagforeninger" }, "user-1", TX, "activeOnly");
+    expect(updateModuleTitle).toHaveBeenCalledWith("module-1", { nb: "Fagforeninger" }, "user-1", TX);
     expect(createRubricVersion).toHaveBeenCalledWith(expect.anything(), TX);
     expect(createPromptTemplateVersion).toHaveBeenCalledWith(expect.anything(), TX);
     expect(createMcqSetVersion).toHaveBeenCalledWith(expect.anything(), TX);

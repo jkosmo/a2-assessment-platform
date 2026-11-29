@@ -1131,3 +1131,25 @@ describe("#934 5a-3: kursrapporten", () => {
     expect(passed(outside.body)).toBe(0);
   });
 });
+
+describe("#1177 skive 3 (spørsmål 2): «Publiser nye versjoner» med bare en omdøpt modul", () => {
+  it("kurset med kursbevisholdere blir mindre, også når svaret er hoved; modulen blir mindre", async () => {
+    const { moduleId } = await publishedModule();
+    const courseId = await newCourse([moduleId]);
+    const holder = await learner();
+    await prisma.courseCompletion.create({ data: { userId: holder.userId, courseId, versionMajor: 1, versionMinor: 0, moduleSnapshotJson: "[]" } });
+    const renamed = await request(app).patch(`/api/admin/content/modules/${moduleId}/title`).set(admin()).send({ title: T(tag("omdøpt")) });
+    expect(renamed.status, JSON.stringify(renamed.body).slice(0, 300)).toBe(200);
+    const draft = await prisma.moduleVersion.findFirstOrThrow({ where: { moduleId }, orderBy: { versionNo: "desc" }, select: { id: true } });
+    const before = await versionOf(courseId);
+    const response = await pendingVersioned(courseId, {
+      versionIds: [draft.id],
+      courseVersions: { [courseId]: "major" },
+      expectedCourseIds: [courseId],
+      confirmEmailRecipients: { [courseId]: 1 },
+    });
+    expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
+    expect((await versionOf(courseId)).split(".")[0]).toBe(before.split(".")[0]);
+    expect(await numberOf(draft.id)).toBe("1.1");
+  });
+});

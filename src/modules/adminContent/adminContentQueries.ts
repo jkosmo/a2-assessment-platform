@@ -68,6 +68,8 @@ export async function listLibraryModules(
     // #894: hvilke språk tittelen finnes på. Lista viser «nn mangler» av dette — og en ren
     // streng gir [], altså «skrevet på ett språk, ikke oversatt».
     titleLocales: localesPresent(module.title),
+    // #1177 skive 3: arbeidstittelen slik den er lagret (rå tekst), som «Døp om» sender med som `expectedTitle`.
+    storedTitle: module.title,
     certificationLevel: localizeContentText(locale, module.certificationLevel) ?? module.certificationLevel ?? null,
     status: deriveLibraryStatus(module),
     // #1046 steg B: samme tilstandsord som kurs og seksjoner. `status` (fem verdier) står til
@@ -203,6 +205,8 @@ export async function getModuleContentBundle(moduleId: string) {
     module: {
       id: module.id,
       title: decodeLocalizedText(module.title) ?? module.title,
+      // #1177 skive 3: arbeidstittelen slik den er lagret (rå tekst), som redigereren sender med som `expectedTitle`.
+      storedTitle: module.title,
       description: decodeLocalizedText(module.description) ?? module.description,
       certificationLevel: decodeLocalizedText(module.certificationLevel) ?? module.certificationLevel,
       validFrom: module.validFrom,

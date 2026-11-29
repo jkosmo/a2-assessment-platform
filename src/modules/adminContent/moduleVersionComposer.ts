@@ -7,6 +7,8 @@ import {
   createMcqSetVersion,
   createModuleVersion,
   updateModuleTitle,
+  assertModuleRevision,
+  type ModuleRevisionCheck,
 } from "./adminContentCommands.js";
 import type { LocalizedText } from "../../codecs/localizedTextCodec.js";
 import { localizedTextCodec } from "../../codecs/localizedTextCodec.js";
@@ -66,6 +68,8 @@ export interface ComposeModuleVersionInput {
   mcqSetVersionId?: string;
   submissionSchema?: unknown;
   assessmentPolicy?: unknown;
+  /** #1177 skive 3: det fanen så (`expectedVersionNo`, `expectedTitle`). */
+  revision?: ModuleRevisionCheck;
 }
 
 function serialize(value: LocalizedText | undefined): string | undefined {
@@ -94,13 +98,16 @@ function mergeLocalized(storedRaw: string | null, patch: LocalizedText): Localiz
 
 export async function composeModuleVersion(input: ComposeModuleVersionInput, existingTx?: ContentWriteTx) {
   const run = async (tx: ContentWriteTx) => {
+    // #1177 skive 3: konfliktsjekken før noe skrives (409 `module_changed`). Uten `revision` (en fane fra før utrullingen, importen,
+    // agent-API-et) lagres det som før.
+    await assertModuleRevision(tx, input.moduleId, input.revision);
     // #1151: en arkivert modul lagres ikke. Vakta står i det som skrives (navnet, komponentene, og `createModuleVersion`, som hver
     // lagring ender i); detaljene under skrives i samme transaksjon og rulles tilbake når versjonen avvises.
     // The rename belongs to the same commitment. Saving it separately is how a failed version
     // used to leave a module renamed with nothing else to show for it.
     if (input.title !== undefined) {
-      // #1177 skive 1: den nye versjonen under får navnet; speilingen går bare i den aktive.
-      await updateModuleTitle(input.moduleId, input.title, input.actorId, tx, "activeOnly");
+      // #1177 skive 3: arbeidstittelen; den nye versjonen under får navnet. Det publiserte er urørt til noen publiserer.
+      await updateModuleTitle(input.moduleId, input.title, input.actorId, tx);
     }
 
     const touchesDetails =
@@ -154,7 +161,7 @@ export async function composeModuleVersion(input: ComposeModuleVersionInput, exi
         throw new Error("validTo must be on or after validFrom.");
       }
 
-      await createAdminContentWriter(tx).updateModuleDetails(input.moduleId, detailPatch, "activeOnly");
+      await createAdminContentWriter(tx).updateModuleDetails(input.moduleId, detailPatch);
     }
 
     const isMcqOnly = input.assessmentMode === "MCQ_ONLY";

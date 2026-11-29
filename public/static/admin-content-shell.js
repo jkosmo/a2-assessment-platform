@@ -1,5 +1,6 @@
 import { escapeHtml } from "./html-escape.js";
 import { copyHeaderNoteHtml } from "/static/copy-origin.js";
+import { moduleRevisionFromBundle } from "./module-revision.js";
 import { confirmLifecycleStep, confirmModuleArchive, confirmModuleDelete } from "./module-lifecycle-dialogs.js";
 import { duplicateModuleCopy } from "./content-duplicate.js";
 import { rowActionsHtml, installRowMoreMenus } from "./row-actions.js";
@@ -30,7 +31,7 @@ import {
 } from "/static/participant-console-state.js";
 import { flushQueuedToast, queueToast, showToast } from "/static/toast.js";
 import { describeCueWarnings, describeRubricWarnings } from "/static/mcq-cue-warnings.js";
-import { apiErrorCodeText, apiIssueLines, describeApiError, isArchivedRejection } from "/static/api-error.js";
+import { apiErrorCode, apiErrorCodeText, apiIssueLines, describeApiError, isArchivedRejection } from "/static/api-error.js";
 import { renderWorkspaceNavigationWithProfile } from "./workspace-nav.js";
 import { localizeValueForLocale, buildPreviewHtml, hydratePreviewMarkdown } from "/static/admin-content-preview.js";
 import { sanitizeSectionHtml } from "/static/sanitize.js";
@@ -2371,6 +2372,8 @@ async function saveDraftBundleInBackground(options = {}) {
       const composed = await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/versions`, getHeaders, {
         method: "POST",
         body: JSON.stringify({
+          // #1177 skive 3: det fanen lastet (409 `module_changed` når noen har lagret siden).
+          ...(bundle?.module?.id === moduleId ? moduleRevisionFromBundle(bundle) : {}),
           ...(titlePatch ? { title: titlePatch } : {}),
         // #896 S3b: the description travels with the save as a locale patch, so the composer
         // merges it onto the stored value instead of replacing the other languages.
@@ -2440,6 +2443,8 @@ async function saveDraftBundleInBackground(options = {}) {
     const composed = await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/versions`, getHeaders, {
       method: "POST",
       body: JSON.stringify({
+        // #1177 skive 3: det fanen lastet (409 `module_changed` når noen har lagret siden).
+        ...(bundle?.module?.id === moduleId ? moduleRevisionFromBundle(bundle) : {}),
         ...(titlePatch ? { title: titlePatch } : {}),
         // #896 S3b: the description travels with the save as a locale patch, so the composer
         // merges it onto the stored value instead of replacing the other languages.
@@ -2498,7 +2503,9 @@ async function saveDraftBundleInBackground(options = {}) {
     // kan ikke lykkes; det som er skrevet, står i skjemaet, så det kan kopieres før sida lastes på nytt. Meldingen
     // står i en toast. `503 content_busy` (kriteriene, ledeteksten og flervalgssettet tas under innholdslåsen) får
     // fortsatt «Prøv igjen»: der hjelper det å vente.
-    logResolveSlot(slot, () => `${escapeHtml(t("shell.save.errorPrefix"))}${escapeHtml(errMsg)}${issuesHtml}`, isArchivedRejection(err) ? [] : [
+    // #1177 skive 3: «Prøv igjen» etter `module_changed` sender det samme og får 409 igjen; meldingen sier hva som må gjøres.
+    const noRetry = isArchivedRejection(err) || apiErrorCode(err) === "module_changed";
+    logResolveSlot(slot, () => `${escapeHtml(t("shell.save.errorPrefix"))}${escapeHtml(errMsg)}${issuesHtml}`, noRetry ? [] : [
       { labelKey: "shell.action.retry", action: () => saveDraftBundleInBackground(options) },
     ]);
   }

@@ -624,7 +624,9 @@ export function createPublishFlow(ctx) {
         // er det ingenting å ha konsekvens for: ingen spørsmål, mindre (DESIGN_934, tabellen over spørsmålene).
         const nothingToAsk = Number.isInteger(read.preview.moduleVersion.versionMajor)
           || !Number.isInteger(read.preview.currentMajor)
-          || read.preview.anyonePassed === false;
+          || read.preview.anyonePassed === false
+          // #1177 skive 3: bare tittelen eller beskrivelsen er endret — alltid mindre (tjeneren gjør det samme).
+          || read.preview.textOnly === true;
         if (nothingToAsk) await sendVersionedPublish(moduleId, moduleVersionId, { moduleVersion: "minor" });
         else openModulePublishDialog(moduleId, moduleVersionId, read.preview, { answersWereStale: options.answersWereStale === true });
         return;

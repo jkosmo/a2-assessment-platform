@@ -4,6 +4,7 @@ import { copyHeaderNoteHtml, copyListNoteHtml } from "/static/copy-origin.js";
 const moduleHref = (id) => `/admin-content/module/${encodeURIComponent(id)}/conversation`;
 const formatDate = createDateFormatter(() => currentLocale);
 import { escapeHtml } from "./html-escape.js";
+import { moduleRevisionFromRow } from "./module-revision.js";
 import { createListPage } from "./list-page.js";
 import { lifecycleBadge, lifecycleOf, retentionLineHtml, versionChipHtml } from "./content-status-badge.js";
 import { moduleVersionLabel } from "./version-label.js";
@@ -27,7 +28,7 @@ import {
 } from "/static/participant-console-state.js";
 import { describeImportError } from "/static/import-error.js";
 import { describeCueWarnings, describeRubricWarnings } from "/static/mcq-cue-warnings.js";
-import { describeApiError } from "/static/api-error.js";
+import { apiErrorCode, describeApiError } from "/static/api-error.js";
 import { queueToast, showToast } from "/static/toast.js";
 import { runWithBusyButton } from "/static/busy-button.js";
 import { runWithWorkDialog } from "/static/work-dialog.js";
@@ -359,15 +360,17 @@ async function omdopModulIRad(moduleId, btn, item) {
     onCancel: () => getListPage().renderTable(),
     onSave: async (nyTittel, spraak) => {
       try {
-        await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/title`, getHeaders, {
+        // #1177 skive 3: navnet skrives i utkastet; lista sender det den så (409 `module_changed` når noen har lagret siden).
+        const svar = await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/title`, getHeaders, {
           method: "PATCH",
-          body: JSON.stringify({ title: { [spraak]: nyTittel } }),
+          body: JSON.stringify({ title: { [spraak]: nyTittel }, ...moduleRevisionFromRow(item) }),
         });
-        showToast(t("ui.rename.saved"), "success");
+        showToast(t(svar?.draft ? "modules.renameSavedDraft" : "ui.rename.saved"), "success");
         await loadModules();
       } catch (err) {
         apiErrorToast(err);
-        getListPage().renderTable();
+        if (apiErrorCode(err) === "module_changed") await loadModules();
+        else getListPage().renderTable();
       }
     },
   });
@@ -392,7 +395,7 @@ async function oversettManglendeTitler(moduler) {
       // bare de nye språkene blir stående. Festet i `test/m2-list-rename-894.test.ts`.
       lagre: (modul, nye, kilde, kildetekst) => apiFetch(`/api/admin/content/modules/${encodeURIComponent(modul.id)}/title`, getHeaders, {
         method: "PATCH",
-        body: JSON.stringify({ title: { [kilde]: kildetekst, ...nye } }),
+        body: JSON.stringify({ title: { [kilde]: kildetekst, ...nye }, ...moduleRevisionFromRow(modul) }),
       }),
     });
     await loadModules();

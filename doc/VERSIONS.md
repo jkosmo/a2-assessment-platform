@@ -2,6 +2,48 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.198.0 - 2026-11-29
+
+**#1177 skive 3 av 4: lagringen og «Døp om» skriver utkastet, og konfliktsjekken** (plan: doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md;
+produkteier 28.11.2026, spørsmål 2 og 4). Prinsipp 2 og 6 i «felles prinsipper» gjelder nå også modulens navn.
+
+- **Utkastet:** lagringen lager en ny versjon med tittelen og beskrivelsen og setter arbeidstittelen; den publiserte versjonen er
+  urørt, så deltakerne ser det gamle navnet til noen publiserer. «Døp om» og «Oversett titlene som mangler» i lista skriver navnet i
+  utkastet: i den nyeste versjonen når den er upublisert, ellers i en ny upublisert kopi av den nyeste (samme rubrikk, ledetekst og
+  spørsmålssett). En versjon som har vært publisert, endres aldri (`publishedAt: null` i `where`). Meldingen sier «lagret i
+  utkastet». Speilingen fra skive 1 er fjernet.
+- **«Gjenopprett vN»** setter arbeidstittelen og -beskrivelsen til vN sine (spørsmål 4), så en lagring eller «Døp om» etterpå bygger
+  på dem (de to kjente manglene fra 2.196.0 er borte).
+- **Konfliktsjekken:** lagringen (redigereren og innstillingsfanen) og «Døp om» sender `expectedVersionNo` og `expectedTitle`;
+  er modulen lagret siden, `409 module_changed`, og ingenting skrives. En fane fra før utrullingen lagrer som før i én utrulling.
+- **Bare tittel eller beskrivelse → alltid mindre** (spørsmål 2): innholdet sammenlignes med den aktive versjonen (også kriteriene,
+  ledeteksten og spørsmålene, ikke id-ene: lagringen lager nye komponentrader hver gang). `publish-versioned` og «Publiser nye
+  versjoner» gjør hoved om til mindre; forhåndsvisningen sier `textOnly`, og dialogen spør ikke.
+- **Fra gjennomgangen av skive 2:** en fylling som kan kjøres på nytt (`20261129010000_module_version_text_refill`, bare
+  `title IS NULL`) for versjoner gammel kode lager under prod-utrullingen; deltakeroppslaget for kursinnhold gir versjonens tittel,
+  ikke arbeidstittelen.
+- **Tester:** `test/m2-module-version-text-1177.test.ts` (16: de to om speilingen er byttet med skive 3), `unit/module-revision-1177`,
+  e2e i `admin-content-list-rename-894` (+2) og `admin-content-module-publish-934-5b` (+1); vakta har en ny regel (en versjons tittel
+  endres bare i et utkast).
+- **Mutasjoner:** 27 av 27 røde: 20 i første runde (utkastet, kopien og beskrivelsen, et utkast fra gammel kode, konfliktsjekken på nummer og tittel,
+  gjenopprettingen, «bare tekst» i tjeneren og i forhåndsvisningen, fyllingen, og i klienten raden som sendes, meldingen, ny lasting
+  ved 409, dialogen og nummeret fra bundelen). `publishedAt: null` i skriveren av utkastets tittel er dobbel sikring (kommandoen
+  sender bare utkast); vakta leser den og er rød uten den.
+- **Funnet i den fulle runden:** regelen gjorde også en versjon der INGENTING var endret til mindre, og 22 tester i #934-fila
+  publiserer nettopp det som hoved. Avgjørelsen gjelder en versjon der tittelen eller beskrivelsen er endret; regelen krever nå det.
+- **Gjennomgang (Claude-agent): GO**, ingen vei til en falsk 409 i vanlig bruk (alle lagringene laster bundelen på nytt). Rettet:
+  «Publiser nye versjoner» der alt som står klar, er omdøpte moduler, gir kursene mindre versjon uansett svaret (ellers hovedversjon
+  og e-post til kursbevisholderne uten endret innhold); `replaceExisting` («Oppdater kurs», «Erstatt fra fil») setter
+  arbeidstittelen og -beskrivelsen til fila sine (ellers ga neste lagring det gamle navnet tilbake; som for seksjoner, og #896-testen
+  som festet at modulen beholdt sitt navn, er endret: den regelen var fra før utkastene, da et nytt navn nådde deltakerne straks); «Prøv igjen» vises ikke etter
+  `module_changed`; kontrolltester for spørsmål, kriterier, eksempelsvar og regler, og for en uendret versjon. Sju mutasjoner for rettingene er røde.
+- **Utrulling til prod (skive 1–4 samlet):** fyllingen i migreringen kjører i SAMME utrulling som den første, så versjoner gammel kode
+  lager i minuttene utrullingen tar, får `title = NULL`. Kjør én gang ETTER prod-utrullingen:
+  `node dist/src/scripts/refillModuleVersionText.js` (tørrkjøring, teller), så med `--apply`. Under innholdslåsen; skriver bare antall.
+- **Kjente mangler:** dialogen i «Publiser nye versjoner» spør fortsatt per kurs når bare omdøpte moduler står klar (tjeneren gjør det
+  mindre uansett). En 409 for én rad i «Oversett titlene som mangler» meldes som at oversettingen feilet for den. Klientens «Prøv
+  igjen» etter `module_changed` og fyllingsskriptet har ingen automatisk test.
+
 ## 2.197.0 - 2026-11-28
 
 **#1177 skive 2 av 4: leserne tar tittelen i versjonen** (plan: doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md, «Leserkartet for

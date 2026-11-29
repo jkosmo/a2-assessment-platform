@@ -133,7 +133,18 @@ export const moduleCreateBodySchema = z.object({
 
 export const moduleTitleUpdateBodySchema = z.object({
   title: localizedTextPatchSchema,
+  // #1177 skive 3: det fanen eller lista så (konfliktsjekken, 409 `module_changed`). Valgfrie i én utrulling: en fane fra før
+  // utrullingen sender dem ikke, og lagrer som før.
+  expectedVersionNo: z.number().int().min(0).optional(),
+  expectedTitle: z.string().optional(),
 });
+
+/** #1177 skive 3: `{ expectedVersionNo, expectedTitle }` fra en kropp, eller `undefined` når fanen ikke sendte nummeret. */
+export function moduleRevisionFrom(body: { expectedVersionNo?: number; expectedTitle?: string }) {
+  return body.expectedVersionNo === undefined
+    ? undefined
+    : { expectedVersionNo: body.expectedVersionNo, ...(body.expectedTitle === undefined ? {} : { expectedTitle: body.expectedTitle }) };
+}
 
 
 // B3 (#450): "Behold kriteriene" sync — accepts the current blueprint hash. Null is allowed
@@ -390,6 +401,10 @@ export const moduleVersionBodySchema = z
 export const composeModuleVersionBodySchema = z.object({
   /** Renamed in the same transaction as the version, so a failed save leaves the name alone. */
   title: localizedTextPatchSchema.optional(),
+  // #1177 skive 3: det fanen eller lista så (konfliktsjekken, 409 `module_changed`). Valgfrie i én utrulling: en fane fra før
+  // utrullingen sender dem ikke, og lagrer som før.
+  expectedVersionNo: z.number().int().min(0).optional(),
+  expectedTitle: z.string().optional(),
   // #896 S3b: module-level fields. `null` on description clears it; omitting a field leaves it
   // untouched, which is what lets a settings save avoid rewriting content it never showed.
   description: localizedTextPatchSchema.nullable().optional(),

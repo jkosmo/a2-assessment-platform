@@ -436,6 +436,14 @@ async function importModulePayload(
       ? JSON.stringify(payload.activeVersion.assessmentPolicy)
       : undefined,
   }, tx);
+  // #1177 skive 3 (gjennomgangen): `replaceExisting` («Oppdater kurs», «Erstatt fra fil») gir arbeidstittelen og -beskrivelsen
+  // fila sin tekst, som gjenopprettingen gjør. Ellers ville neste lagring uten tittelendring skrevet den gamle tittelen inn i et nytt
+  // utkast, og neste publisering gitt deltakerne det gamle navnet tilbake.
+  if (options.mode === "replaceExisting") {
+    const writer = createAdminContentWriter(tx);
+    await writer.updateModuleTitle(moduleId, serializeRequired(payload.module.title));
+    await writer.updateModuleDetails(moduleId, { description: fileDescription ?? keptDescription });
+  }
 
   // If the source had this module published (audit.publishedAt set), auto-
   // publish the imported version too. Matches the user's design choice for

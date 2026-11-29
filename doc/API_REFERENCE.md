@@ -329,6 +329,14 @@ version's title; the review and appeal workspaces show the submission's version.
 working title. The module export (`…/export-package`) writes the exported version's text as `module.title`/`module.description`; the
 publish gates check the text of the version being published. «Oppdater kurs» counts a changed module title or description (present in the
 file) as a change for the author's own module. `activeVersion` in participant responses no longer carries the raw version text.
+From 2.198.0 (#1177 slice 3) a save (`POST …/modules/:id/versions`) and `PATCH …/modules/:id/title` write the DRAFT: participants keep
+the published name until someone publishes. `PATCH …/title` answers `{ module, draft }` with `draft` = `"updated"` (the unpublished
+newest version got the name), `"created"` (a new unpublished copy of the newest) or `null` (no versions). Both accept the optional
+`expectedVersionNo` (the newest `versionNo` the tab or list row saw; library rows carry `latestVersionNo`) and `expectedTitle` (the
+raw working title, `storedTitle` on library rows and on the module bundle); a mismatch is `409 module_changed` and nothing is written.
+Without them the request saves as before (one rollout). Restoring `vN` sets the working title and description to `vN`'s.
+`GET …/publish-preview-versioned` adds `textOnly`: when only the title or description differ from the active version, the publish
+is always minor, also when `publish-versioned` is sent with `moduleVersion: "major"` and in «Publiser nye versjoner».
 
 **Copies remember their original (#1153, 2.195.0), additive.** `GET /api/admin/content/courses`, `GET /api/admin/content/modules/library`
 and `GET /api/admin/content/sections`: each row has `copiedFrom: { id, title, archived } | null` (the item this one is a copy of; `title`

@@ -2,8 +2,9 @@
 //
 // 1. Bare repositoryet lager modulversjoner (`createModuleVersion`, der `title` og `description` er påkrevd i typen), og seedingen,
 //    som skriver dem selv. En ny vei som lager en versjon uten tekst, er rød her.
-// 2. Til skive 3 er bygget, skal hver skriving av modulens tittel eller beskrivelse speiles i versjonene
-//    (`mirrorModuleTextToVersions`). Bare de navngitte skriverne skriver feltene, og de speiler.
+// 2. Bare de navngitte skriverne skriver modulens tittel eller beskrivelse (arbeidstittelen).
+// 3. #1177 skive 3: en versjons tittel endres bare i et UTKAST (`updateDraftModuleVersionTitle`, `publishedAt: null` i `where`), og
+//    ryddejobben. En publisert versjon kan ha innleveringer og endres aldri. «Døp om» i ruta skriver utkastet (`asDraft: true`).
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -86,7 +87,7 @@ describe("#1177: hvem lager modulversjoner, og hvem skriver modulens tekst", () 
     expect(argument).toMatch(/\bdescription:/);
   });
 
-  it("ingen andre skriver modulens tittel eller beskrivelse; KONTROLL: skriverne finnes og speiler", () => {
+  it("ingen andre skriver modulens tittel eller beskrivelse; KONTROLL: skriverne finnes", () => {
     const unexpected = [];
     for (const { file, text } of sources) {
       if (MODULE_TEXT_WRITERS.has(file)) continue;
@@ -101,13 +102,36 @@ describe("#1177: hvem lager modulversjoner, og hvem skriver modulens tekst", () 
     expect(unexpected, "en ny skriver av modulens tekst; den må speile i versjonene (mirrorModuleTextToVersions)").toEqual([]);
 
     const repo = sources.find((s) => s.file === "modules/adminContent/adminContentRepository.ts").text;
-    for (const name of ["async updateModuleTitle(", "async updateModuleDetails("]) {
-      const at = repo.indexOf(name);
-      expect(at, `${name} finnes`).toBeGreaterThan(-1);
-      const body = repo.slice(at, repo.indexOf("\n    },\n", at));
-      expect(body, `${name} speiler i versjonene`).toMatch(/mirrorModuleTextToVersions\(/);
+    for (const name of ["updateModuleTitle(moduleId: string", "updateModuleDetails("]) {
+      expect(repo.indexOf(name), `${name} finnes`).toBeGreaterThan(-1);
     }
     const cleanup = sources.find((s) => s.file === "services/localizedTitleCleanup.ts").text;
     expect(cleanup, "ryddejobben rydder versjonenes titler også").toMatch(/prisma\.moduleVersion\.update\(/);
+  });
+
+  it("#1177 skive 3: en versjons tittel endres bare i et utkast; KONTROLL: «Døp om» i ruta skriver utkastet", () => {
+    const hits = [];
+    for (const { file, text } of sources) {
+      const re = /\.moduleVersion\.(update|updateMany|upsert)\(/g;
+      let match;
+      while ((match = re.exec(text))) {
+        const argument = callArgument(text, match.index + match[0].length - 1);
+        const data = dataPart(argument);
+        if (data === null || /\b(title|description)\b/.test(data)) hits.push(`${file}#${file === REPO ? enclosingMethod(text, match.index) : "?"}`);
+      }
+    }
+    expect(hits.sort()).toEqual([
+      "modules/adminContent/adminContentRepository.ts#updateDraftModuleVersionTitle",
+      // Fyllingen etter en utrulling: bare versjoner uten tittel (`title: null` i `where`).
+      "scripts/refillModuleVersionText.ts#?",
+      "services/localizedTitleCleanup.ts#?",
+    ]);
+    const repo = sources.find((s) => s.file === REPO).text;
+    const at = repo.indexOf("async updateDraftModuleVersionTitle(");
+    const body = repo.slice(at, repo.indexOf("\n    },\n", at));
+    expect(body, "bare et upublisert utkast").toMatch(/where: \{ id: moduleVersionId, publishedAt: null \}/);
+    const route = sources.find((s) => s.file === "routes/adminContent.ts").text;
+    const patch = route.slice(route.indexOf(`adminContentRouter.patch("/modules/:moduleId/title"`));
+    expect(patch.slice(0, 1500), "«Døp om» skriver utkastet").toMatch(/asDraft: true/);
   });
 });

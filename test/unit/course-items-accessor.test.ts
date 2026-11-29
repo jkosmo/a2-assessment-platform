@@ -32,9 +32,11 @@ type SectionRow = { id: string; title: string; archivedAt: Date | null; activeVe
 type ModuleRow = {
   id: string;
   title: string;
+  description?: string | null;
+  versions?: Array<{ title: string | null; description: string | null }>;
   archivedAt: Date | null;
   activeVersionId: string | null;
-  activeVersion: { publishedAt: Date | null } | null;
+  activeVersion: { publishedAt: Date | null; title?: string | null; description?: string | null } | null;
 };
 type ItemRow = {
   id: string;
@@ -151,9 +153,13 @@ function moduleItem(id: string, sortOrder: number, module: Partial<ModuleRow>): 
     module: {
       id: `mod-${id}`,
       title: id,
+      // #1177 skive 3: oppslaget henter versjonens tekst og den nyeste publiserte (`publishedModuleTextSelect`). Versjonen fra gammel
+      // kode (`title: null`) gir modulens tittel, som fiksturen forventer.
+      description: null,
+      versions: [],
       archivedAt: null,
       activeVersionId: "v1",
-      activeVersion: { publishedAt: new Date("2026-01-01") },
+      activeVersion: { publishedAt: new Date("2026-01-01"), title: null, description: null },
       ...module,
     },
     section: null,
