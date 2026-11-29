@@ -15,30 +15,17 @@
 async function main() {
   const apply = process.argv.includes("--apply");
   const { prisma } = await import("../db/prisma.js");
-  const { runContentWrite } = await import("../db/contentLock.js");
+  const { refillModuleVersionText } = await import("../modules/content/moduleVersionTextRefill.js");
   try {
-    const before = await prisma.moduleVersion.count({ where: { title: null } });
-    if (!apply || before === 0) {
-      console.log(JSON.stringify({ event: "refill_module_version_text", dryRun: !apply, withoutTitle: before }));
+    if (!apply) {
+      const before = await prisma.moduleVersion.count({ where: { title: null } });
+      console.log(JSON.stringify({ event: "refill_module_version_text", dryRun: true, withoutTitle: before }));
       return;
     }
-    const filled = await runContentWrite(async (tx) => {
-      const rows = await tx.moduleVersion.findMany({
-        where: { title: null },
-        select: { id: true, module: { select: { title: true, description: true } } },
-      });
-      let count = 0;
-      for (const row of rows) {
-        const result = await tx.moduleVersion.updateMany({
-          where: { id: row.id, title: null },
-          data: { title: row.module.title, description: row.module.description },
-        });
-        count += result.count;
-      }
-      return count;
-    });
+    // Samme funksjon som workeren kjører hver time (ModuleVersionTextRefillMonitor).
+    const { withoutTitle, filled } = await refillModuleVersionText();
     const after = await prisma.moduleVersion.count({ where: { title: null } });
-    console.log(JSON.stringify({ event: "refill_module_version_text", dryRun: false, withoutTitle: before, filled, remaining: after }));
+    console.log(JSON.stringify({ event: "refill_module_version_text", dryRun: false, withoutTitle, filled, remaining: after }));
   } finally {
     await prisma.$disconnect();
   }

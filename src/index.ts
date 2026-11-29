@@ -12,6 +12,7 @@ import { CourseMajorEmailMonitor } from "./modules/course/CourseMajorEmailMonito
 import { CourseAssignmentEmailMonitor } from "./modules/course/CourseAssignmentEmailMonitor.js";
 import { WeeklyDigestMonitor } from "./modules/weeklyDigest/WeeklyDigestMonitor.js";
 import { ArchivedContentRetentionMonitor } from "./modules/content/ArchivedContentRetentionMonitor.js";
+import { ModuleVersionTextRefillMonitor } from "./modules/content/ModuleVersionTextRefillMonitor.js";
 import { OutboxDeliveryWorker } from "./modules/outbox/OutboxDeliveryWorker.js";
 import { evaluateWorkerHealth, drainInFlightTicks, type MonitorHealthSnapshot } from "./observability/workerHealth.js";
 import { prisma } from "./db/prisma.js";
@@ -44,6 +45,8 @@ const courseAssignmentEmailMonitor = startWorkers ? new CourseAssignmentEmailMon
 const weeklyDigestMonitor = startWorkers ? new WeeklyDigestMonitor() : null;
 // #1152 4c: sletter arkivert innhold om natten (02–05) når seks måneder er gått. Nødstopp: PlatformConfig-raden, ingen omstart.
 const archivedContentRetentionMonitor = startWorkers ? new ArchivedContentRetentionMonitor() : null;
+// #1177: fyller modulversjoner uten tittel som gammel kode skrev under en utrulling (i stedet for et manuelt steg i prod).
+const moduleVersionTextRefillMonitor = startWorkers ? new ModuleVersionTextRefillMonitor() : null;
 const outboxDeliveryWorker = startWorkers ? new OutboxDeliveryWorker() : null;
 
 const backgroundMonitors = [
@@ -57,6 +60,7 @@ const backgroundMonitors = [
   courseAssignmentEmailMonitor,
   weeklyDigestMonitor,
   archivedContentRetentionMonitor,
+  moduleVersionTextRefillMonitor,
   outboxDeliveryWorker,
 ];
 
@@ -177,6 +181,7 @@ async function startServer() {
       courseAssignmentEmailMonitor,
       weeklyDigestMonitor,
       archivedContentRetentionMonitor,
+      moduleVersionTextRefillMonitor,
       outboxDeliveryWorker,
     ];
     staggeredWorkers.forEach((worker, index) => {

@@ -2,6 +2,24 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.200.1 - 2026-11-29
+
+**#1177: workeren fyller modulversjoner uten tittel** — i stedet for et manuelt skript i prod-containeren. Produkteier spurte om jeg
+hadde kontroll på det steget; det hadde jeg ikke: «samme måte som tellingen 28.11» gjaldt stage (Docker hjemme), og å kjøre et skript i
+Azure App Service var ikke prøvd.
+
+- `refillModuleVersionText` (`src/modules/content/moduleVersionTextRefill.ts`): bare rader med `title = NULL`, under innholdslåsen, tåler
+  å kjøres så ofte som helst. `ModuleVersionTextRefillMonitor` i workeren: første runde etter 15 minutter (den gamle koden går fortsatt
+  under en utrulling), så hver time; sammendraget står i workerens helsesvar. Skriptet bruker samme funksjon.
+- 2.200.0 ble rullet ut til prod uten fyllingen. Rader gammel kode laget under den utrullingen, fylles første gang 2.200.1 kjører.
+- **Tester:** `unit/module-version-text-refill-monitor` (4: fristen, runden, en feil, stoppet), og en integrasjonstest (fyller bare
+  rader uten tittel; en ny runde finner ingenting). Vaktene peker på den nye skriveren.
+- **Kjent mangel (sjelden, QA-porten):** døper en forfatter om en modul i minuttene mellom en utrulling og første runde, og gammel
+  kode skrev en publisert versjon uten tittel i samme vindu, får den publiserte versjonen det nye navnet — og «Forkast utkast» tar det
+  ikke tilbake. Leseren viste allerede det navnet (den faller tilbake på modulen); workeren gjør det varig. Migreringene hadde samme svakhet.
+- **Også:** `npm run lint` sjekker nå skråstrek foran backtick eller ${ i endrede linjer (`scripts/check-escaped-chars.mjs`), og den
+  flaky e2e-testen i `participant-module-course-context-1140` er rettet (hjelperen leste siden midt i en ny tegning).
+
 ## 2.200.0 - 2026-11-29
 
 **#1179: «Forkast utkast» for moduler og seksjoner** (plan: doc/design/PLAN_1179_FORKAST_UTKAST.md, kartlagt og planlest; produkteier
@@ -98,8 +116,8 @@ produkteier 28.11.2026, spørsmål 2 og 4). Prinsipp 2 og 6 i «felles prinsippe
   som festet at modulen beholdt sitt navn, er endret: den regelen var fra før utkastene, da et nytt navn nådde deltakerne straks); «Prøv igjen» vises ikke etter
   `module_changed`; kontrolltester for spørsmål, kriterier, eksempelsvar og regler, og for en uendret versjon. Sju mutasjoner for rettingene er røde.
 - **Utrulling til prod (skive 1–4 samlet):** fyllingen i migreringen kjører i SAMME utrulling som den første, så versjoner gammel kode
-  lager i minuttene utrullingen tar, får `title = NULL`. Kjør én gang ETTER prod-utrullingen:
-  `node dist/src/scripts/refillModuleVersionText.js` (tørrkjøring, teller), så med `--apply`. Under innholdslåsen; skriver bare antall.
+  lager i minuttene utrullingen tar, får `title = NULL`. ~~Kjør skriptet for hånd etter prod-utrullingen~~ — rettet i 2.200.1: det var
+  et steg ingen hadde prøvd i Azure (stage er Docker hjemme). Workeren fyller nå selv (`ModuleVersionTextRefillMonitor`).
 - **Kjente mangler:** dialogen i «Publiser nye versjoner» spør fortsatt per kurs når bare omdøpte moduler står klar (tjeneren gjør det
   mindre uansett). En 409 for én rad i «Oversett titlene som mangler» meldes som at oversettingen feilet for den. Klientens «Prøv
   igjen» etter `module_changed` og fyllingsskriptet har ingen automatisk test.

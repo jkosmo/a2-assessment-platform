@@ -14,6 +14,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
 import { publishModuleVersionWithThresholds } from "../src/modules/adminContent/index.js";
+import { refillModuleVersionText } from "../src/modules/content/moduleVersionTextRefill.js";
 
 const RUN = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
 const admin = { "x-user-id": "admin-1", "x-user-email": "admin@company.com", "x-user-name": "Platform Admin" };
@@ -430,5 +431,21 @@ describe("#1177 skive 4 (spørsmål 5): `replaceText` — et språk som ikke ble
     const v2 = await save(moduleId, { replaceText: true, description: null });
     expect((await versionText(v2)).description).toBeNull();
     expect((await moduleText(moduleId)).description).toBeNull();
+  });
+});
+
+describe("#1177: workeren fyller versjoner uten tittel (refillModuleVersionText)", () => {
+  it("fyller en versjon uten tittel fra modulen, og bare den; en ny runde finner ingenting", async () => {
+    const moduleId = await createModule("1177 worker fylling");
+    const legacy = await save(moduleId);
+    const kept = await save(moduleId);
+    await prisma.moduleVersion.update({ where: { id: legacy }, data: { title: null, description: null } });
+    await prisma.moduleVersion.update({ where: { id: kept }, data: { title: J("Egen tittel") } });
+    const first = await refillModuleVersionText();
+    expect(first.filled).toBeGreaterThanOrEqual(1);
+    expect(await versionText(legacy)).toEqual(await moduleText(moduleId));
+    expect((await versionText(kept)).title).toBe(J("Egen tittel"));
+    expect(await prisma.moduleVersion.count({ where: { title: null } })).toBe(0);
+    expect(await refillModuleVersionText()).toEqual({ withoutTitle: 0, filled: 0 });
   });
 });

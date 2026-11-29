@@ -123,7 +123,7 @@ describe("#1177: hvem lager modulversjoner, og hvem skriver modulens tekst", () 
     expect(hits.sort()).toEqual([
       "modules/adminContent/adminContentRepository.ts#updateDraftModuleVersionTitle",
       // Fyllingen etter en utrulling: bare versjoner uten tittel (`title: null` i `where`).
-      "scripts/refillModuleVersionText.ts#?",
+      "modules/content/moduleVersionTextRefill.ts#?",
       "services/localizedTitleCleanup.ts#?",
     ]);
     const repo = sources.find((s) => s.file === REPO).text;

@@ -168,4 +168,5 @@ sju bør-rettes (kursdetaljen og den låste versjonen, arkivert modul, hvilken t
 409 for gamle faner, eksport/import-formen, språk som ikke ble oversatt). Lagt inn over; spørsmålene er skrevet om.
 
 Status 29.11.2026: alle fire skivene er bygget og på stage (2.196.0–2.199.0), hver med gjennomgang, mutasjoner og stage-test. Prod får dem
-samlet; kjør fyllingsskriptet etter prod-utrullingen (doc/VERSIONS.md, 2.198.0, «Utrulling til prod»). Lukk #1177 når det er i prod.
+samlet. Fyllingen etter utrullingen gjør workeren selv fra 2.200.1 (`ModuleVersionTextRefillMonitor`), ikke et manuelt skript. Lukk #1177
+når det er i prod.

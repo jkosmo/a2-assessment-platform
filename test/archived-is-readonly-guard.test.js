@@ -171,7 +171,7 @@ const EXPECTED = new Map([
   // (står over), som holder «slett krever arkivert» hver for seg.
 
   // ── Vedlikehold ──
-  ...each(unntak(VEDLIKEHOLD), [`${LT}#collapseDuplicatedLocalizedTitles course.update`, 2], [`${LT}#collapseDuplicatedLocalizedTitles courseSection.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles module.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles moduleVersion.update`, 1], ["scripts/refillModuleVersionText.ts#main moduleVersion.updateMany", 1]),
+  ...each(unntak(VEDLIKEHOLD), [`${LT}#collapseDuplicatedLocalizedTitles course.update`, 2], [`${LT}#collapseDuplicatedLocalizedTitles courseSection.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles module.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles moduleVersion.update`, 1], ["modules/content/moduleVersionTextRefill.ts#refillModuleVersionText moduleVersion.updateMany", 1]),
 ]);
 
 function walk(dir) {
