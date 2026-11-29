@@ -87,7 +87,7 @@
     "parser:dev": "dotenv -e .env.postgres.local -- tsx watch src/parserApp.ts",
     "smoke:web": "node scripts/azure/smoke-web-runtime.mjs",
     "test:watch": "vitest",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit && node scripts/check-escaped-chars.mjs",
     "test:stage": "playwright test --config playwright.stage.config.ts",
     "test:stage:release": "node scripts/test/stage-release-report.mjs",
     "stage:auth": "node scripts/test/capture-stage-auth.mjs",

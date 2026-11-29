@@ -3,9 +3,9 @@
 //
 // Fiksturen er tilstanden skive 3 lager (en omdøping i et utkast): arbeidstittelen («ARBEID») skiller seg fra hver versjon («V1»,
 // «V2»). Til skive 3 er bygget, speiler lagringen navnet i den aktive versjonen, så tilstanden settes rett i databasen.
-//   - deltakeren: modullista og modulsida (den aktive, eller den kurset har låst), kursdetaljen (\`items\` og \`modules\`; en modul uten
+//   - deltakeren: modullista og modulsida (den aktive, eller den kurset har låst), kursdetaljen (`items` og `modules`; en modul uten
 //     aktiv versjon viser den nyeste publiserte), resultatene og «Min statistikk» (innleveringens versjon), e-posten om anke;
-//   - forfatteren (\`adminFacing\`) ser arbeidstittelen;
+//   - forfatteren (`adminFacing`) ser arbeidstittelen;
 //   - eksporten skriver den eksporterte versjonens tittel; publiseringsporten måler tittelen i versjonen som publiseres.
 import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
@@ -38,7 +38,7 @@ async function learner() {
 }
 
 /**
- * En modul med publiserte versjoner (major.minor) og hver sin tittel («<navn> V<n>»). Den siste er aktiv, med mindre \`active: false\`.
+ * En modul med publiserte versjoner (major.minor) og hver sin tittel («<navn> V<n>»). Den siste er aktiv, med mindre `active: false`.
  * Arbeidstittelen er «<navn> ARBEID».
  */
 async function moduleWithVersions(name: string, numbers: Array<[number, number]>, options: { active?: boolean } = {}) {
