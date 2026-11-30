@@ -5,7 +5,8 @@ import { confirmLifecycleStep, confirmModuleArchive, confirmModuleDelete } from 
 import { duplicateModuleCopy } from "./content-duplicate.js";
 import { rowActionsHtml, installRowMoreMenus } from "./row-actions.js";
 import { lifecycleBadge, lifecycleStatusBadge, versionChipHtml } from "./content-status-badge.js";
-import { createFormPage, formPageTexts } from "./form-page.js";
+import { createFormPage, formPageTexts, hrefWithTab, tabFromSearch } from "./form-page.js";
+import { goBackToCourse, isOverList, markIfOverCourse, markIfOverListPage, returnToFromSearch } from "./return-to.js";
 import { createSettingsTab } from "./admin-content-settings-tab.js";
 import { createPublishFlow } from "./admin-content-publish.js";
 import { moduleVersionNumber } from "./version-label.js";
@@ -341,21 +342,18 @@ const tabPanelSettings = document.getElementById("tabPanelSettings");
 const shellStatusAnnouncer = document.getElementById("shellStatusAnnouncer");
 
 /**
- * #1052: hvor «tilbake» skal føre når forfatteren kom hit fra et kurs.
- *
- * ⚠️ VALIDERES SOM I `admin-content-sections-state.js`. `returnTo` kommer fra URL-en, altså fra
- * hvem som helst som får en forfatter til å klikke. Bare en relativ sti under `/admin-content/`
- * slipper gjennom; `//vert` ser relativ ut men forlater siden.
- *
- * ⚠️ MODULFLATEN HAR INGEN EGEN TILBAKE-KNAPP. Denne brukes derfor bare av feilveiene under, der
- * valget står mellom «gå til modullista» og «gå tilbake dit du kom fra». Skal arbeidsflaten få en
- * varig tilbake-lenke, er det en UI-avgjørelse produkteier må ta — se #1052.
+ * #1052: hvor «tilbake» skal føre når forfatteren kom hit fra et kurs. #1170: samme kontroll som seksjonen (return-to.js); den
+ * svakere egne kontrollen er borte. Brukes av hodets tilbake-lenke («← Tilbake til kurset») og feilveiene under.
  */
 function opphavFraUrl() {
-  const v = new URLSearchParams(location.search).get("returnTo");
-  if (typeof v !== "string" || !v.startsWith("/admin-content/")) return null;
-  if (v.startsWith("//") || v.startsWith("/\\")) return null;
-  return v;
+  return returnToFromSearch(location.search);
+}
+
+/** Feilveiene: tilbake til kurset forfatteren kom fra (ett steg tilbake når det ligger rett under), ellers modullista. */
+function tilOpphavEllerLista() {
+  const opphav = opphavFraUrl();
+  if (opphav) goBackToCourse(opphav);
+  else location.href = "/admin-content";
 }
 
 
@@ -2673,7 +2671,8 @@ async function createModuleFromDraft() {
     if (!id) throw new Error("no module id");
     selectedModuleId = id;
     newModulePlaceholder = false;
-    window.history.replaceState(null, "", `/admin-content/module/${encodeURIComponent(id)}/conversation`);
+    // #1170: bare stien byttes (`new` → id-en); `?returnTo`, `?tab` og `history.state` (merket i return-to.js) står.
+    window.history.replaceState(window.history.state, "", `/admin-content/module/${encodeURIComponent(id)}/conversation${window.location.search}${window.location.hash}`);
     logResolveSlot(slot, () => `${escapeHtml(t("shell.newModule.created"))} <strong>${escapeHtml(localizeValue(title))}</strong>`);
     return true;
   } catch (err) {
@@ -2725,7 +2724,7 @@ async function loadModule(moduleId, options = {}) {
     // Stage-tilbakemelding 2026-08-17: send forfatteren til modul-lista i stedet for å bygge en
     // ny, lang liste inne i samtalen. Lista har søk og filtre; dette hadde ingen av delene.
     logResolveSlot(slot, () => t("shell.module.loadError"), [
-      { labelKey: opphavFraUrl() ? "shell.module.backToCourse" : "shell.module.goToLibrary", action: () => { location.href = opphavFraUrl() ?? "/admin-content"; } },
+      { labelKey: opphavFraUrl() ? "shell.module.backToCourse" : "shell.module.goToLibrary", action: tilOpphavEllerLista },
       { labelKey: "shell.action.cancel", action: startIdle },
     ]);
     return;
@@ -3907,13 +3906,17 @@ async function deleteArchivedModule() {
 
 function createModuleFormPage() {
   if (!moduleFormHost) return;
+  // #1170: åpnet fra et kurs sier hodet «← Tilbake til kurset» og går dit (ett steg tilbake når kurset ligger rett under), som
+  // seksjonen. Ellers modullista, som før.
+  const opphav = opphavFraUrl();
   formPage = createFormPage({
     host: moduleFormHost,
     texts: () => ({
-      ...formPageTexts(t, { back: t("shell.header.back"), typeLabel: t("shell.page.title"), untitled: t("shell.newModule.defaultTitle") }),
+      ...formPageTexts(t, { back: opphav ? t("shell.header.backToCourse") : t("shell.header.back"), typeLabel: t("shell.page.title"), untitled: t("shell.newModule.defaultTitle") }),
       required: "",
     }),
-    backHref: "/admin-content",
+    // Fra modullista (ligger den rett under) går «← Tilbake til moduler» ett steg tilbake, som nettleserens tilbake.
+    ...(opphav ? { onBack: () => goBackToCourse(opphav) } : { backHref: "/admin-content", backSteps: () => isOverList() }),
     title: moduleHeaderTitle,
     statusHtml: moduleStatusBadgesHtml,
     // #1153: «Kopi av «…»» og «Kopiert til» under navnet.
@@ -4348,26 +4351,13 @@ async function importModulePackageInBackground(moduleId, file, idempotencyKey = 
 // Forhaandsvisning renders.
 // ---------------------------------------------------------------------------
 
-// Declared before tabFromUrl() runs at module scope - a const in the temporal dead zone
+// Declared before `activeTab` is computed at module scope - a const in the temporal dead zone
 // would throw on load and take the whole shell with it.
 const TAB_ORDER = ["edit", "preview", "settings"];
-const TAB_QUERY_PARAM = "tab";
 
-function tabFromUrl() {
-  const requested = new URLSearchParams(location.search).get(TAB_QUERY_PARAM);
-  return TAB_ORDER.includes(requested) ? requested : "edit";
-}
-
-function syncTabToUrl(tab) {
-  const url = new URL(location.href);
-  if (tab === "edit") url.searchParams.delete(TAB_QUERY_PARAM);
-  else url.searchParams.set(TAB_QUERY_PARAM, tab);
-  // replaceState, not pushState: tabs are a view of one module, and filling the back stack
-  // with them would make Back mean "previous tab" instead of "previous page".
-  history.replaceState(history.state, "", url);
-}
-
-let activeTab = tabFromUrl();
+// #1170: fanen i adressen (`?tab=`) eies av form-page.js for alle fire skjemasidene; den skrives der ved fanebytte
+// (replaceState: tilbake betyr forrige side, ikke forrige fane).
+let activeTab = tabFromSearch(location.search, TAB_ORDER);
 
 /**
  * Does the edit form hold work a tab switch would destroy?
@@ -4633,7 +4623,8 @@ function onTabSelected(tab) {
     settingsTab.captureCriteriaStateFromDom();
   }
   applyTabState(tab);
-  syncTabToUrl(tab);
+  // Uten skjemasida (ingen #moduleFormHost) skriver ingen andre fanen i adressen.
+  if (!formPage) history.replaceState(history.state, "", hrefWithTab(location.href, tab, TAB_ORDER));
   if (tab === "settings") scrollPreviewToTop();
 }
 
@@ -5137,7 +5128,7 @@ async function confirmAndGenerate(moduleTitle, existingModuleId, sourceMaterial,
       () => `${escapeHtml(t("shell.newModule.createError"))}<br><span style="font-size:13px;color:var(--color-meta)">${escapeHtml(t("shell.newModule.createErrorHint"))}</span>`,
       [
         // Etiketten sier hvor lenka går (#352).
-        { labelKey: opphavFraUrl() ? "shell.module.backToCourse" : "shell.module.goToLibrary", action: () => { location.href = opphavFraUrl() ?? "/admin-content"; } },
+        { labelKey: opphavFraUrl() ? "shell.module.backToCourse" : "shell.module.goToLibrary", action: tilOpphavEllerLista },
         { labelKey: "shell.action.retry", action: () => confirmAndGenerate(moduleTitle, null, sourceMaterial, certLevel, locale, generationMode, blueprint, scenarioMode, freetextOnly) },
         { labelKey: "shell.action.cancel", action: startIdle },
       ],
@@ -5508,6 +5499,10 @@ async function initShell() {
   translatePageStaticText();
   // #1119: en melding lagt i kø av siden som navigerte hit (modulimporten) — som kurssiden (#1095).
   flushQueuedToast();
+  // #1170: åpnet rett fra kurset? Da merkes oppføringen, og «← Tilbake til kurset» går ett steg tilbake.
+  // Uten kurs: åpnet rett fra modullista? Da går hodets tilbake ett steg tilbake dit.
+  if (opphavFraUrl()) markIfOverCourse(opphavFraUrl());
+  else markIfOverListPage("/admin-content");
   createModuleFormPage();
   applyTabState(activeTab);
   renderPreview();
@@ -5534,7 +5529,8 @@ async function initShell() {
     if (params.has("publish")) {
       params.delete("publish");
       const query = params.toString();
-      window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+      // #1170: `history.state` står (merket i return-to.js).
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
       const publish = workspaceActionChoices.find((choice) => choice.key === "publish");
       if (!publish) {
         showToast(t("shell.module.publishNothing"), "info");

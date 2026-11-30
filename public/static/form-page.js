@@ -23,6 +23,41 @@ import { setHidden } from "./dom-visibility.js";
 
 const resolve = (x) => (typeof x === "function" ? x() : x);
 
+// ── #1170: fanen i adressen ───────────────────────────────────────────────────────────────────────────────────────────────
+// Kurs, seksjon, klasse og modul viser fanen i adressen (`?tab=edit|preview|settings`), så en oppfriskning eller en lenke åpner
+// samme fane. Første fane står uten parameter. Verdiene er modulens; kurs, seksjon og klasse har norske interne navn, og
+// oversettes her, ikke i hver side. Skrives med `replaceState`: tilbake betyr forrige side, ikke forrige fane.
+
+const TAB_URL_NAMES = { rediger: "edit", forhandsvisning: "preview", innstillinger: "settings" };
+
+/** Navnet fanen `id` har i adressen. */
+export function tabUrlName(id) { return TAB_URL_NAMES[id] ?? id; }
+
+/** Fanen adressen ber om, blant `ids` (sidas faner i rekkefølge). Ingen eller ukjent verdi gir første fane. */
+export function tabFromSearch(search, ids) {
+  const wanted = new URLSearchParams(search ?? "").get("tab");
+  return ids.find((id) => tabUrlName(id) === wanted) ?? ids[0] ?? null;
+}
+
+/**
+ * `href` med fanen `id` i adressen (første fane i `ids`, eller ingen: uten `tab`). Resten av adressen står som den er, også
+ * `?new` uten verdi og `#…`.
+ */
+export function hrefWithTab(href, id, ids = []) {
+  const text = String(href);
+  const hashAt = text.indexOf("#");
+  const hash = hashAt < 0 ? "" : text.slice(hashAt);
+  const beforeHash = hashAt < 0 ? text : text.slice(0, hashAt);
+  const queryAt = beforeHash.indexOf("?");
+  const path = queryAt < 0 ? beforeHash : beforeHash.slice(0, queryAt);
+  const parts = queryAt < 0 ? [] : beforeHash.slice(queryAt + 1).split("&").filter((part) => part && part.split("=")[0] !== "tab");
+  if (id && id !== ids[0]) parts.push(`tab=${encodeURIComponent(tabUrlName(id))}`);
+  return `${path}${parts.length > 0 ? `?${parts.join("&")}` : ""}${hash}`;
+}
+
+/** `href` uten fanen: samme element, uansett fane. */
+export function hrefWithoutTab(href) { return hrefWithTab(href, null); }
+
 /**
  * Skjemasidenes felles ord fra ett sted (form.* i admin-content-translations.js), pluss sidas egne:
  * `back`, `typeLabel`, `untitled`. Kall den i `texts: () => formPageTexts(t, {...})`, så følger
@@ -44,6 +79,9 @@ export function formPageTexts(t, page) {
  *   save: string, cancel: string, leaveConfirm: string, contentLocale: string, required: string })} texts
  * @property {string} [backHref]         lenke tilbake til lista
  * @property {() => void} [onBack]       alternativ til backHref (sider uten egen URL)
+ * @property {() => boolean} [backSteps]  #1170: lista backHref peker på, ligger rett under i historikken. Da går et vanlig
+ *   venstreklikk på lenka ett steg tilbake (`history.back()`), etter spørsmålet om det ulagrede; Ctrl-, Shift- og midtklikk
+ *   følger lenka som før.
  * @property {() => string} title        elementets navn (tom → texts.untitled)
  * @property {() => any} [item]          elementet, for statusmerket (lifecycleBadge leser `lifecycle`)
  * @property {(t: (k: string) => string) => string} [statusHtml]  egen status-HTML i stedet for lifecycleBadge
@@ -53,6 +91,7 @@ export function formPageTexts(t, page) {
  *   en beholder med `data-form-tab="<id>"`; sida velger selv hva som ligger hvor.
  * @property {{ items: () => Array<{ id: string, label: string, panel?: string }>, initial?: string, label?: string, onChange?: (id: string) => void }} [tabs]
  *   fanelinje under hodet (Rediger · Forhåndsvisning · Innstillinger). Fanebytte er ikke navigering og spør ikke.
+ *   #1170: fanen står i adressen (`?tab=`, se `hrefWithTab`); uten `initial` åpner sida fanen adressen ber om.
  *   Hver knapp får id `formTab-<id>`; `panel` blir `aria-controls` for paneler som ligger utenfor `host`.
  *   Piltaster, Home og End flytter mellom fanene (én tabstopp).
  * @property {{ onSave: () => Promise<boolean|void>, onDiscard?: () => void, hidden?: boolean }} [save]
@@ -69,7 +108,7 @@ export function formPageTexts(t, page) {
 /** @param {FormPageConfig} config */
 export function createFormPage(config) {
   const { host } = config;
-  const state = { dirty: false, saving: false, busy: false, tab: config.tabs?.initial ?? null };
+  const state = { dirty: false, saving: false, busy: false, tab: null };
   let guardInstalled = false;
   // #1155: forfatteren har nettopp svart OK på «forlate sida uten å lagre?» for en lenke. Nettleserens eget spørsmål
   // kommer rett etterpå, når sida faktisk forlates, og er det samme spørsmålet en gang til. Svaret gjelder den ene
@@ -86,6 +125,23 @@ export function createFormPage(config) {
   function isNarrow() { return Boolean(narrowQuery?.matches); }
 
   function texts() { return resolve(config.texts); }
+
+  // #1170: fanenes id-er i rekkefølge, og fanen adressen ber om.
+  function tabIds() { return config.tabs ? config.tabs.items().map((item) => item.id) : []; }
+  function tabFromLocation() {
+    if (!config.tabs) return null;
+    try { return tabFromSearch(window.location.search, tabIds()); } catch { return null; }
+  }
+  state.tab = config.tabs ? (config.tabs.initial ?? tabFromLocation()) : null;
+
+  /** Skriv fanen i adressen uten en ny oppføring i historikken. `history.state` står (merkene i return-to.js ligger der). */
+  function writeTabToUrl() {
+    if (!config.tabs) return;
+    try {
+      const next = hrefWithTab(window.location.href, state.tab, tabIds());
+      if (next !== window.location.href) window.history.replaceState(window.history.state, "", next);
+    } catch { /* adressen er en bekvemmelighet */ }
+  }
 
   function headerHtml() {
     const T = texts();
@@ -203,6 +259,8 @@ export function createFormPage(config) {
     if (id === state.tab) return;
     state.tab = id;
     applyTab();
+    // #1170: før onChange, så sida som leser adressen der (seksjon og klasse: `shownUrl`), får den nye.
+    if (isShown()) writeTabToUrl();
     config.tabs?.onChange?.(id);
   }
 
@@ -257,7 +315,8 @@ export function createFormPage(config) {
       const a = event.target instanceof Element ? event.target.closest("a[href]") : null;
       // 2.126.0: en nedlastingslenke forlater ikke sida. Eksporten laster ned med en slik lenke, og
       // forfatteren med ulagrede endringer fikk spørsmålet to ganger — avbrøt hen det andre, kom ingen fil.
-      if (!a || a.target === "_blank" || a.hasAttribute("download") || a.getAttribute("href")?.startsWith("#")) return;
+      // #1170: en lenke merket `data-form-saves-first` (kursets «Åpne») lagrer selv før den forlater sida, og spør ikke.
+      if (!a || a.target === "_blank" || a.hasAttribute("download") || a.hasAttribute("data-form-saves-first") || a.getAttribute("href")?.startsWith("#")) return;
       if (!confirmLeave()) { event.preventDefault(); event.stopPropagation(); return; }
       if (state.dirty) leaveAnsweredAt = Date.now();
     }, true);
@@ -267,6 +326,16 @@ export function createFormPage(config) {
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     const back = target.closest("#formBackLink");
+    // #1170: lista ligger rett under: ett steg tilbake, som nettleserens tilbake. Spørsmålet om det ulagrede er alt stilt av
+    // lenkevakta (installGuards, fangefasen); svarte forfatteren Avbryt, kom klikket aldri hit.
+    if (back && config.backHref) {
+      const plain = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey;
+      if (plain && config.backSteps?.()) {
+        event.preventDefault();
+        window.history.back();
+      }
+      return;
+    }
     if (back && !config.backHref) {
       event.preventDefault();
       if (confirmLeave()) {
@@ -366,10 +435,14 @@ export function createFormPage(config) {
     save,
     installGuards,
     /**
-     * Et ANNET element åpnes: start på første fane. Uten dette åpnet neste seksjon på «Innstillinger» fordi forrige
-     * ble forlatt der, med navnefeltet skjult (#1155). Kalles før `render()`; samme element tegnet på nytt beholder fanen.
+     * Et ANNET element åpnes: start på fanen adressen ber om. Uten dette åpnet neste seksjon på «Innstillinger» fordi forrige
+     * ble forlatt der, med navnefeltet skjult (#1155). #1170: adressen et annet element bygges med, har ingen `tab`, så det
+     * starter på første fane; en oppføring i historikken med `?tab=settings` åpner Innstillinger. Kalles før `render()`; samme
+     * element tegnet på nytt beholder fanen.
      */
-    resetTab() { state.tab = config.tabs?.initial ?? null; },
+    resetTab() { state.tab = tabFromLocation(); },
+    /** #1170: `href` med fanen som vises nå (første lagring av et nytt element beholder fanen). */
+    withTab(href) { return hrefWithTab(href, state.tab, tabIds()); },
     /** Bytt fane fra sida (f.eks. fra en lenke). */
     showTab(id) { if (config.tabs) selectTab(id); },
     get tab() { return state.tab; },

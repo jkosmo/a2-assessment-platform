@@ -702,7 +702,18 @@ den vises.
 **Ikke dekket:** andre tabeller i appen (`results.html`, `profile.html`, `review.html` m.fl.) bruker
 samme kortregel uten `data-label` og er ikke målt.
 
-Related (course builder, not a list page): the course builder item list (`renderModuleList` in `admin-content-courses.js`) gives each row an **«Åpne»** link (`target="_blank"`) to that item's editor — module → `/admin-content/module/<id>/conversation`, section → `/admin-content/sections?id=<id>` (#744, same guard spec).
+Related (course builder, not a list page): the course builder item list (`renderModuleList` in `admin-content-courses.js`) gives each row an **«Åpne»** link to that item's editor — module → `/admin-content/module/<id>/conversation`, section → `/admin-content/sections?id=<id>`, both with `returnTo` (#744, same guard spec). #1170: same tab, and an unsaved course is saved first (`openCourseItem`).
+
+**Produsentens tilbake og fanen i adressen (#1170).** Appens tilbake og nettleserens tilbake fører til samme sted. Veiene inn til
+et element fra et kurs: «Åpne» i kursbyggeren og lenka til en blokkert modul i publiseringsdialogen (begge `buildCourseItemHref`,
+med `returnTo`). Elementsidene som leser `returnTo` (seksjonen og modulen) merker oppføringen når kurset ligger rett under
+(`markIfOverCourse`, `public/static/return-to.js`), og «← Tilbake til kurset» gjør da `history.back()`. Seksjon og klasse merker
+et element åpnet fra lista (`OVER_LIST_KEY`), og «← Tilbake» gjør `history.back()` dit. Kurset og modulen (egne sider) gjør det
+samme når kurslista eller modullista ligger rett under (`markIfOverListPage` ved lasting, `backSteps` i form-page.js); lenka er
+ekte, så Ctrl-klikk åpner lista i ny fane. Fanen står i adressen (`?tab=`) på kurs,
+seksjon, klasse og modul, skrevet av `form-page.js` alene. En ny skriving av `history.state` på disse sidene må beholde merkene
+(`history.state`, ikke `{}`/`null`), unntatt en ny oppføring (`pushState`), som ikke ligger rett over noe.
+**Guard:** `test/e2e/producer-navigation-1170.spec.ts`, `test/unit/return-to-1170.test.js`.
 
 ## 15. Agent Authoring — draft-only invariant across 3 entities + token scope (EPIC #647)
 

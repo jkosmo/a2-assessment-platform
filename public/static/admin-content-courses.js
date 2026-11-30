@@ -37,6 +37,7 @@ import {
   courseItemTypeBadge,
   buildCourseItemHref,
 } from "/static/admin-content-courses-state.js";
+import { isOverList, markIfOverListPage } from "/static/return-to.js";
 import { renderWorkspaceNavigationWithProfile } from "./workspace-nav.js";
 import { renderOwnerPanel } from "/static/owner-panel.js";
 import { createListPage } from "/static/list-page.js";
@@ -611,8 +612,9 @@ function renderCascadeItemList(items, { showBlockers }) {
       // it is stuck. Every blocker here — untranslated, archived, no content — is fixed in the
       // module's own workspace, so link straight there. The dialog otherwise offers only "Lukk",
       // leaving the author to find the module by hand.
+      // #1170: fra et åpent kurs bærer lenka opphavet, så modulens tilbake fører til kurset (fra kurslista er det ingen).
       const fixLink = blocked && item.type === "MODULE"
-        ? ` <a class="cascade-publish-fix" href="/admin-content/module/${encodeURIComponent(item.id)}/conversation">${escapeHtml(t("adminContent.courses.cascadePublish.openModule") || t("courses.openModule"))}</a>`
+        ? ` <a class="cascade-publish-fix" href="${escapeHtml(buildCourseItemHref({ type: "MODULE", refId: item.id }, aktivtKursId))}">${escapeHtml(t("adminContent.courses.cascadePublish.openModule") || t("courses.openModule"))}</a>`
         : "";
       return `<li class="cascade-publish-item${item.publishable ? "" : " is-blocked"}">${badge} <span class="cascade-publish-item-title">${title}</span>${blockerNote}${fixLink}</li>`;
     })
@@ -2362,7 +2364,8 @@ async function renderDetailView(courseId) {
   if (courseId && params.has("publishPending")) {
     params.delete("publishPending");
     const query = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    // #1170: `history.state` står (merkene i return-to.js kan ligge der).
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
     if ((pendingVersions?.items?.length ?? 0) > 0) await openPendingPublishDialog(courseId);
   }
   // #1169 skive 4: «Publiser utkastet» i kurslista åpner kurset med `?publishDraft=1`, og hodets knapp kjøres — med versjonsspørsmålet
@@ -2370,7 +2373,7 @@ async function renderDetailView(courseId) {
   if (courseId && params.has("publishDraft")) {
     params.delete("publishDraft");
     const query = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
     // Kurset spør alltid i sin dialog før noe publiseres. QA 2.190.0: er det ikke noe utkast å publisere (lista var gammel, eller
     // utkastet kan ikke leses), sier sida det i stedet for å gjøre ingenting.
     if (document.getElementById("publishCourseDraftBtn")) await publishCourseDraftFromForm();
@@ -2583,6 +2586,8 @@ function getCourseFormPage() {
     host: pageContent,
     texts: courseFormTexts,
     backHref: "/admin-content/courses",
+    // #1170: åpnet rett fra kurslista (merket ved lasting) går «← Tilbake til alle kurs» ett steg tilbake, som nettleserens tilbake.
+    backSteps: () => isOverList(),
     // #1153: «Kopi av «…»» og «Kopiert til» under navnet.
     titleNote: () => copyHeaderNoteHtml(courseDetail?.course, { hrefFor: courseHref, t }),
     title: () => {
@@ -2609,7 +2614,8 @@ function getCourseFormPage() {
       current: () => activeDetailLocale,
       onChange: (loc) => switchDetailLocale(loc),
     },
-    tabs: { items: () => [{ id: "rediger", label: t("ui.tab.edit") }, { id: "innstillinger", label: t("ui.tab.settings") }], initial: "rediger" },
+    // #1170: fanen står i adressen (`?tab=settings`, form-page.js), så en oppfriskning åpner samme fane.
+    tabs: { items: () => [{ id: "rediger", label: t("ui.tab.edit") }, { id: "innstillinger", label: t("ui.tab.settings") }] },
     body: () => courseDetailBodyHtml(),
     // #1150 skive 2b: et arkivert kurs har ingen Lagre/Avbryt (se `courseIsArchived`). Leses hver gang hodet tegnes.
     save: { onSave: () => saveCourse(courseDetail?.courseId ?? null), get hidden() { return courseIsLocked(); } },
@@ -2981,7 +2987,8 @@ function renderModuleList() {
   // #1046 G1: den delte «rad i skjema» (shared.css .form-row) — samme rad som klassens kurs og medlemmer.
   container.innerHTML = `<ul class="form-rows" id="moduleList">
     ${courseModules.map((m, i) => {
-      // #744: åpne elementets editor i ny fane så kursbyggeren ikke går tapt.
+      // #1170 (doc/DECISIONS.md 30.11.2026): elementet åpnes i SAMME fane (var ny fane, #744). Er kurset ulagret, lagres det
+      // først (`openCourseItem`), så ingenting går tapt; lenka spør derfor ikke «forlate sida?» (`data-form-saves-first`).
       // Modul → samtale-editoren; seksjon → seksjons-editoren.
       const openHref = buildCourseItemHref(m, aktivtKursId);
       // #1140 etappe 2: et element i utkastet som er arkivert, avpublisert eller slettet siden utkastet ble lagret, merkes med
@@ -3001,7 +3008,7 @@ function renderModuleList() {
         <div class="form-row-actions">
           <button type="button" class="row-action-btn" data-move="up" data-index="${i}" ${i === 0 ? "disabled" : ""} aria-label="${escapeHtml(t("courses.moveUp"))}">↑</button>
           <button type="button" class="row-action-btn" data-move="down" data-index="${i}" ${i === courseModules.length - 1 ? "disabled" : ""} aria-label="${escapeHtml(t("courses.moveDown"))}">↓</button>
-          <a href="${openHref}" class="row-action-btn" target="_blank" rel="noopener">${escapeHtml(t("ui.action.open"))}</a>
+          <a href="${openHref}" class="row-action-btn" data-open-item="${i}" data-form-saves-first>${escapeHtml(t("ui.action.open"))}</a>
           <button type="button" class="row-action-btn destructive" data-remove="${i}" aria-label="${escapeHtml(t("courses.removeModule"))}">${escapeHtml(t("ui.action.remove"))}</button>
         </div>
         ${problemNote}
@@ -3018,6 +3025,11 @@ function renderModuleList() {
 }
 
 function handleModuleListClick(e) {
+  const openLink = e.target.closest("[data-open-item]");
+  if (openLink) {
+    openCourseItem(e, courseModules[Number.parseInt(openLink.dataset.openItem, 10)]);
+    return;
+  }
   const moveBtn = e.target.closest("[data-move]");
   if (moveBtn) {
     const idx = parseInt(moveBtn.dataset.index, 10);
@@ -3031,6 +3043,39 @@ function handleModuleListClick(e) {
     courseModules.splice(idx, 1);
     renderModuleList();
     updateComboboxDropdown();
+  }
+}
+
+// #1170: «Åpne» i samme fane. Uten ulagrede endringer følger lenka seg selv. Med ulagrede endringer lagres kurset først, som
+// «Publiser utkastet» gjør (et publisert kurs lagres til utkastet; ingenting deltakerne ser, endres), og så åpnes elementet.
+// Feiler lagringen (eller forfatteren avbryter et spørsmål i den), blir hen stående med feilmeldingen. Ctrl-, Shift- og
+// midtklikk åpner i ny fane som nettleseren vil, uten lagring: kurset står åpent i denne fanen.
+let openingCourseItem = false;
+async function openCourseItem(event, item) {
+  if (!item) return;
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const page = getCourseFormPage();
+  if (!page.state.dirty) return;
+  event.preventDefault();
+  if (openingCourseItem || page.state.saving || page.state.busy || courseDraftActionRunning) return;
+  openingCourseItem = true;
+  const courseId = courseDetail?.courseId ?? null;
+  let saved = false;
+  try {
+    page.setBusy(true);
+    try {
+      saved = await saveCourse(courseId, { leaving: true });
+    } finally {
+      page.setBusy(false);
+    }
+    if (!saved) return;
+    page.markClean();
+    const savedId = typeof saved === "string" ? saved : courseId;
+    // Et nytt kurs fikk sin id av lagringen: oppføringen under elementet blir kurset, ikke «nytt kurs».
+    if (!courseId) window.history.replaceState(window.history.state, "", page.withTab(`/admin-content/courses/${encodeURIComponent(savedId)}`));
+    window.location.href = buildCourseItemHref(item, savedId);
+  } finally {
+    openingCourseItem = false;
   }
 }
 
@@ -3440,7 +3485,11 @@ function resolveActiveWorkspaceRoles() {
  * `beforePublish`: kalt av «Publiser utkastet». Da vises ingen melding, og visningen lastes ikke på nytt (publiseringen gjør det);
  * id-en og telleren til det lagrede utkastet huskes, så publiseringen sender dem.
  */
-async function saveCourse(courseId, { beforePublish = false, skipTranslation = false } = {}) {
+/**
+ * #1170 `leaving`: kalt av «Åpne» (`openCourseItem`), som forlater kurset rett etterpå. Da vises ingen melding, og visningen
+ * lastes ikke på nytt; svaret er kursets id (et nytt kurs får den her), eller `false`.
+ */
+async function saveCourse(courseId, { beforePublish = false, skipTranslation = false, leaving = false } = {}) {
   const saveBtn = document.getElementById("formSaveBtn");
   const errorBanner = document.getElementById("formErrorBanner");
 
@@ -3617,6 +3666,7 @@ async function saveCourse(courseId, { beforePublish = false, skipTranslation = f
     initialDetailLocaleValues = cloneCourseLocaleValues(effectiveValues);
 
     if (savesToDraft) {
+      if (leaving) return courseId;
       if (beforePublish) {
         // Publiseringen kommer rett etter, og sender utkastet slik det nå er lagret.
         if (savedDraft?.id && Number.isInteger(savedDraft.revision)) {
@@ -3631,12 +3681,18 @@ async function saveCourse(courseId, { beforePublish = false, skipTranslation = f
       return true;
     }
 
+    if (leaving) return savedCourseId;
+
     showToast(t("courses.saved"), "success");
 
     // If new, navigate to the saved course URL (skjemaet er lagret — ingen spørsmål ved navigering).
+    // #1170: oppføringen BYTTES til det lagrede kurset (ikke en ny): «nytt kurs» ble liggende i historikken, og tilbake fra kurset
+    // åpnet et tomt skjema. `replaceState` og ikke `location.replace`: `history.state` står, så merket «kurslista rett under»
+    // følger med, og «← Tilbake til alle kurs» går ett steg tilbake til lista. Fanen følger med.
     if (!courseId) {
       getCourseFormPage().markClean();
-      window.location.href = `/admin-content/courses/${encodeURIComponent(savedCourseId)}`;
+      window.history.replaceState(window.history.state, "", getCourseFormPage().withTab(`/admin-content/courses/${encodeURIComponent(savedCourseId)}`));
+      await renderDetailView(savedCourseId);
     } else {
       await renderDetailView(courseId);
     }
@@ -3788,11 +3844,30 @@ async function init() {
 
   const route = detectRoute();
   translateStaticText();
+  // #1170: et kurs åpnet rett fra kurslista ligger over den; da går «← Tilbake til alle kurs» ett steg tilbake.
+  if (route.view === "detail") markIfOverListPage("/admin-content/courses");
   if (route.view === "list") {
     await renderListView();
   } else {
     await renderDetailView(route.courseId);
   }
+  // #1170: «Åpne» går i samme fane, og nettleserens tilbake (eller elementets «← Tilbake til kurset», som gjør `history.back()`)
+  // kan vise kurset fra nettleserens hurtigbuffer, slik det var før elementet ble endret (merknader, «nye versjoner»). Er ingenting
+  // ulagret, lastes kurset på nytt.
+  // QA-porten 2.201.0: det samme for kurslista. «← Tilbake til alle kurs» går ett steg tilbake, og lista fra hurtigbufferen manglet
+  // kurset som nettopp ble laget, omdøpt, publisert eller arkivert (og forfatteren kunne lage det en gang til).
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    const shown = detectRoute();
+    if (shown.view === "list") {
+      renderListView();
+      return;
+    }
+    if (shown.view !== "detail" || !shown.courseId || !courseFormPage) return;
+    const { dirty, saving, busy } = courseFormPage.state;
+    if (dirty || saving || busy) return;
+    renderDetailView(shown.courseId);
+  });
   // #1095: en melding lagt i kø av siden som navigerte hit (importens oppsummering).
   flushQueuedToast();
 }

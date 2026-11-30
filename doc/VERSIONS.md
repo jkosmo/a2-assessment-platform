@@ -2,6 +2,35 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.201.0 - 2026-11-30
+
+**#1170: produsentnavigasjonen — samme fane, og tilbake fører dit man kom fra.** Plan: `doc/design/PLAN_1170_PRODUSENTNAVIGASJON.md`
+(lest av en Claude-agent før byggingen; 13 funn tatt inn). Avgjørelsene: `doc/DECISIONS.md`, «Produsentnavigasjon». Bare klientkode.
+
+- **«Åpne» i kursbyggeren åpner i samme fane.** Har kurset ulagrede endringer, lagres det først (som «Publiser utkastet»); feiler
+  lagringen, blir produsenten stående med feilmeldingen. Ctrl- og midtklikk åpner fortsatt i ny fane.
+- **Appens tilbake og nettleserens tilbake fører til samme sted** på kurs, seksjon, klasse og modul (som deltakerens, #1158). Ligger
+  kurset eller lista rett under i historikken (merket i `history.state`, satt fra forrige side når fanen har historikk), går appens
+  tilbake ett steg; ellers følger den lenka som før. Felles kode: `public/static/return-to.js` (også `safeReturnTo`, flyttet fra
+  seksjonene; modulens svakere kontroll av `returnTo` er borte).
+- **Modulen åpnet fra et kurs** har «← Tilbake til kurset». **Kursskjemaets lenke heter «← Tilbake til alle kurs».**
+- **Fanen står i adressen** (`?tab=edit|preview|settings`) på alle fire sidene, skrevet av `form-page.js` uten nye oppføringer i
+  historikken; modulens egen kode for dette er flyttet dit.
+- **Første lagring** av en ny seksjon, modul eller klasse beholder `returnTo` og fanen. Et nytt kurs bytter adressen på stedet
+  (`replaceState`) i stedet for å laste sida på nytt, så tilbake går til kurslista, ikke til et tomt «nytt kurs».
+- **Kurset, kurslista og modullista laster dataene på nytt** når de vises fra nettleserens hurtigbuffer (`pageshow` med
+  `persisted`; kurset bare når ingenting er ulagret). QA-porten (NO-GO, rettet): uten det viste lista etter appens tilbake ikke det
+  nye kurset eller den nye modulen, og forfatteren kunne lage den på nytt. Merket «rett under» settes bare ved en vanlig navigering
+  (`performance` sier `navigate`), ikke når sida lastes på nytt fra historikken, så «Tilbake» ikke blir en død knapp. Lenka til en
+  blokkert modul i publiseringsdialogen kjenner kurset; «Dupliser» av en seksjon åpnet fra et kurs gjør ikke det.
+- **Tester:** `e2e/producer-navigation-1170` (31), `unit/return-to-1170` (18); `course-links-library-filter` og
+  `form-page-asks-once-1155` er snudd til samme fane. Hver fiks er mutasjonssjekket (fjernet, testen ble rød på riktig påstand).
+- **Kjente mangler:** et avbrutt «forlate uten å lagre?» etter nettleserens tilbake legger inn oppføringen på nytt og mister
+  fram-historikken (lagt bort, avgjort av produkteier); sletting fra et element åpnet fra lista legger lista inn som ny oppføring;
+  «Ikke funnet»-sida for kurs har en vanlig lenke; hurtigbuffer-omlastingen er bare testet med et simulert `pageshow` (Chromium i
+  Playwright har den av); første lagring av en ny modul med `returnTo` har ingen egen test (veien finnes nesten ikke).
+- Adressene beholder sine ulike former (avgjort).
+
 ## 2.200.1 - 2026-11-29
 
 **#1177: workeren fyller modulversjoner uten tittel** — i stedet for et manuelt skript i prod-containeren. Produkteier spurte om jeg

@@ -3,6 +3,8 @@
 // validation logic below is the source of the «empty locale → 400» retest bug, so pulling it out gives
 // it automatic coverage (see test/dom/admin-content-sections-state.dom.test.js).
 
+import { safeReturnTo } from "./return-to.js";
+
 export const SECTION_EDITOR_LOCALES = ["nb", "nn", "en-GB"];
 
 // Only the locales the author actually filled. The API rejects empty strings (each present locale must
@@ -23,50 +25,9 @@ export function hasSavableContent(title, body, locales = SECTION_EDITOR_LOCALES)
   );
 }
 
-// Section route from a URL search string ("?id=abc" | "?new" | ""). Pure so it is testable without
-// touching window.location.
-/**
- * #1052: hvor «Tilbake» skal føre, når det finnes to veier inn.
- *
- * ⚠️ EN ÅPEN OMDIRIGERING ER DET LETTESTE Å GJØRE FEIL HER. `returnTo` kommer fra URL-en, altså fra
- * hvem som helst som kan få en forfatter til å klikke på en lenke. Uten denne kontrollen ville
- * `?returnTo=https://ondsinnet.example/logg-inn` gjort vår egen «Tilbake»-knapp til et
- * phishing-hopp — fra en side forfatteren stoler på.
- *
- * Derfor en HVITELISTE, ikke en svarteliste: bare en relativ sti under `/admin-content/` slipper
- * gjennom. Alt annet — absolutte URL-er, andre verter, punktumsegmenter, `javascript:` — faller
- * lar kalleren bruke sitt vanlige mål.
- *
- * `//vert` er verdt å nevne særskilt: den ser relativ ut fordi den starter med `/`, men nettleseren
- * leser den som protokollrelativ og går til en annen vert. En sjekk på «starter med /» alene er
- * derfor ikke nok.
- */
-export function safeReturnTo(value) {
-  if (typeof value !== "string" || value.length === 0) return null;
-  if (!value.startsWith("/admin-content/")) return null;
-
-  // ⚠️ PREFIKSET ALENE ER IKKE NOK, OG MUTASJONSTESTING MÅTTE FORTELLE MEG DET.
-  //
-  // Første utgave hadde en sjekk mot protokollrelative stier, med en selvsikker kommentar om at
-  // den var nødvendig. Den var DØD KODE: alt slikt er allerede avvist av prefikset over. Da jeg
-  // fjernet den, ble ingen test rød.
-  //
-  // Den ekte veien ut sto derimot åpen: `/admin-content/../../evil` består prefikssjekken, og
-  // nettleseren løser den til `/evil`. Vi løser derfor stien og krever at den FORTSATT ligger
-  // under /admin-content/ etterpå — forskjellen mellom å sjekke hva strengen SER UT SOM, og hva
-  // nettleseren faktisk GJØR med den.
-  let løst;
-  try {
-    løst = new URL(value, "https://intern.invalid");
-  } catch {
-    return null;
-  }
-  if (løst.origin !== "https://intern.invalid") return null;
-  if (!løst.pathname.startsWith("/admin-content/")) return null;
-  // Kodede segmenter løses ikke av `URL()`, så de avvises for seg.
-  if (/%2e|%2f/i.test(value)) return null;
-  return value;
-}
+// #1170: `safeReturnTo` bor i return-to.js (seksjonen og modulen bruker samme kontroll). Eksportert videre herfra for de som
+// importerer den fra sections-state.
+export { safeReturnTo };
 
 /**
  * #1163: det redigereren tar vare på fra en seksjonsdetalj (GET, lagring, publisering). `versionNo` og `loadedTitle` er det
@@ -119,6 +80,8 @@ export function sectionGapFill(issues, values, preferred, locales = SECTION_EDIT
   return { sourceLocale, fields, targetLocales };
 }
 
+// Section route from a URL search string ("?id=abc" | "?new" | ""). Pure so it is testable without
+// touching window.location.
 export function detectSectionRoute(search) {
   const params = new URLSearchParams(search ?? "");
   const returnTo = safeReturnTo(params.get("returnTo"));

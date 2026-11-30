@@ -703,6 +703,12 @@ async function loadModules() {
   await getListPage().reload().catch(() => undefined);
 }
 
+// #1170 (QA-porten 2.201.0): modulens «← Tilbake til moduler» går ett steg tilbake (`history.back()`), og nettleseren kan da vise
+// lista fra hurtigbufferen, uten modulen som nettopp ble laget, omdøpt, publisert eller arkivert. Hent lista på nytt.
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) loadModules();
+});
+
 // ---------------------------------------------------------------------------
 // Workspace navigation
 // ---------------------------------------------------------------------------

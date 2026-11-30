@@ -8,7 +8,8 @@ import { supportedLocales, localeLabels, translations as adminContentTranslation
 import { resolveInitialLocale, createTranslator } from "/static/i18n-locale.js";
 import { renderOwnerPanel } from "/static/owner-panel.js";
 import { createListPage } from "/static/list-page.js";
-import { createFormPage, formPageTexts } from "/static/form-page.js";
+import { createFormPage, formPageTexts, hrefWithoutTab } from "/static/form-page.js";
+import { OVER_LIST_KEY, isOverList } from "/static/return-to.js";
 import { lifecycleOf } from "/static/content-status-badge.js";
 import { confirmLifecycleStep } from "/static/module-lifecycle-dialogs.js";
 
@@ -331,13 +332,30 @@ function classUrl(id) {
 
 function goToClass(id, { replace = false } = {}) {
   const url = classUrl(id);
-  if (replace) history.replaceState({}, "", url); else history.pushState({}, "", url);
+  if (replace) {
+    // #1170: første lagring bytter `?new` med id-en og beholder fanen og `history.state` (lista rett under).
+    history.replaceState(history.state, "", getFormPage().withTab(url));
+  } else {
+    // #1170: åpnet fra lista ligger klassen rett over den; da gjør appens tilbake `history.back()` (goToList).
+    history.pushState(classRouteOpen() ? {} : { [OVER_LIST_KEY]: true }, "", url);
+    getFormPage().resetTab();
+  }
   shownUrl = window.location.href;
-  getFormPage().resetTab();
   return openClass(id);
 }
 
+// #1170: appens tilbake har alt spurt om det ulagrede (form-page.js) når den går ett steg tilbake til lista; `popstate` som
+// følger, skal ikke spørre en gang til.
+let backAlreadyAnswered = false;
+
 function goToList() {
+  // #1170: appens tilbake og nettleserens tilbake fører til samme sted. Ligger lista rett under, ett steg tilbake (nettleserens
+  // fram-knapp åpner klassen igjen); ellers lista med en ny oppføring, som før.
+  if (isOverList()) {
+    backAlreadyAnswered = true;
+    history.back();
+    return Promise.resolve();
+  }
   history.pushState({}, "", window.location.pathname);
   shownUrl = window.location.href;
   openClassState = null;
@@ -356,8 +374,9 @@ let viewToken = 0;
  * videre. Et språkbytte endrer heller ikke adressen.
  */
 function sameView() {
-  const url = shownUrl;
-  return () => url === shownUrl;
+  // #1170: fanen står i adressen, men et fanebytte er ikke å gå videre.
+  const url = hrefWithoutTab(shownUrl);
+  return () => url === hrefWithoutTab(shownUrl);
 }
 
 /** Står adressen på en klasse (åpen eller ny)? Da er det ikke lista som skal vises. */
@@ -411,7 +430,9 @@ function getFormPage() {
           more: [`<button class="row-action-btn destructive" data-action="delete">${escapeHtml(tNav("ui.action.delete"))}</button>`] }
         : { more: [`<button class="row-action-btn" data-action="archive">${escapeHtml(tNav("ui.action.archive"))}</button>`] };
     },
-    tabs: { items: () => [{ id: "rediger", label: tNav("ui.tab.edit") }, { id: "innstillinger", label: tNav("ui.tab.settings") }], initial: "rediger" },
+    // #1170: fanen står i adressen (form-page.js), og `shownUrl` følger med, så «Hopp til hovedinnhold» etter et fanebytte ikke
+    // regnes som navigering.
+    tabs: { items: () => [{ id: "rediger", label: tNav("ui.tab.edit") }, { id: "innstillinger", label: tNav("ui.tab.settings") }], onChange: () => { shownUrl = window.location.href; } },
     body: () => classFormBodyHtml(),
     // #1198: Lagre er skjult for en klasse leseren ikke kan endre (som `courseIsLocked` for kurs).
     save: { onSave: () => saveClassForm(), get hidden() { return classIsLocked(); } },
@@ -802,6 +823,11 @@ async function init() {
   window.addEventListener("popstate", () => {
     // #1155: «Hopp til hovedinnhold» endrer bare `#…`. Ikke en navigering: ikke hent klassen på nytt, og ikke spør.
     if (window.location.href.split("#")[0] === String(shownUrl).split("#")[0]) return;
+    if (backAlreadyAnswered) {
+      backAlreadyAnswered = false;
+      renderRoute();
+      return;
+    }
     if (formPage && !formPage.confirmLeave()) {
       history.pushState({}, "", shownUrl);
       return;

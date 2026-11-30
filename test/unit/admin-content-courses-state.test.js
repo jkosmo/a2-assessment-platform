@@ -128,9 +128,10 @@ describe("admin content courses state helpers", () => {
 // tom streng i `renderModuleList()`, forble DOM-suiten grønn — lenken rendres inne i en funksjon
 // som trenger hele kursflaten for å kjøre, og ingen test gjorde det.
 //
-// ⚠️ OG DET ER IKKE PYNT. Lenken åpnes med `target="_blank"`. I en fersk fane finnes ingen
-// nettleserhistorikk, så appens egen «Tilbake» er det ENESTE som finnes. Uten `returnTo` står
-// forfatteren i en blindvei — ikke bare på feil sted.
+// ⚠️ OG DET ER IKKE PYNT. #1170: lenken åpnes i samme fane, og med kurset rett under går elementets
+// tilbake ett steg (return-to.js). Men åpnet i ny fane (Ctrl-klikk), fra et bokmerke eller en kopiert
+// adresse finnes ingen historikk å gå tilbake i, og da er `returnTo` det ENESTE som fører tilbake til
+// kurset. Uten den står forfatteren i en blindvei — ikke bare på feil sted.
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("#1052 — kurslenken bærer opphavet", () => {

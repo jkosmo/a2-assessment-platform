@@ -40,6 +40,7 @@ import {
   startOmdoping,
 } from "/static/list-rename.js";
 import { createFormPage, formPageTexts } from "/static/form-page.js";
+import { OVER_LIST_KEY, goBackToCourse, isOverList, markIfOverCourse } from "/static/return-to.js";
 import { changedFieldTranslations, parseLocalizedMap } from "/static/admin-content-localized-copy.js";
 import {
   SECTION_EDITOR_LOCALES,
@@ -155,11 +156,13 @@ function detectRoute() {
   return detectSectionRoute(window.location.search);
 }
 
-function goTo(view, sectionId) {
+function goTo(view, sectionId, { returnTo } = {}) {
   // ⚠️ #1052: `returnTo` må BÆRES VIDERE. Lagring og intern navigasjon kaller goTo, og uten dette
   // ville opphavet forsvunnet ved første lagring — forfatteren kom inn fra et kurs, lagret, og
   // hadde plutselig bare lista igjen.
-  const opphav = detectRoute().returnTo;
+  // #1170: «Dupliser» sender `returnTo: null` — kopien står ikke i kurset.
+  const route = detectRoute();
+  const opphav = returnTo === undefined ? route.returnTo : returnTo;
   const hale = opphav ? `returnTo=${encodeURIComponent(opphav)}` : "";
   const base = view === "list"
     ? "/admin-content/sections"
@@ -167,7 +170,10 @@ function goTo(view, sectionId) {
       ? `/admin-content/sections?id=${encodeURIComponent(sectionId)}`
       : "/admin-content/sections?new";
   const url = hale ? `${base}${base.includes("?") ? "&" : "?"}${hale}` : base;
-  history.pushState({}, "", url);
+  // #1170: et element åpnet fra lista ligger rett over den. Da gjør appens tilbake `history.back()` (goBackFromEditor). En ny
+  // oppføring får ellers ingen merker: kurset (return-to.js) ligger ikke rett under den.
+  const fromList = route.view === "list" && view === "editor";
+  history.pushState(fromList ? { [OVER_LIST_KEY]: true } : {}, "", url);
   renderRoute();
 }
 
@@ -889,7 +895,7 @@ async function duplicateSection(sectionId, btn, { openCopy = false } = {}) {
   try {
     const copyId = await duplicateSectionCopy({ sectionId, apiFetch, getHeaders, t });
     showToast(L("duplicated"));
-    if (openCopy) goTo("editor", copyId);
+    if (openCopy) goTo("editor", copyId, { returnTo: null });
     else await renderListView();
   } catch (err) {
     apiErrorToast(err);
@@ -952,12 +958,21 @@ function sectionFormTexts() {
   };
 }
 
+// #1170: appens tilbake har alt spurt om det ulagrede (form-page.js) når den går ett steg tilbake til lista; `popstate` som
+// følger, skal ikke spørre en gang til.
+let backAlreadyAnswered = false;
+
 function goBackFromEditor() {
   const opphav = detectRoute().returnTo;
-  // ⚠️ IKKE `history.back()`. Kursets elementliste åpner med `target="_blank"`, og i en fersk fane
-  // finnes ingen historikk å gå tilbake i — da ville knappen ikke gjort noe i det hele tatt.
-  if (opphav) location.href = opphav;
-  else goTo("list");
+  // #1170: appens tilbake og nettleserens tilbake fører til samme sted. Ligger kurset rett under (merket i return-to.js), går
+  // knappen ett steg tilbake; ellers (ny fane, bokmerke, en ny oppføring inne i sida) til kurset med en ny oppføring.
+  if (opphav) { goBackToCourse(opphav); return; }
+  if (isOverList()) {
+    backAlreadyAnswered = true;
+    history.back();
+    return;
+  }
+  goTo("list");
 }
 
 function getFormPage() {
@@ -989,9 +1004,10 @@ function getFormPage() {
         { id: "forhandsvisning", label: L("preview") },
         { id: "innstillinger", label: L("tabSettings") },
       ],
-      initial: "rediger",
       // Forhåndsvisningen tegnes når fanen åpnes — ikke ved hvert tastetrykk i en fane man ikke ser.
-      onChange: (id) => { if (id === "forhandsvisning") refreshPreview(); },
+      // #1170: fanen står i adressen (form-page.js), og adressen som vises, følger med; ellers regnes «Hopp til hovedinnhold»
+      // etter et fanebytte som navigering (onPopState).
+      onChange: (id) => { shownUrl = window.location.href; if (id === "forhandsvisning") refreshPreview(); },
     },
     body: () => sectionEditorBodyHtml(),
     // Lagring krever eierskap: skjul knappen for den som ikke kan styre seksjonen (den ga 403).
@@ -1478,7 +1494,10 @@ async function persistSection({ silent } = {}) {
       // Forfatteren har gått videre: seksjonen er laget, men adressen og skjermen tilhører en annen visning nå.
       // `false` og ikke `true`: skjemasida ville ellers merket visningen som står der NÅ, som «Alt lagret».
       if (!stillHere()) return false;
-      history.replaceState({}, "", `/admin-content/sections?id=${encodeURIComponent(session.id)}`);
+      // #1170: `returnTo`, fanen og `history.state` (merkene i return-to.js) står; bare `?new` blir til id-en.
+      const opphav = detectRoute().returnTo;
+      const lagret = `/admin-content/sections?id=${encodeURIComponent(session.id)}${opphav ? `&returnTo=${encodeURIComponent(opphav)}` : ""}`;
+      history.replaceState(history.state, "", getFormPage().withTab(lagret));
       shownUrl = window.location.href;
       // Første lagring lager seksjonen: hodet får eierpanel, Eksporter osv. — tegn sida på nytt.
       getFormPage().render();
@@ -1656,6 +1675,11 @@ function onPopState() {
   // #1155: «Hopp til hovedinnhold» endrer bare `#…`. Det er ikke en navigering: seksjonen skal ikke hentes på nytt, og sida
   // skal ikke spørre om ulagret tekst.
   if (sameAddressIgnoringHash(window.location.href, shownUrl)) return;
+  if (backAlreadyAnswered) {
+    backAlreadyAnswered = false;
+    renderRoute();
+    return;
+  }
   if (formPage && !formPage.confirmLeave()) {
     history.pushState({}, "", shownUrl);
     return;
@@ -1743,6 +1767,8 @@ async function init() {
   }
 
   window.addEventListener("popstate", onPopState);
+  // #1170: åpnet rett fra kurset? Da merkes oppføringen, og «← Tilbake til kurset» går ett steg tilbake.
+  if (detectRoute().view === "editor") markIfOverCourse(detectRoute().returnTo);
   renderRoute();
 }
 

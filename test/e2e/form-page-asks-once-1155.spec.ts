@@ -353,7 +353,19 @@ test.describe("#1155 — klasser", () => {
     await expect(page.locator("#className")).toBeVisible();
     await expect(page.locator("#className")).toHaveValue("Kull 2027");
 
-    // Samme regel når klassen åpnes av nettleserens tilbake-knapp (ruta), ikke av «Åpne» i lista.
+  });
+
+  // Samme regel når klassen åpnes av nettleserens tilbake-knapp (ruta), ikke av «Åpne» i lista. #1170: adressen avgjør fanen, og
+  // en oppføring uten `?tab=` åpner første fane. (Med lista rett under går «← Tilbake» ett steg tilbake, så historikken under
+  // bygges med en klasse åpnet rett fra adressen.)
+  test("en klasse åpnet av nettleserens tilbake-knapp, uten fane i adressen, åpner på første fane", async ({ page }) => {
+    await mockKlasser(page);
+    await page.goto("/deltakere/klasser?id=cls-1");
+    await expect(page.locator("#className")).toHaveValue("Kull 2026");
+    await page.locator("#formBackLink").click();
+    await expect(page.locator("#classesTableBody")).toContainText("Kull 2027");
+    await page.locator('[data-action="open"][data-id="cls-2"]').click();
+    await expect(page.locator("#className")).toHaveValue("Kull 2027");
     await page.locator("#formTab-innstillinger").click();
     await expect(page.locator("#className")).toBeHidden();
     await page.goBack();
