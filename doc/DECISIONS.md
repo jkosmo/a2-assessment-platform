@@ -2612,6 +2612,21 @@ Produkteier 28.11.2026, «1-6 følg anbefaling» (plan: `doc/design/PLAN_1153_KO
 
 **Sak:** #1153 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier
 
+## Produsentnavigasjon: samme fane, og tilbake fører dit man kom fra (#1170, 2026-11-30)
+
+Plan: `doc/design/PLAN_1170_PRODUSENTNAVIGASJON.md`. Produkteier sa ja til anbefalingene:
+
+- **«Åpne» i kursbyggeren åpner i samme fane.** Har kurset ulagrede endringer, **lagres kurset først**, så åpnes elementet (som
+  «Publiser utkastet», #1140). Lagringen når ikke deltakerne. Feiler den, blir produsenten stående med feilmeldingen.
+- **Appens tilbake og nettleserens tilbake fører til samme sted** (som deltakerens, #1158): ligger kurset eller lista rett under,
+  går appens tilbake ett steg (`history.back()`); ellers går den dit med en ny oppføring.
+- **Modulen åpnet fra et kurs** har «← Tilbake til kurset» og går til kurset, som seksjonen.
+- **Kursskjemaets tilbake-lenke heter «← Tilbake til alle kurs»** («kurs» er likt i entall og flertall).
+- **Fanen står i adressen** (`?tab=edit|preview|settings`) på kurs, seksjon, klasse og modul, uten nye oppføringer i historikken.
+- **Adressene får ikke én felles form**, og **fram-historikken etter et avbrutt «forlate uten å lagre?»** føres som kjent mangel.
+
+**Sak:** #1170 · **Dato:** 2026-11-30 · **Status:** avgjort av produkteier
+
 ## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
 
 Produkteier 29.11.2026, «1-4 følg anbefaling» (plan: `doc/design/PLAN_1179_FORKAST_UTKAST.md`, planlest):
