@@ -2627,6 +2627,28 @@ Plan: `doc/design/PLAN_1170_PRODUSENTNAVIGASJON.md`. Produkteier sa ja til anbef
 
 **Sak:** #1170 · **Dato:** 2026-11-30 · **Status:** avgjort av produkteier
 
+## Vendingen: ny hovedversjon av en modul endrer ingen kurs (#1140 etappe 3, 2026-11-30)
+
+Plan: `doc/design/PLAN_1140_E3.md` (planlest av en Claude-agent; tre MÅ tatt inn). Produkteier sa ja til alle fem anbefalingene
+(«1-5 ok»):
+
+1. **Kravet heves bare for modulene kurset tar i bruk**, når kurset publiseres som hovedversjon. Moduler kurset tidligere har latt
+   telle, står som de er.
+2. **En eldre versjon i samme hovedversjon kan ikke settes live igjen.** Den gjenopprettes som ny versjon. Ellers kunne et kurs
+   på en eldre linje vise en versjon som ble trukket.
+3. **«Publiser» tar med alle forfatterens egne nye versjoner i kurset**, som «Publiser nye versjoner» i dag, og dialogen nevner
+   dem. Følgene er godtatt: en navneendring sender også ut et modulutkast som ligger der, og svarer kurset «hoved», blir modulen
+   ny hovedversjon og andre kurs står på den eldre linja (uten rettelser) til de tar den i bruk.
+4. **Modulsida spør alltid mindre eller hoved når modulen ligger i et kurs**, også når ingen har bestått. Svaret avgjør nå om
+   andres kurs endres.
+5. **«Ta i bruk» i et kurs der ingen har kursbevis, hever ikke kravet** (regelen fra #934: uten kursbevis blir det mindre).
+   En bestått på en eldre hovedversjon teller da i et kurs som viser en nyere.
+
+Valgt i planen, ikke spurt: samme «Ta i bruk» for kurs som aldri er publisert (ingen regel som skifter ved første publisering);
+et kurs kan bare gå opp, ikke tilbake til en eldre hovedversjon.
+
+**Sak:** #1140 · **Dato:** 2026-11-30 · **Status:** avgjort av produkteier (1–5); ikke bygget
+
 ## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
 
 Produkteier 29.11.2026, «1-4 følg anbefaling» (plan: `doc/design/PLAN_1179_FORKAST_UTKAST.md`, planlest):
