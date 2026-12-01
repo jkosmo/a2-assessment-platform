@@ -3,7 +3,7 @@
 // --changes). Det som står som «uendret» skal være ordrett som i eksporten — også etter rundturen
 // gjennom filer per språk og bilder som filer — og `origin` skal følge med, så plattformen
 // oppdaterer det samme kurset.
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -119,14 +119,48 @@ describe("#1095 fase B — skillets justeringsflyt", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const produser = (work: string, navn: string, medChanges = true) =>
+  // De fleste testene produserer flere ganger fra samme mappe for å prøve «changes»-kontrollen; for dem
+  // er ingen av leveransene importert. Vakten mot en ny fil fra samme mappe prøves med vakt = true.
+  const produser = (work: string, navn: string, medChanges = true, vakt = false) =>
     produceCourse({
       packageFile: path.join(work, "package.json"),
       outFile: path.join(work, `${navn}.json`),
       stateFile: path.join(work, "course-state.json"),
       ...(medChanges ? { changesFile: path.join(work, "changes.json") } : {}),
+      notImported: !vakt,
     });
   const sjekk = (result: Awaited<ReturnType<typeof produceCourse>>, navn: string) => result.checks.find((c) => c.name === navn)!;
+
+  // QA-porten 2026-12-01: å pakke ut noe annet enn en fersk eksport ville slettet notatet — det eneste som
+  // visste at arbeidskopien lå bak. Plattformen fanger bare elementer som fikk ny versjon; et kurs der forrige
+  // import bare la til elementer, ville fått dem en gang til.
+  it("fila skillet leverte er ingen eksport — den avvises, og notatet blir liggende", async () => {
+    const work = path.join(dir, "levert-som-eksport");
+    expect(convertExport(eksport(), { outDir: work }).ok).toBe(true);
+    const levert = await produser(work, "levert", true, true);
+    expect(levert.ok).toBe(true);
+    const fil = JSON.parse(readFileSync(path.join(work, "levert.json"), "utf8"));
+    // I samme mappe: avvist, notatet blir liggende.
+    expect(convertExport(fil, { outDir: work }).ok).toBe(false);
+    expect(existsSync(path.join(work, DELIVERED_MARKER))).toBe(true);
+    // I en NY mappe finnes ikke noe notat å sammenligne med — fila må kjennes igjen på seg selv.
+    const result = convertExport(fil, { outDir: path.join(dir, "levert-som-eksport-2") });
+    expect(result.ok).toBe(false);
+    expect(result.problems.join(" ")).toContain("not the platform's export");
+  });
+
+  it("en eksport som er eldre enn leveransen i mappa, avvises — notatet blir liggende; en nyere erstatter det", () => {
+    const work = path.join(dir, "gammel-eksport");
+    mkdirSync(work, { recursive: true });
+    writeFileSync(path.join(work, DELIVERED_MARKER), JSON.stringify({ kind: "update", deliveredAt: "2026-10-12T19:00:00.000Z" }), "utf8");
+    const gammel = convertExport(eksport(), { outDir: work });
+    expect(gammel.ok).toBe(false);
+    expect(gammel.problems.join(" ")).toContain("not newer");
+    expect(existsSync(path.join(work, DELIVERED_MARKER))).toBe(true);
+    const fersk = convertExport({ ...eksport(), exportedAt: "2026-10-12T20:00:00.000Z" }, { outDir: work });
+    expect(fersk.ok, fersk.problems.join("; ")).toBe(true);
+    expect(existsSync(path.join(work, DELIVERED_MARKER))).toBe(false);
+  });
 
   it("clientRef-er lages av titlene: a–z, 0–9 og bindestrek", () => {
     expect(slugify("Hva du gir KI — og hvorfor?")).toBe("hva-du-gir-ki-og-hvorfor");
@@ -136,14 +170,46 @@ describe("#1095 fase B — skillets justeringsflyt", () => {
 
   it("hovedveien tilbake: kurset ble levert som nytt fra work/, importert, og eksporten pakkes ut i samme work/ — oppdateringen slipper gjennom", async () => {
     const work = path.join(dir, "levert-for");
+    // Merket fra den første leveransen ligger i work/ før eksporten pakkes ut (2026-12-01-vakten).
+    mkdirSync(work, { recursive: true });
+    // Levert før eksporten ble laget (eksporten er fra 2026-10-12 18:00): kurset ble importert, så eksportert.
+    writeFileSync(path.join(work, DELIVERED_MARKER), JSON.stringify({ kind: "new", deliveredAt: "2026-10-12T17:00:00.000Z", title: "Møter", file: path.join(work, "kurs-moter.json") }), "utf8");
     const result = convertExport(eksport(), { outDir: work });
     expect(result.ok, result.problems.join("; ")).toBe(true);
-    // Merket fra den første leveransen ligger der fortsatt (2026-12-01-vakten).
-    writeFileSync(path.join(work, DELIVERED_MARKER), JSON.stringify({ deliveredAt: "2026-12-01T10:00:00.000Z", title: "Møter", file: path.join(work, "kurs-moter.json") }), "utf8");
-    const produced = await produser(work, "oppdatert");
+    // Den ferske eksporten er det plattformen har nå: merket er borte.
+    expect(existsSync(path.join(work, DELIVERED_MARKER))).toBe(false);
+    const produced = await produser(work, "oppdatert", true, true);
     expect(produced.ok, produced.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.details.join(" | ")}`).join("\n")).toBe(true);
-    expect(sjekk(produced, "changes").status).toBe("ok");
-    expect(sjekk(produced, "changes").summary).not.toContain("already delivered");
+    expect(produced.checks.filter((c) => c.name === "changes").map((c) => c.status)).toEqual(["ok"]);
+  });
+
+  // 2026-12-01, samme kveld: en oppdatering ble levert og importert, og så «videreutviklet» fra samme
+  // arbeidskopi. Kopien bar fortsatt eksportens versjoner, og plattformen avviste neste fil som utdatert.
+  it("en oppdatering levert fra work/ — neste oppdatering fra samme mappe stopper og ber om en fersk eksport", async () => {
+    const work = path.join(dir, "oppdatert-to-ganger");
+    expect(convertExport(eksport(), { outDir: work }).ok).toBe(true);
+    expect((await produser(work, "forste", true, true)).ok).toBe(true);
+
+    const andre = await produser(work, "andre", true, true);
+    expect(andre.ok).toBe(false);
+    const stopp = andre.checks.find((c) => c.name === "changes" && c.status === "fail")!;
+    expect(stopp.summary).toContain("out of date");
+    const detaljer = stopp.details.join(" | ");
+    expect(detaljer).toContain("forste.json");
+    expect(detaljer).toContain("only the author knows");
+    expect(detaljer).toContain("fresh export");
+    expect(detaljer).toContain("--not-imported");
+    expect(existsSync(path.join(work, "andre.json"))).toBe(false);
+
+    // Forfatteren sier at den første aldri ble importert: da er versjonene fortsatt riktige.
+    const igjen = await produceCourse({
+      packageFile: path.join(work, "package.json"),
+      outFile: path.join(work, "andre.json"),
+      stateFile: path.join(work, "course-state.json"),
+      changesFile: path.join(work, "changes.json"),
+      notImported: true,
+    });
+    expect(igjen.ok, igjen.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.details.join(" | ")}`).join("\n")).toBe(true);
   });
 
   it("uten origin er fila ikke en plattformeksport — konverteringen stopper", () => {
@@ -178,8 +244,8 @@ describe("#1095 fase B — skillets justeringsflyt", () => {
     expect(produced.ok, produced.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.details.join(" | ")}`).join("\n")).toBe(true);
     expect(sjekk(produced, "changes").summary).toContain("3 unchanged");
     expect(produced.files[0]!.importAt).toContain("Oppdater dette kurset");
-    // En oppdatering er ikke et nytt kurs: ingen leveranse skrives ned, og neste justering stoppes ikke av den.
-    expect(existsSync(path.join(work, DELIVERED_MARKER))).toBe(false);
+    // Også en oppdatering skrives ned: en ny fil fra samme arbeidskopi ville båret versjonene fra før den.
+    expect(JSON.parse(readFileSync(path.join(work, DELIVERED_MARKER), "utf8"))).toMatchObject({ kind: "update", file: path.join(work, "oppdatert.json") });
 
     const fil = JSON.parse(readFileSync(produced.files[0]!.file, "utf8"));
     expect(fil.course.course.origin).toEqual({ courseId: "course-abc" });

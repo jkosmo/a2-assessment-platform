@@ -2,6 +2,49 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.205.0 - 2026-12-01
+
+**Vakten fra 2.204.0 gjelder også oppdateringer.** Bare skillet; plattformen er uendret.
+
+- **Det som skjedde, samme kveld:** kurset ble eksportert, justert med skillet og importert som
+  oppdatering. Så ba forfatteren om flere endringer, og skillet bygde en ny fil fra samme arbeidskopi.
+  Den bar fortsatt eksportens versjonsnumre (v1), mens plattformen nå hadde v2. Plattformen avviste
+  fila som utdatert (`origin_stale`) — riktig, ingenting ble skrevet over, men forfatteren fikk feilen
+  først ved importen.
+- **Vakten:** `produce-course.mjs` skriver nå ned hver levering av en kursfil, ny eller oppdatering
+  (`kind` i `delivered-course.json`). En ny oppdatering fra samme arbeidskopi stopper i **changes** og
+  ber modellen spørre forfatteren: importert → fersk eksport i en ny mappe, og bare endringene siden
+  overføres; ikke importert → `--not-imported`. Notatet har fått sin egen modul, `delivery-record.mjs`.
+- **Etter QA-porten (GO, tre funn rettet):**
+  - Notatet ligger nå ved **pakken** (`package.json`), ikke ved importfila. Det er arbeidskopien som
+    kommer på etterskudd; med notatet ved importfila slapp en annen `--out` forbi, og en fersk eksport
+    pakket ut i `work/` ryddet ikke et notat som lå i nedlastingsmappa — et falskt stopp i hovedveien.
+    Skillets egne eksempler (`examples/`) er ingen arbeidskopi og får ikke noe notat.
+  - `adjust-from-export.mjs` avviser en fil skillet selv har levert (den bærer `provenance`; plattformens
+    eksport gjør det aldri). Den bar de gamle versjonene, og å pakke den ut ville slettet notatet. Plattformen
+    fanger bare elementer som har fått ny versjon: hadde forrige import bare lagt til elementer, ville de
+    kommet en gang til.
+  - Den sletter notatet bare når eksporten er **nyere** enn leveringen som er skrevet ned; en eldre eksport
+    avvises og notatet blir liggende.
+- **Dokumentasjon:** SKILL.md-raden gjelder nå også justerte kurs; `check-and-produce.md` og nytt avsnitt
+  «More changes after delivering» i `adjust-course.md`.
+- **Tester:** én ny i `skill-adjust-course-1095` (andre oppdatering fra samme mappe stopper, og slipper
+  gjennom med `--not-imported`); hovedveien tilbake prøver nå at den ferske eksporten sletter notatet; og
+  rundturen påstår at oppdateringen skrives ned. De andre 1095-testene produserer flere ganger fra samme
+  mappe for å prøve **changes**, og kjører derfor med `--not-imported`. Seks mutasjoner (vakten for
+  oppdateringer av, oppdatering ikke skrevet ned, `--not-imported` ignorert for oppdateringer, vakten for
+  nytt kurs av, merket skrevet når importfila feilet, fersk eksport rydder ikke), alle drept av riktig test.
+  Etter QA: fire nye tester (annen `--out` slipper ikke forbi, eksempelet får ikke notat, skillets egen fil
+  avvises også i en ny mappe, eldre eksport avvises) og fire mutasjoner til, alle drept. Den ene var først
+  blind: den leverte fila ble avvist av datokontrollen i samme mappe, så testen prøver nå en ny mappe.
+- **Kjente mangler:** løse seksjoner og moduler får ikke notat (et duplikat er et upublisert utkast); en
+  fersk eksport pakket ut i en ny mappe sammenlignes ikke med notatet i den gamle; `import-package.mjs`
+  kjørt to ganger lager to kurs. Notatet lever så lenge arbeidsmappa gjør det.
+- **Rotårsak:** i 2.204.0 valgte jeg bevisst å la oppdateringer være, fordi «en fil med id-er kan ikke
+  bli et kurs nummer to». Det var riktig om duplikater, men feil spørsmål: feilen var aldri duplikatet,
+  den var at arbeidskopien ligger bak plattformen etter en importert levering. Det gjelder like mye
+  for oppdateringer. QA-porten fanget det ikke, fordi den fikk min avgrensning som premiss.
+
 ## 2.204.0 - 2026-12-01
 
 **Skillet leverer ikke et kurs som nytt to ganger.** Bare skillet; plattformen er uendret.

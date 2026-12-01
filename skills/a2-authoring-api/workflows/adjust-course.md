@@ -191,6 +191,14 @@ Give the author the file, the change list as approved, and say:
 - the title rule and the new-module rule from gate 2, where they apply;
 - the closing line: *"Nye versjoner ligger klar — gjennomgå og publiser dem manuelt i admin-UI."*
 
+**More changes after delivering.** Once the author imports the file, the platform's versions move on
+and your working set is behind them. If the author asks for more, ask whether they imported the file.
+Imported: ask for a fresh export, unpack it into a new folder (`work-2`, and use that folder in every
+command after it), and carry over only the changes made since. Not imported: carry on, and produce
+with `--not-imported`. Production stops until you have asked: a second file from the same working
+copy is refused at the import as out of date. The file you delivered is not an export — the platform
+moved on when it was imported — and `adjust-from-export.mjs` refuses it.
+
 If the platform answers that the file is **out of date** («utdatert», `origin_stale`), someone
 changed an element after the export. Ask for a fresh export, run `adjust-from-export.mjs` again
 into a new folder, and carry your changes over to the changed elements only.
