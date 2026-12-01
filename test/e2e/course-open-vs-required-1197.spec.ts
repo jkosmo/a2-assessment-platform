@@ -119,6 +119,12 @@ test("2.203.0: avkrysningene står til venstre ved teksten sin, og e-posten rykk
     // Teksten står rett til høyre for boksen, på samme linje.
     expect(diskusjonTekst.x - (diskusjon.x + diskusjon.width), `teksten rett ved boksen (${width} px)`).toBeLessThan(16);
     expect(Math.abs((diskusjonTekst.y + diskusjonTekst.height / 2) - (diskusjon.y + diskusjon.height / 2)) < diskusjonTekst.height / 2).toBe(true);
+    // Samme etikett som modulens Innstillinger: på linje med boksen, vanlig tekst (QA-porten: `.form-field label` vant først).
+    const etikett = await page.locator("label.settings-check:has(#discussionsEnabled)").evaluate((el) => {
+      const s = getComputedStyle(el);
+      return { display: s.display, fontWeight: s.fontWeight, gap: s.columnGap };
+    });
+    expect(etikett, `etiketten (${width} px)`).toEqual({ display: "inline-flex", fontWeight: "400", gap: "8px" });
     // E-posten er rykket inn under diskusjonen.
     expect(epost.x - diskusjon.x, `e-posten rykket inn (${width} px)`).toBeGreaterThan(16);
     expect(await page.evaluate(() => document.documentElement.scrollWidth), "ingen sideveis rulling").toBeLessThanOrEqual(width);

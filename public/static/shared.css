@@ -1132,7 +1132,10 @@ tr.selected {
 /* #1062: avkryssing i Innstillinger — etikett og boks på én linje, ikke full bredde for boksen.
    #1173: etiketten ER klikkflaten (den omslutter boksen); min-height gir 24 px (WCAG 2.5.8).
    2.203.0: flyttet hit fra admin-content.html, så kursets Innstillinger bruker samme (boksen sto midt i en halv rad). */
-.settings-check { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font-size: 14px; color: var(--color-text); }
+/* QA-porten (2.203.0): `.form-field label` (lenger ned, samme vekt) gjorde etiketten til en halvfet, grå blokk på kurssida.
+   Den andre velgeren vinner over den. */
+.settings-check,
+.form-field label.settings-check { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; margin: 0; font-size: 14px; font-weight: 400; color: var(--color-text); cursor: pointer; }
 .settings-check input[type="checkbox"] { width: auto; min-height: 0; margin: 0; flex-shrink: 0; }
 /* Et valg som bare gjelder når valget over er på, står rykket inn under det. */
 .settings-check-sub { margin-left: 26px; }

@@ -14,8 +14,11 @@ klientkode.
 - **Hjelpeteksten under «Hvem ser kurset» følger valget.** Den forklarte «Åpent for alle» også når kurset sto på «Bare for de som er
   tildelt»; nå har det valget sin egen tekst (`courses.visibilityHelpRestricted`).
 - **Tester:** to nye i `e2e/course-open-vs-required-1197` (hjelpeteksten følger valget; boksen ved venstre kant og teksten rett
-  ved, innrykket, ingen sideveis rulling, på 1280 og 390 px). Fire mutasjoner (stilen, innrykket, lytteren, teksten ved åpning),
-  alle drept.
+  ved, innrykket, ingen sideveis rulling, på 1280 og 390 px). Fem mutasjoner (stilen, innrykket, lytteren, teksten ved åpning,
+  den sterkere velgeren), alle drept.
+- **QA-porten (GO):** `.form-field label` i shared.css har samme vekt som `.settings-check` og står lenger ned, så etiketten ble
+  en halvfet, grå blokk med boksen på grunnlinjen. Rettet med en sterkere velger (`.form-field label.settings-check`); testen måler
+  nå visning, skriftvekt og avstand, ikke bare plasseringen (den første testen hadde for romslige grenser til å se det).
 
 ## 2.202.0 - 2026-12-01
 
