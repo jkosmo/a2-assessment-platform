@@ -47,11 +47,7 @@
       .preview-edit-mcq-add { margin: 6px 0 var(--space-2); }
       #dialogGenerate .chat-form-col { gap: 8px; }
       #dialogGeneratePlan .chat-textarea { padding: 6px 10px; font-size: 13px; }
-      /* #1062: avkryssing i Innstillinger — etikett og boks på én linje, ikke shared.css sin fulle bredde. */
-      /* #1173: etiketten ER klikkflaten for avkrysningsboksen (den omslutter den). Med 13–18 px boks og 18–19 px
-         linjehøyde var flaten under 24 px (WCAG 2.5.8); min-height gir 24 px uten å endre boksen. */
-      .settings-check { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font-size: 14px; color: var(--color-text); }
-      .settings-check input[type="checkbox"] { width: auto; min-height: 0; margin: 0; }
+      /* .settings-check (#1062, #1173) står i shared.css fra 2.203.0, så kursets Innstillinger bruker samme. */
       /* #934 skive 5b: bredden fra shared.css kommer i tillegg til utfyllingen, og det flyter over på en telefon. */
       #modulePublishDialog { box-sizing: border-box; width: min(620px, calc(100vw - 24px)); max-width: none; }
       .dialog-choice-body { font-size: 14px; line-height: 1.5; }

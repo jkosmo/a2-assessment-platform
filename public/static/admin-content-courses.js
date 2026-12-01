@@ -2462,23 +2462,27 @@ function courseDetailBodyHtml() {
             <option value="RESTRICTED"${enrollmentPolicy === "RESTRICTED" ? " selected" : ""}>${escapeHtml(t("courses.visibility.restricted"))}</option>
           </select>
           <!-- #1197: «Åpent» er frivillig; påkrevd for alle er klassen «Alle deltakere» (doc/DECISIONS.md 2026-11-26). -->
-          <p class="small" id="enrollmentPolicyHelp" style="margin: 4px 0 0">${escapeHtml(t("courses.visibilityHelp"))}</p>
+          <p class="small" id="enrollmentPolicyHelp" style="margin: 4px 0 0">${escapeHtml(courseVisibilityHelp(enrollmentPolicy))}</p>
         </div>
         <div class="form-field" style="margin-top: var(--space-2)">
           <label for="sortOrder">${escapeHtml(t("courses.sortOrder"))}</label>
           <input type="number" id="sortOrder" min="0" max="9999" step="1" inputmode="numeric" value="${escapeHtml(sortOrder)}" style="max-width: 8rem" />
           <p class="small" style="margin: 4px 0 0">${escapeHtml(t("courses.sortOrderHelp"))}</p>
         </div>
+        <!-- 2.203.0: samme avkrysning som modulens Innstillinger (.settings-check). E-posten til eierne hører til diskusjonen
+             og står rykket inn under den. -->
         <div class="form-field" style="margin-top: var(--space-2)">
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <label class="settings-check">
             <input type="checkbox" id="discussionsEnabled"${discussionsEnabled ? " checked" : ""} />
-            ${escapeHtml(t("courses.discussionsEnabled"))}
+            <span>${escapeHtml(t("courses.discussionsEnabled"))}</span>
           </label>
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:6px;">
-            <input type="checkbox" id="discussionOwnerNotifications"${discussionOwnerNotifications ? " checked" : ""} />
-            ${escapeHtml(t("courses.discussionOwnerNotifications"))}
-          </label>
-          <p class="small" style="margin: 4px 0 0">${escapeHtml(t("courses.discussionOwnerNotificationsHelp"))}</p>
+          <div class="settings-check-sub">
+            <label class="settings-check" style="margin-top: 6px">
+              <input type="checkbox" id="discussionOwnerNotifications"${discussionOwnerNotifications ? " checked" : ""} />
+              <span>${escapeHtml(t("courses.discussionOwnerNotifications"))}</span>
+            </label>
+            <p class="small" style="margin: 4px 0 0">${escapeHtml(t("courses.discussionOwnerNotificationsHelp"))}</p>
+          </div>
         </div>
         <div class="form-field" style="margin-top: var(--space-2)">
           <label for="courseShareLink">${escapeHtml(t("courses.shareLink"))}</label>
@@ -2517,8 +2521,18 @@ async function copyCourseShareLink() {
   }
 }
 
+// 2.203.0: hjelpeteksten under «Hvem ser kurset» forklarer valget som står, ikke alltid «Åpent for alle».
+function courseVisibilityHelp(policy) {
+  return t(policy === "RESTRICTED" ? "courses.visibilityHelpRestricted" : "courses.visibilityHelp");
+}
+
 function bindCourseDetail() {
   const { courseId } = courseDetail;
+  const policySelect = document.getElementById("enrollmentPolicy");
+  policySelect?.addEventListener("change", () => {
+    const help = document.getElementById("enrollmentPolicyHelp");
+    if (help) help.textContent = courseVisibilityHelp(policySelect.value);
+  });
   renderModuleList();
   showCourseItemsLoadError();
   initDetailEventListeners(courseId);

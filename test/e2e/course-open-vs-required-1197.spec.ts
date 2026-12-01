@@ -86,3 +86,43 @@ test("klassen «Alle deltakere» sier at kursene der er påkrevd for alle; en va
   await expect(page.locator("#className")).toHaveValue("Kull A");
   await expect(page.locator("[data-system-required-note]")).toHaveCount(0);
 });
+
+// 2.203.0 (produkteier 01.12.2026, «UI for Innstillinger under kurs ser ikke helt optimalt ut»): hjelpeteksten forklarte «Åpent for
+// alle» også når kurset sto på «Bare for de som er tildelt», og avkrysningsboksene sto midt i en halv rad, langt fra teksten sin.
+test("2.203.0: hjelpeteksten følger valget i «Hvem ser kurset»", async ({ page }) => {
+  await mockCommonApis(page, { courses: [{ ...COURSE, enrollmentPolicy: "RESTRICTED" } as never] });
+  await locale(page, "nb");
+  await page.goto("/admin-content/courses/course-1");
+  await page.locator("#formTab-innstillinger").click();
+  const help = page.locator("#enrollmentPolicyHelp");
+  await expect(help).toHaveText(/^Bare for de som er tildelt: bare deltakere som har fått kurset tildelt/);
+  await page.locator("#enrollmentPolicy").selectOption("OPEN");
+  await expect(help).toHaveText(/^Åpent for alle: alle deltakere ser kurset/);
+  await page.locator("#enrollmentPolicy").selectOption("RESTRICTED");
+  await expect(help).toHaveText(/^Bare for de som er tildelt:/);
+});
+
+test("2.203.0: avkrysningene står til venstre ved teksten sin, og e-posten rykket inn under diskusjonen", async ({ page }, testInfo) => {
+  await mockCommonApis(page, { courses: [COURSE as never] });
+  await locale(page, "nb");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/admin-content/courses/course-1");
+    await page.locator("#formTab-innstillinger").click();
+    const felt = await page.locator("#enrollmentPolicy").boundingBox();
+    const diskusjon = await page.locator("#discussionsEnabled").boundingBox();
+    const diskusjonTekst = await page.locator("label.settings-check:has(#discussionsEnabled) span").boundingBox();
+    const epost = await page.locator("#discussionOwnerNotifications").boundingBox();
+    if (!felt || !diskusjon || !diskusjonTekst || !epost) throw new Error("mangler et element");
+    // Boksen står ved venstre kant av feltene, ikke midt i raden (før: x ≈ 360 px inn på 1280).
+    expect(diskusjon.x - felt.x, `boksen ved venstre kant (${width} px)`).toBeLessThan(4);
+    // Teksten står rett til høyre for boksen, på samme linje.
+    expect(diskusjonTekst.x - (diskusjon.x + diskusjon.width), `teksten rett ved boksen (${width} px)`).toBeLessThan(16);
+    expect(Math.abs((diskusjonTekst.y + diskusjonTekst.height / 2) - (diskusjon.y + diskusjon.height / 2)) < diskusjonTekst.height / 2).toBe(true);
+    // E-posten er rykket inn under diskusjonen.
+    expect(epost.x - diskusjon.x, `e-posten rykket inn (${width} px)`).toBeGreaterThan(16);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), "ingen sideveis rulling").toBeLessThanOrEqual(width);
+    await page.locator("#discussionsEnabled").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: testInfo.outputPath(`innstillinger-${width}.png`) });
+  }
+});

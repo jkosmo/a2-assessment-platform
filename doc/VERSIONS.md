@@ -2,6 +2,21 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.203.0 - 2026-12-01
+
+**Kursets Innstillinger ryddet.** Produkteier 2026-12-01: «UI for Innstillinger under kurs ser ikke helt optimalt ut». Bare
+klientkode.
+
+- **Avkrysningene** (diskusjon, e-post til eierne) sto midt i en halv rad, langt fra teksten sin: boksen fikk full bredde fra
+  shared.css. De bruker nå samme stil som modulens Innstillinger (`.settings-check`, #1062/#1173), som er flyttet fra
+  `admin-content.html` til `shared.css`.
+- **E-posten til eierne står rykket inn** under diskusjonen (`.settings-check-sub`), siden den hører til den.
+- **Hjelpeteksten under «Hvem ser kurset» følger valget.** Den forklarte «Åpent for alle» også når kurset sto på «Bare for de som er
+  tildelt»; nå har det valget sin egen tekst (`courses.visibilityHelpRestricted`).
+- **Tester:** to nye i `e2e/course-open-vs-required-1197` (hjelpeteksten følger valget; boksen ved venstre kant og teksten rett
+  ved, innrykket, ingen sideveis rulling, på 1280 og 390 px). Fire mutasjoner (stilen, innrykket, lytteren, teksten ved åpning),
+  alle drept.
+
 ## 2.202.0 - 2026-12-01
 
 **Kursvelgerne på Resultater og Status viser bare aktive kurs.** Produkteier 2026-12-01: lista var «forsøplet av mange gamle,
