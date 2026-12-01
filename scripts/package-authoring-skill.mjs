@@ -25,13 +25,14 @@ async function addDirectory(zip, absoluteDir, zipPrefix) {
     const absolute = path.join(absoluteDir, entry.name);
     const zipPath = `${zipPrefix}/${entry.name}`;
     if (entry.isDirectory()) {
+      zip.file(zipPath, null, { dir: true, unixPermissions: 0o40755 });
       await addDirectory(zip, absolute, zipPath);
     } else {
       // Normalize to LF so the artifact is identical regardless of the
       // packaging machine's git eol settings (see the #653 CRLF incident).
       const raw = await readFile(absolute);
       const isText = /\.(md|mjs|mts|json)$/.test(entry.name);
-      zip.file(zipPath, isText ? raw.toString("utf8").replaceAll("\r\n", "\n") : raw);
+      zip.file(zipPath, isText ? raw.toString("utf8").replaceAll("\r\n", "\n") : raw, { unixPermissions: 0o100644 });
     }
   }
 }
@@ -41,11 +42,14 @@ async function main() {
   const version = JSON.parse(await readFile(path.join(ROOT, "package.json"), "utf8")).version;
 
   const zip = new JSZip();
+  zip.file("a2-authoring-api", null, { dir: true, unixPermissions: 0o40755 });
   await addDirectory(zip, SKILL_DIR, "a2-authoring-api");
 
   await mkdir(OUT_DIR, { recursive: true });
   const outFile = path.join(OUT_DIR, `a2-authoring-api-v${version}.zip`);
-  const buffer = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" });
+  // 2.202.0: Unix-rettigheter (644/755). Uten `platform: "UNIX"` skrev JSZip zip-en som laget på DOS, uten rettigheter for
+  // filene, og ChatGPTs nye opplasting av ferdigheter avviste den («Kunne ikke laste opp denne ferdigheten»).
+  const buffer = await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE", platform: "UNIX" });
   await writeFile(outFile, buffer);
 
   const fileCount = Object.keys(zip.files).filter((name) => !zip.files[name].dir).length;
