@@ -3,12 +3,12 @@
 // --changes). Det som står som «uendret» skal være ordrett som i eksporten — også etter rundturen
 // gjennom filer per språk og bilder som filer — og `origin` skal følge med, så plattformen
 // oppdaterer det samme kurset.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { convertExport, slugify } from "../../skills/a2-authoring-api/scripts/adjust-from-export.mjs";
-import { produceCourse } from "../../skills/a2-authoring-api/scripts/produce-course.mjs";
+import { DELIVERED_MARKER, produceCourse } from "../../skills/a2-authoring-api/scripts/produce-course.mjs";
 
 const tre = (nb: string, nn: string, en: string) => ({ nb, nn, "en-GB": en });
 // Et 1×1 png: et «bilde», ikke en figur, så ingen etikettkontroll kommer i veien.
@@ -134,6 +134,18 @@ describe("#1095 fase B — skillets justeringsflyt", () => {
     expect(slugify("")).toBe("element");
   });
 
+  it("hovedveien tilbake: kurset ble levert som nytt fra work/, importert, og eksporten pakkes ut i samme work/ — oppdateringen slipper gjennom", async () => {
+    const work = path.join(dir, "levert-for");
+    const result = convertExport(eksport(), { outDir: work });
+    expect(result.ok, result.problems.join("; ")).toBe(true);
+    // Merket fra den første leveransen ligger der fortsatt (2026-12-01-vakten).
+    writeFileSync(path.join(work, DELIVERED_MARKER), JSON.stringify({ deliveredAt: "2026-12-01T10:00:00.000Z", title: "Møter", file: path.join(work, "kurs-moter.json") }), "utf8");
+    const produced = await produser(work, "oppdatert");
+    expect(produced.ok, produced.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.details.join(" | ")}`).join("\n")).toBe(true);
+    expect(sjekk(produced, "changes").status).toBe("ok");
+    expect(sjekk(produced, "changes").summary).not.toContain("already delivered");
+  });
+
   it("uten origin er fila ikke en plattformeksport — konverteringen stopper", () => {
     const uten = eksport();
     delete (uten.course.course as { origin?: unknown }).origin;
@@ -166,6 +178,8 @@ describe("#1095 fase B — skillets justeringsflyt", () => {
     expect(produced.ok, produced.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.details.join(" | ")}`).join("\n")).toBe(true);
     expect(sjekk(produced, "changes").summary).toContain("3 unchanged");
     expect(produced.files[0]!.importAt).toContain("Oppdater dette kurset");
+    // En oppdatering er ikke et nytt kurs: ingen leveranse skrives ned, og neste justering stoppes ikke av den.
+    expect(existsSync(path.join(work, DELIVERED_MARKER))).toBe(false);
 
     const fil = JSON.parse(readFileSync(produced.files[0]!.file, "utf8"));
     expect(fil.course.course.origin).toEqual({ courseId: "course-abc" });

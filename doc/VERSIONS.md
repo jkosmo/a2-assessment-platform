@@ -2,6 +2,31 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.204.0 - 2026-12-01
+
+**Skillet leverer ikke et kurs som nytt to ganger.** Bare skillet; plattformen er uendret.
+
+- **Det som skjedde:** et kurs ble laget med skillet, importert, og så «videreutviklet» i samme
+  samtale uten ny eksport. Skillet bygde fila fra sin egen arbeidskopi, som ikke har plattformens
+  id-er (`origin`). Plattformen kunne ikke vite at det var samme kurs, og importen laget et kurs til.
+- **Vakten:** `produce-course.mjs` skriver ned leveransen av et nytt kurs i `delivered-course.json` ved
+  siden av importfila. Lages et nytt kurs uten `origin` fra samme mappe igjen, stopper kontrollen
+  **changes** og ber modellen spørre om fila ble importert: ja → be om eksporten og bruk
+  `adjust-course.md`; nei → kjør igjen med `--not-imported`. En oppdatering (med `origin`) skrives ikke ned.
+- **Dokumentasjon:** ny rad i SKILL.md («et kurs du leverte tidligere i samtalen»), og avsnittet
+  «After the file is delivered» i `check-and-produce.md`.
+- **Tester:** fire nye i `agent-authoring-produce-course-1079` og én ny i `skill-adjust-course-1095`
+  (hovedveien tilbake: et merke i `work/` stopper ikke en oppdatering). Seks mutasjoner (vakten av,
+  merket ikke skrevet, merket skrevet ved oppdatering, merket skrevet når importfila feilet,
+  `--not-imported` ignorert, vakten sjekket også for oppdateringer), alle drept av riktig test.
+- **Etter QA-porten (GO):** eksempelkommandoen i `examples/README.md` skriver nå til `work/example/`, så
+  den ikke legger et merke i `work/`. Meldingen sier at bare forfatteren kan svare, og gir en egen vei ut
+  for et *annet* kurs (egen mappe) og for en fil som ikke er gitt til forfatteren ennå.
+- **Rotårsak:** regelen om å be om eksporten sto i `adjust-course.md`, men virket bare når modellen
+  valgte den arbeidsflyten. Ingen kontroll kjørte når den ikke gjorde det. Nå stopper produksjonen
+  uansett hvilken vei modellen gikk. Kjent mangel: merket finnes bare så lenge arbeidsmappa gjør det
+  (ChatGPT og Claude.ai kan nullstille den); en advarsel ved import på plattformen er foreslått, ikke laget.
+
 ## 2.203.0 - 2026-12-01
 
 **Kursets Innstillinger ryddet.** Produkteier 2026-12-01: «UI for Innstillinger under kurs ser ikke helt optimalt ut». Bare

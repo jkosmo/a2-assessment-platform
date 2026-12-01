@@ -52,6 +52,7 @@ example "bare lag et utkast fra det du vet"). Warn that it is unverified, mark e
 | a PowerPoint presentation (`.pptx`) | [workflows/from-presentation.md](workflows/from-presentation.md) |
 | documents, notes, a transcript, web sources, or the author's own description | [workflows/from-text.md](workflows/from-text.md) |
 | a course that is **already on the platform**, to be adjusted — the author brings its export file | [workflows/adjust-course.md](workflows/adjust-course.md) |
+| a course **you delivered earlier in this conversation**, and the author wants more changes | ask whether they imported it. Imported: ask for its export and use [workflows/adjust-course.md](workflows/adjust-course.md) — your working copy has no ids, and a file made from it becomes a second course. Not imported: carry on, and produce with `--not-imported` |
 
 The two make-a-course workflows pass the same gates; adjusting stops only twice — at the change
 list and at one review of the changes — and only what the author asks for changes. Open the workflow file before you ask the author anything; it
