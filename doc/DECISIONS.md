@@ -2627,6 +2627,20 @@ Plan: `doc/design/PLAN_1170_PRODUSENTNAVIGASJON.md`. Produkteier sa ja til anbef
 
 **Sak:** #1170 · **Dato:** 2026-11-30 · **Status:** avgjort av produkteier
 
+## Kursvelgerne viser aktive kurs (2.202.0, 2026-12-01)
+
+Produkteier 01.12.2026 om Resultater: «I utgangspunktet bør kun aktive kurs vises, med mindre man huker av i en checkboks.»
+
+- **Aktivt kurs i en kursvelger** = publisert og ikke arkivert. (Ikke det samme som «aktivt» i #1149, som også regner utkast med:
+  der er spørsmålet om innhold er i bruk, her om det er noe å se resultater for.)
+- **Avkrysningen** «Vis også upubliserte og arkiverte kurs» viser alle, med merker.
+- **Et valgt kurs blir stående** i velgeren selv om det ellers er skjult.
+- **Status følger samme regel** (valgt under byggingen, meldt produkteier). Det endrer #967, der et avpublisert kurs skulle stå i
+  velgeren så fagansvarlig fant det: det står nå bak avkrysningen, rett ved velgeren.
+
+**Håndheves:** `public/static/course-option-filter.js`, `test/e2e/course-picker-active-only.spec.ts`.
+**Dato:** 2026-12-01 · **Status:** avgjort av produkteier (Resultater); Status valgt under byggingen
+
 ## Vendingen: ny hovedversjon av en modul endrer ingen kurs (#1140 etappe 3, 2026-11-30)
 
 Plan: `doc/design/PLAN_1140_E3.md` (planlest av en Claude-agent; tre MÅ tatt inn). Produkteier sa ja til alle fem anbefalingene

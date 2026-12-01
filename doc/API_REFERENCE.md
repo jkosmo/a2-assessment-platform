@@ -249,7 +249,8 @@ participant cannot open it, so the mail asks for something they cannot do) and c
 as `skippedCourseUnavailable`. This dashboard does the opposite: it never filters the audience — that
 would empty the screen for a teacher who explicitly asked about *this* course — and reports
 `coursePublished` / `courseArchived` instead. The course list includes unreachable courses for the
-same reason, flagged rather than hidden.
+same reason, flagged rather than hidden. (2.202.0: the Status page shows only published, non-archived courses until the
+viewer ticks «Vis også upubliserte og arkiverte kurs»; the API still returns all of them.)
 
 The distinction is who is asking: a reminder is an action aimed at a participant who cannot act on it;
 a dashboard is a question from a teacher who deserves an honest answer.

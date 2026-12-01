@@ -15,6 +15,9 @@ const cohortStatusRouter = Router();
 // outcome this dashboard is supposed to avoid, just one step earlier in the flow. The teacher was
 // left with participants stuck at OVERDUE and no way to look at them.
 //
+// 2.202.0: the API still returns them all; the page shows only active courses until the viewer ticks «Vis også upubliserte
+// og arkiverte kurs» (public/static/course-option-filter.js, produkteier 2026-12-01).
+//
 // ⚠️ Unreachable courses are now INCLUDED and flagged, not hidden. Same principle as the status
 // response itself: a reminder is an action aimed at a participant who cannot act on it, so it is
 // suppressed — but a dashboard is a question from a teacher, and it deserves an honest answer.

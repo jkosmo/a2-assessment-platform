@@ -9,6 +9,7 @@ import { createDateTimeFormatter } from "/static/format-display.js";
 const formatDateTime = createDateTimeFormatter(() => currentLocale, "—");
 import { resolveInitialLocale } from "/static/i18n-locale.js";
 import { escapeHtml as escapeHtmlR } from "/static/html-escape.js";
+import { coursesToOffer } from "/static/course-option-filter.js";
 import { localeLabels, supportedLocales, translations } from "/static/i18n/results-translations.js";
 import { apiFetch, buildConsoleHeaders, getConsoleConfig, getAccessToken, fetchQueueCounts, applyNavReviewBadge } from "/static/api-client.js";
 import { initConsentGuard } from "/static/consent-guard.js";
@@ -523,18 +524,34 @@ resultsSearch?.addEventListener("input", () => renderCompletion(latestPassRatesR
 
 // #1046 J3: kursvelgeren — navn, ikke ID. #1058: fra rapport-API-et, som kjenner kallerens
 // avgrensning — fagansvarlig får bare kursene hen eier.
+// 2.202.0: som standard bare aktive kurs (publisert, ikke arkivert); avkrysningen viser alle (course-option-filter.js).
+const filterCourseShowAll = document.getElementById("filterCourseShowAll");
+let courseOptionRows = [];
+
+function renderCourseOptions() {
+  if (!filterCourseId) return;
+  const current = filterCourseId.value;
+  const offered = coursesToOffer(courseOptionRows, { showAll: filterCourseShowAll?.checked === true, selectedId: current });
+  const options = offered.map((c) => {
+    const mark = c.archived ? t("results.filters.archived") : c.published === false ? t("results.filters.unpublished") : "";
+    return `<option value="${escapeHtmlR(c.id)}">${escapeHtmlR(c.title ?? c.id)}${mark ? ` (${escapeHtmlR(mark)})` : ""}</option>`;
+  }).join("");
+  filterCourseId.innerHTML = `<option value="">${escapeHtmlR(t("results.filters.allCourses"))}</option>${options}`;
+  if (current) filterCourseId.value = current;
+}
+
 async function loadCourseOptions() {
   if (!filterCourseId) return;
   try {
     const data = await apiFetch("/api/reports/courses/options", headers);
-    const current = filterCourseId.value;
-    const options = (data.courses ?? []).map((c) => `<option value="${escapeHtmlR(c.id)}">${escapeHtmlR(c.title ?? c.id)}${c.archived ? ` (${escapeHtmlR(t("results.filters.archived"))})` : ""}</option>`).join("");
-    filterCourseId.innerHTML = `<option value="">${escapeHtmlR(t("results.filters.allCourses"))}</option>${options}`;
-    if (current) filterCourseId.value = current;
+    courseOptionRows = data.courses ?? [];
+    renderCourseOptions();
   } catch {
     // Uten kursliste står «Alle kurs» igjen — rapporten virker fortsatt.
   }
 }
+// Avkrysningen tegner lista på nytt. Det valgte kurset står (se over), så rapporten hentes ikke på nytt.
+filterCourseShowAll?.addEventListener("change", () => renderCourseOptions());
 installRowMoreMenus();
 exportCompletionButton.addEventListener("click", () => exportCsv("completion"));
 exportPassRatesButton.addEventListener("click", () => exportCsv("pass-rates"));

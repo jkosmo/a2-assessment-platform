@@ -2,6 +2,26 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.202.0 - 2026-12-01
+
+**Kursvelgerne på Resultater og Status viser bare aktive kurs.** Produkteier 2026-12-01: lista var «forsøplet av mange gamle,
+arkiverte og irrelevante kurs». Avgjørelsen: `doc/DECISIONS.md`, «Kursvelgerne viser aktive kurs». Bare klientkode.
+
+- **Som standard** står bare kurs som er publisert og ikke arkivert. Avkrysningen «Vis også upubliserte og arkiverte kurs» ved
+  velgeren gir alle, med merkene «(ikke publisert)» og «(arkivert)». Resultater fikk også merket «ikke publisert», som Status
+  hadde fra før.
+- **Et kurs som står valgt, blir stående** når avkrysningen tas bort, så rapporten under ikke bytter kurs uten at noen ba om det.
+  Avkrysningen tegner bare lista på nytt; rapporten hentes ikke.
+- Felles regel: `public/static/course-option-filter.js` (`coursesToOffer`). Serverne sender alle kurs som før.
+- **Status** fikk samme regel. Det endrer #967 («et avpublisert kurs står merket i velgeren»): kurset finnes fortsatt, men bak
+  avkrysningen. #967-testen krysser av først.
+- **Tester:** `unit/course-option-filter` (7), `e2e/course-picker-active-only` (2), `e2e/cohort-status` justert. Seks mutasjoner
+  (filteret av, valgt kurs ikke holdt igjen, avkrysningen ikke lest eller ikke lyttet på, på begge sidene), alle drept.
+- **Rettet samme sted (QA-porten, eksisterende):** et språkbytte på Status med et kurs valgt tømte oversikten mens velgeren
+  fortsatt viste kurset (`loadCohort()` uten kurs). Nå hentes oversikten på nytt for kurset; testen i `e2e/cohort-status`.
+- **Kjent mangel:** avkrysningen huskes ikke mellom besøk. På Resultater hentes kurslista ikke ved språkbytte (som før), så
+  titlene står på det gamle språket mens merkene følger det nye.
+
 ## 2.201.0 - 2026-11-30
 
 **#1170: produsentnavigasjonen — samme fane, og tilbake fører dit man kom fra.** Plan: `doc/design/PLAN_1170_PRODUSENTNAVIGASJON.md`
