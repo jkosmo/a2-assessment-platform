@@ -86,9 +86,14 @@ Rules the list must respect:
 - The **title of a section** belongs to its version: a changed title in the file goes into the new
   version that is laid ready, and participants keep seeing the old title until the author
   publishes it, like the text. A title change alone counts as `changed`.
-- The **title, description and level** of any module are not changed by the import — they belong
-  to the module, not to its version. They are set in the admin UI; say so rather than changing
-  them in the file.
+- The **title and description of a module** belong to its version too (platform 2.197.0 and
+  newer), like a section's title: write a changed title or description in the module's
+  `module.title` / `module.description`, and it goes into the new version with the questions.
+  Participants keep seeing the old title until the author publishes it. A title change alone
+  counts as `changed`. The test's own name (`mcqSet.title`) is not what participants see in the
+  course: when you rename a test, change `module.title` and keep `mcqSet.title` the same as it.
+- The **level** of a module is not changed by the import; it is set in the admin UI. Say so
+  rather than changing it in the file.
 - The **course's own title, description and level** are written straight onto the course at
   import, without a version to review. They have their own line in the change list, `course`,
   and stay `unchanged` unless the author asks.
@@ -99,7 +104,10 @@ Rules the list must respect:
 - A **changed test** that already had fewer questions than the rule asks for (one per section
   before it, at least three) is not asked to grow for a small fix; a **new** test is.
 - A **new module** in a course that is published is not placed in the course by the import: it
-  lands as a draft under *Moduler*, and the author publishes it and places it. Say so.
+  lands as a draft under *Moduler*. Tell the author before the import, by the module's name, and
+  give the steps after it: publish the module under *Moduler*, open the course, add the module
+  where it belongs (after the element it follows in your list), and publish the course. Splitting
+  a test in two makes one new module.
 - A **removed** element is taken out of the course, not deleted; it stays in the library.
 - An element the author does **not own** (made by another author) is replaced on import by the
   author's own copy when the file changes it. Mention it when you see a change on such an

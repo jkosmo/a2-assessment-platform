@@ -2,6 +2,26 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.206.0 - 2026-12-04
+
+**Skillet endrer modultittelen i fila.** Bare skillet; plattformen er uendret.
+
+- **Det som skjedde:** et kurs ble justert med skillet, og en test ble delt i to. Den gamle modulen skulle hete
+  «Test 2: Sikker kommunikasjon og kvanteberedskap». Modellen endret navnet på spørsmålssettet (`mcqSet.title`), men lot
+  modulens tittel og beskrivelse stå, og forfatteren måtte rette dem for hånd etter importen.
+- **Rotårsak:** `adjust-course.md` sa at importen ikke endrer en moduls tittel og beskrivelse, og at forfatteren skal rette
+  dem i admin-UI. Det var sant før #1177. Fra 2.196.0 legger importen fila sin tittel og beskrivelse inn i den nye
+  versjonen, og fra 2.197.0 leser deltakerne dem derfra. Regelen ble ikke oppdatert da #1177 ble bygget: skillets
+  dokumentasjon var ikke blant «lesere» i planens kart. Skillets egen kontroll (`checkChanges`) tok allerede med tittelen.
+- **Retting:** regelen sier nå at tittel og beskrivelse skrives i `module.title` / `module.description` og går inn i den nye
+  versjonen, som en seksjons tittel; at `mcqSet.title` ikke er det deltakerne ser, og skal følge modulens tittel; og at
+  nivået fortsatt settes i admin-UI. Regelen om en **ny modul** i et publisert kurs ber nå modellen nevne modulen ved navn
+  før importen og gi forfatteren stegene etter den (publiser under Moduler, legg inn i kurset, publiser kurset).
+- **Kjent mangel (plattformen):** når en modul en annen forfatter eier byttes ut med en kopi, ser importen bare på
+  innholdet, ikke tittel og beskrivelse. En ren tittelendring på en slik modul forsvinner. Den veien fjernes i #1140 etappe 4.
+- **Kjent mangel (plattformen):** en ny modul i et publisert kurs legges fortsatt utenfor kurset. Løses i #1140 etappe 4,
+  der importen skriver til kursutkastet.
+
 ## 2.205.0 - 2026-12-01
 
 **Vakten fra 2.204.0 gjelder også oppdateringer.** Bare skillet; plattformen er uendret.
