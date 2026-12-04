@@ -314,7 +314,7 @@ describe("#1177 skive 3: konfliktsjekken", () => {
 
 describe("#1177 skive 3 (spørsmål 2): bare tittelen eller beskrivelsen endret → alltid mindre", () => {
   const publishVersioned = (moduleId: string, versionId: string, kind: "major" | "minor") =>
-    request(app).post(`/api/admin/content/modules/${moduleId}/module-versions/${versionId}/publish-versioned`).set(admin).send({ moduleVersion: kind, ...(kind === "major" ? { expectedCourseIds: [], courseVersions: {} } : {}) });
+    request(app).post(`/api/admin/content/modules/${moduleId}/module-versions/${versionId}/publish-versioned`).set(admin).send({ moduleVersion: kind }); // #1140 etappe 3a: bare valget for modulen
   const preview = (moduleId: string, versionId: string) =>
     request(app).get(`/api/admin/content/modules/${moduleId}/module-versions/${versionId}/publish-preview-versioned`).set(admin);
 

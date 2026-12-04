@@ -210,6 +210,7 @@ export const translations = {
     // #934 skive 5a-2: et versjonsnummer som er gitt, endres ikke, og en eldre hovedversjon kan ikke publiseres igjen.
     "errors.api.module_version_number_fixed": "This version has been published before, so it cannot become a new major version. Nothing was published. Save a new version and publish that.",
     "errors.api.module_version_outdated": "This version belongs to an older major version of the module. Nothing was published. Restore it as a new version instead.",
+    "errors.api.module_version_older_minor": "A newer version in the same major version has been published, so this one cannot be put live again. Nothing was published. Restore it as a new version instead.",
     "errors.api.module_versioning_not_active": "Publishing with a choice per course is not switched on yet. Nothing was published.",
     "errors.api.affected_courses_changed": "The courses this version affects changed after you opened the dialog. Nothing was published. Reload the page and answer again.",
     "errors.api.course_publish_has_republished_modules": "The course has modules that have been published before. Nothing was published. Use «Publish new versions», which asks for each course.",
@@ -797,6 +798,7 @@ export const translations = {
     "errors.api.content_busy": "Noen andre endrer innhold akkurat nå. Prøv igjen om et øyeblikk.",
     "errors.api.module_version_number_fixed": "Denne versjonen er publisert før, så den kan ikke bli en ny hovedversjon. Ingenting ble publisert. Lagre en ny versjon og publiser den.",
     "errors.api.module_version_outdated": "Denne versjonen hører til en eldre hovedversjon av modulen. Ingenting ble publisert. Gjenopprett den som en ny versjon i stedet.",
+    "errors.api.module_version_older_minor": "En nyere versjon i samme hovedversjon er publisert, så denne kan ikke settes live igjen. Ingenting ble publisert. Gjenopprett den som en ny versjon i stedet.",
     "errors.api.module_versioning_not_active": "Publisering med valg per kurs er ikke slått på ennå. Ingenting ble publisert.",
     "errors.api.affected_courses_changed": "Kursene denne versjonen gjelder, er endret etter at du åpnet dialogen. Ingenting ble publisert. Last siden på nytt og svar igjen.",
     "errors.api.course_publish_has_republished_modules": "Kurset har moduler som har vært publisert før. Ingenting ble publisert. Bruk «Publiser nye versjoner», som spør for hvert kurs.",
@@ -1377,6 +1379,7 @@ export const translations = {
     "errors.api.content_busy": "Nokon andre endrar innhald akkurat no. Prøv igjen om eit augeblikk.",
     "errors.api.module_version_number_fixed": "Denne versjonen er publisert før, så han kan ikkje bli ein ny hovudversjon. Ingenting vart publisert. Lagre ein ny versjon og publiser han.",
     "errors.api.module_version_outdated": "Denne versjonen høyrer til ein eldre hovudversjon av modulen. Ingenting vart publisert. Gjenopprett han som ein ny versjon i staden.",
+    "errors.api.module_version_older_minor": "Ein nyare versjon i same hovudversjon er publisert, så denne kan ikkje setjast live igjen. Ingenting vart publisert. Gjenopprett han som ein ny versjon i staden.",
     "errors.api.module_versioning_not_active": "Publisering med val per kurs er ikkje slått på enno. Ingenting vart publisert.",
     "errors.api.affected_courses_changed": "Kursa denne versjonen gjeld, er endra etter at du opna dialogen. Ingenting vart publisert. Last sida på nytt og svar igjen.",
     "errors.api.course_publish_has_republished_modules": "Kurset har modular som har vore publiserte før. Ingenting vart publisert. Bruk «Publiser nye versjonar», som spør for kvart kurs.",

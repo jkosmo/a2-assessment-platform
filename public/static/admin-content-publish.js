@@ -13,8 +13,6 @@ import { showToast } from "/static/toast.js";
 import { apiErrorCode, apiErrorCodeText, apiErrorStatus } from "/static/api-error.js";
 import { localizeValueForLocale } from "/static/admin-content-preview.js";
 import { carryMcqAnswerKey, strictLocaleValue } from "/static/admin-content-localized-copy.js";
-import { createCourseVersionChoice } from "/static/course-version-choice.js";
-import { setHidden } from "/static/dom-visibility.js";
 
 /**
  * @param {object} ctx  skallets tilstand som get/set-egenskaper og skallets funksjoner som referanser.
@@ -23,7 +21,6 @@ export function createPublishFlow(ctx) {
   const {
     t, tf, logBot, logProgress, logResolveSlot, announceStatus, apiErrorText, getHeaders, loadModule, saveDraftBundleInBackground, showModuleActions, startDirectEditFlow, commitSessionDraftPatch,
   } = ctx;
-  const { mountAffectedCourses } = createCourseVersionChoice({ t, tf });
 
 
   // #896 S4: which locale a value ACTUALLY has, with no fallback. localizeValueForLocale falls
@@ -461,9 +458,6 @@ export function createPublishFlow(ctx) {
     return apiErrorStatus(err) === 404 || apiErrorCode(err) === "module_versioning_not_active";
   }
 
-  // #934 skive 5b: svarene gjelder ikke lenger det som står på serveren. Ingenting er skrevet. Dialogen vises på nytt med ferske tall.
-  const ANSWERS_ARE_STALE = new Set(["affected_courses_changed", "course_version_required", "course_version_not_owner", "major_email_confirm_required"]);
-
   const versionUrl = (moduleId, moduleVersionId, tail) =>
     `/api/admin/content/modules/${encodeURIComponent(moduleId)}/module-versions/${encodeURIComponent(moduleVersionId)}/${tail}`;
 
@@ -490,17 +484,43 @@ export function createPublishFlow(ctx) {
         await publishLatestDraftInBackground({ withoutVersioning: true });
         return;
       }
-      if (ANSWERS_ARE_STALE.has(apiErrorCode(err))) {
-        logResolveSlot(slot, () => "");
-        await publishLatestDraftInBackground({ answersWereStale: true });
-        return;
-      }
       reportPublishFailure(slot, err);
     }
   }
 
   // Det dialogen står og spør om. Tomt når den er lukket, så et klikk ikke kan sende noe annet enn det som vises.
   let moduleDialogState = null;
+
+  /**
+   * #1140 etappe 3a: hvor mange kurs som har modulen, og hvor mange som står på linja. Tallene kommer fra serveren. En server fra før
+   * vendingen sender dem ikke; da teller lista (den har ett kurs per rad), og følgen sies ikke med tall vi ikke har.
+   */
+  function courseReach(preview) {
+    const withModule = Number.isInteger(preview?.coursesWithModule)
+      ? preview.coursesWithModule
+      : (Array.isArray(preview?.courses) ? preview.courses.length : 0);
+    const onLine = Number.isInteger(preview?.coursesOnLine) ? preview.coursesOnLine : null;
+    return { withModule, onLine };
+  }
+
+  /** Setningen om følgen av valget: hvor en mindre versjon går, og at en hovedversjon ikke endrer noe kurs. */
+  function moduleKindConsequence(kind, reach) {
+    if (kind === "major") {
+      if (reach.withModule === 0) return t("shell.publish.versioned.majorNoCourses");
+      return reach.withModule === 1
+        ? t("shell.publish.versioned.majorCoursesOne")
+        : tf("shell.publish.versioned.majorCoursesMany", { n: reach.withModule });
+    }
+    if (reach.onLine === null) return "";
+    if (reach.onLine === 0) return t("shell.publish.versioned.minorNoCourses");
+    return reach.onLine === 1 ? t("shell.publish.versioned.minorCoursesOne") : tf("shell.publish.versioned.minorCoursesMany", { n: reach.onLine });
+  }
+
+  function renderModuleKindConsequence(dialog) {
+    const box = document.getElementById("modulePublishConsequence");
+    if (!box || !moduleDialogState) return;
+    box.textContent = moduleKindConsequence(selectedModuleKind(dialog), moduleDialogState.reach);
+  }
 
   function modulePublishKindHtml(preview) {
     const next = `${preview.currentMajor + 1}.0`;
@@ -522,13 +542,8 @@ export function createPublishFlow(ctx) {
   function confirmModulePublish(dialog) {
     const state = moduleDialogState;
     if (!state) return;
-    let body = { moduleVersion: "minor" };
-    if (selectedModuleKind(dialog) === "major") {
-      // Over 200 mottakere uten det ekstra «ja»: dialogen står, og ingenting publiseres.
-      const answers = state.affected.read();
-      if (!answers) return;
-      body = { moduleVersion: "major", ...answers };
-    }
+    // #1140 etappe 3a: bare valget for modulen. Kursene får ingen svar herfra: en hovedversjon endrer ingen kurs.
+    const body = { moduleVersion: selectedModuleKind(dialog) };
     // Dialogen lukkes før kallet, så et klikk til ikke kan publisere to ganger.
     dialog.close();
     void sendVersionedPublish(state.moduleId, state.moduleVersionId, body);
@@ -539,7 +554,7 @@ export function createPublishFlow(ctx) {
     if (dialog.dataset.bound === "1") return;
     dialog.dataset.bound = "1";
     dialog.addEventListener("change", (event) => {
-      if (event.target?.name === "moduleVersionKind") setHidden(document.getElementById("modulePublishCoursesBlock"), selectedModuleKind(dialog) !== "major");
+      if (event.target?.name === "moduleVersionKind") renderModuleKindConsequence(dialog);
     });
     dialog.addEventListener("click", (event) => {
       const button = event.target?.closest?.("button");
@@ -549,11 +564,10 @@ export function createPublishFlow(ctx) {
     // Esc er et nei, og lukker også dialogen.
     dialog.addEventListener("close", () => {
       moduleDialogState = null;
-      document.getElementById("modulePublishNoticeHost").innerHTML = "";
     });
   }
 
-  function openModulePublishDialog(moduleId, moduleVersionId, preview, { answersWereStale = false } = {}) {
+  function openModulePublishDialog(moduleId, moduleVersionId, preview) {
     const dialog = document.getElementById("modulePublishDialog");
     if (!dialog || typeof dialog.showModal !== "function") {
       // En gammel side uten dialogen. Å publisere uten å spørre ville tatt valget fra forfatteren.
@@ -563,20 +577,10 @@ export function createPublishFlow(ctx) {
     bindModulePublishDialog(dialog);
     document.getElementById("modulePublishTitle").textContent = t("shell.publish.versioned.title");
     document.getElementById("modulePublishKind").innerHTML = modulePublishKindHtml(preview);
-    // Tegnes bare når det er noe å si: et tomt varsel i siden er fortsatt et varsel for en skjermleser.
-    document.getElementById("modulePublishNoticeHost").innerHTML = answersWereStale
-      ? `<p id="modulePublishNotice" class="course-version-notice" role="alert">${escapeHtml(t("courses.version.changedNotice"))}</p>`
-      : "";
-    document.getElementById("modulePublishCoursesIntro").textContent = preview.courses.length > 0
-      ? t("shell.publish.versioned.coursesIntro")
-      : t("shell.publish.versioned.noCourses");
-    const affected = mountAffectedCourses(document.getElementById("modulePublishCourses"), preview.courses, { prefix: "moduleCourseVersion" });
     document.getElementById("modulePublishCancel").textContent = t("shell.action.cancel");
     document.getElementById("modulePublishConfirm").textContent = t("shell.publish.versioned.confirm");
-    // Svarte forfatteren på kursene, står hovedversjon fortsatt, og kursene er tegnet på nytt med ferske tall.
-    if (answersWereStale) dialog.querySelector('input[name="moduleVersionKind"][value="major"]').checked = true;
-    setHidden(document.getElementById("modulePublishCoursesBlock"), selectedModuleKind(dialog) !== "major");
-    moduleDialogState = { moduleId, moduleVersionId, affected };
+    moduleDialogState = { moduleId, moduleVersionId, reach: courseReach(preview) };
+    renderModuleKindConsequence(dialog);
     if (!dialog.open) dialog.showModal();
   }
 
@@ -620,15 +624,18 @@ export function createPublishFlow(ctx) {
         return;
       }
       if (read.preview) {
-        // Det finnes ikke noe valg om å endre et gitt nummer (produkteier), og første publisering blir 1.0 uansett. Har ingen bestått,
-        // er det ingenting å ha konsekvens for: ingen spørsmål, mindre (DESIGN_934, tabellen over spørsmålene).
+        // Det finnes ikke noe valg om å endre et gitt nummer (produkteier), og første publisering blir 1.0 uansett.
+        // #1140 etappe 3a (avgjørelse 4, produkteier 2026-11-30): ligger modulen i et kurs, spørres det ALLTID, også når ingen har
+        // bestått: svaret avgjør om kursene på linja får den. Ligger den ikke i noe kurs og ingen har bestått, er det ingenting å
+        // ha konsekvens for: ingen spørsmål, mindre (DESIGN_934, tabellen over spørsmålene).
+        const inACourse = courseReach(read.preview).withModule > 0;
         const nothingToAsk = Number.isInteger(read.preview.moduleVersion.versionMajor)
           || !Number.isInteger(read.preview.currentMajor)
-          || read.preview.anyonePassed === false
+          || (!inACourse && read.preview.anyonePassed === false)
           // #1177 skive 3: bare tittelen eller beskrivelsen er endret — alltid mindre (tjeneren gjør det samme).
           || read.preview.textOnly === true;
         if (nothingToAsk) await sendVersionedPublish(moduleId, moduleVersionId, { moduleVersion: "minor" });
-        else openModulePublishDialog(moduleId, moduleVersionId, read.preview, { answersWereStale: options.answersWereStale === true });
+        else openModulePublishDialog(moduleId, moduleVersionId, read.preview);
         return;
       }
     }

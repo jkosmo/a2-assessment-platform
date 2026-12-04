@@ -3,7 +3,7 @@ import { mcqQuestionTypeFields, publishModuleVersionedBodySchema } from "../modu
 import { prisma } from "../db/prisma.js";
 import { localizeContentText } from "../i18n/content.js";
 import { findCopyDetail } from "../modules/content/copiedFrom.js";
-import { findAffectedCourses, withVersionChoiceRights } from "../modules/course/courseVersioning.js";
+import { findModuleCourseReach } from "../modules/course/courseVersioning.js";
 import { countCurrentModulePasses, hasValidModulePass } from "../modules/course/moduleCredit.js";
 import { publishModuleVersioned } from "../modules/course/versionedPublishService.js";
 import { z } from "zod";
@@ -1192,8 +1192,8 @@ adminContentRouter.post("/modules/:moduleId/module-versions/:moduleVersionId/pub
   }
 });
 
-// #934 skive 5a-3: tallene dialogen viser før publiseringen: kursene modulen ligger i og som har vært ute, med antall kursbevis og
-// antall som får e-post. De samme funksjonene som publiseringen bruker.
+// #934 skive 5a-3: tallene dialogen viser før publiseringen. #1140 etappe 3a: hvor mange kurs en mindre versjon går til, og hvor
+// mange kurs som har modulen (eierne deres får beskjed om en hovedversjon). De samme funksjonene som publiseringen bruker.
 adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publish-preview-versioned", async (request, response) => {
   const actorId = request.context?.userId;
   if (!actorId) {
@@ -1211,11 +1211,9 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
       return;
     }
     const highest = await prisma.moduleVersion.aggregate({ where: { moduleId: request.params.moduleId }, _max: { versionMajor: true } });
-    const locale = requestLocale(request);
-    const courses = await withVersionChoiceRights(prisma, await findAffectedCourses(prisma, [{ moduleId: request.params.moduleId }]), {
-      userId: actorId,
-      roles: request.context?.roles ?? [],
-    });
+    // #1140 etappe 3a: modulsida spør ikke per kurs. En mindre versjon går til kursene på modulens nyeste hovedversjon (første
+    // publisering blir 1.0, og kursene står på 1); en hovedversjon endrer ingen kurs, og eierne av kursene som har modulen, får beskjed.
+    const reach = await findModuleCourseReach(prisma, request.params.moduleId, highest._max.versionMajor ?? 1);
     response.json({
       moduleId: request.params.moduleId,
       moduleVersion: version,
@@ -1223,7 +1221,11 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
       anyonePassed: await hasValidModulePass(prisma, request.params.moduleId),
       // #1177 skive 3 (spørsmål 2): bare tittelen eller beskrivelsen er endret. Publiseringen blir mindre uansett; dialogen spør ikke.
       textOnly: await isTextOnlyChange(prisma, request.params.moduleId, request.params.moduleVersionId),
-      courses: courses.map((course) => ({ ...course, title: localizeContentText(locale, course.title) ?? course.title })),
+      coursesWithModule: reach.withModule.length,
+      coursesOnLine: reach.onLine.length,
+      // Tom i én utrulling (fjernes i 3d): uten feltet faller en gammel fane tilbake til den gamle ruta og publiserer mindre uten
+      // å spørre. Med en tom liste spør den, og et svar per kurs gir `409 client_outdated`.
+      courses: [],
     });
   } catch (error) {
     if (error instanceof AppError) {
@@ -1234,7 +1236,8 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
   }
 });
 
-// #934 skive 5a-3: publisering med svar per kurs (doc/DESIGN_934.md, «5a-3»). Rollen settes av monteringen av /api/admin/content,
+// #934 skive 5a-3: publisering med svar per kurs (doc/DESIGN_934.md, «5a-3»). #1140 etappe 3a: bare mindre eller hoved for
+// modulen; svar per kurs gir `409 client_outdated` (`publishModuleVersioned`). Rollen settes av monteringen av /api/admin/content,
 // eierskapet her. Agent-tokenet slipper ikke til (`agentTokenScope.ts`). En gammel server svarer 404, så ingenting lagres med feil regel.
 adminContentRouter.post("/modules/:moduleId/module-versions/:moduleVersionId/publish-versioned", async (request, response) => {
   const actorId = request.context?.userId;

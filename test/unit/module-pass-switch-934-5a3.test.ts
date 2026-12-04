@@ -139,11 +139,16 @@ describe("#934 5a-3: skjemaene", () => {
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "kanskje" } }).success).toBe(false);
   });
 
-  it("modulen: hoved krever settet dialogen viste, og mindre kan ikke si hoved for et kurs", () => {
-    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major" }).success).toBe(false);
+  it("#1140 etappe 3a: modulen sender bare valget sitt; de gamle feltene slipper gjennom skjemaet og avvises av tjenesten (409 client_outdated)", () => {
+    // Hoved trenger ikke lenger settet dialogen viste: en hovedversjon endrer ingen kurs.
+    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major" }).success).toBe(true);
+    // De gamle feltene står i skjemaet til 3d, så en gammel klient får 409 client_outdated fra tjenesten, ikke 400 her.
+    // Tjenestens 409 er målt i test/m2-module-pass-per-course-934-5a3.test.ts.
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", expectedCourseIds: [] }).success).toBe(true);
-    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "major" } }).success).toBe(false);
-    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "minor" } }).success).toBe(true);
+    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "major" } }).success).toBe(true);
+    // KONTROLL: skjemaet er fortsatt strengt mot ukjente felt og ukjente verdier.
+    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", annet: 1 }).success).toBe(false);
+    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "stor" }).success).toBe(false);
   });
 
   it("kurset: versjonene og settet kreves, og antallet mottakere er et heltall per kurs", () => {

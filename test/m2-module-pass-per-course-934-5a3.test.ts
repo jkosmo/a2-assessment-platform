@@ -196,11 +196,25 @@ async function twoCoursesWithCertificates() {
   return { moduleId, versionId, a, b, u };
 }
 
-/** Hever kravet i kurset gjennom ruta. Forutsetter at noen har kursbevis i kurset. */
+/**
+ * Hever kravet i kurset gjennom ruta. Forutsetter at noen har kursbevis i kurset.
+ *
+ * #1140 etappe 3a: modulsida endrer ingen kurs lenger. Svar per kurs gis i «Publiser nye versjoner» (fra det første kurset i
+ * svarene), som fortsatt hever kravet per kurs til 3b erstatter den med «Ta i bruk» og den ene «Publiser».
+ */
 async function majorIn(moduleId: string, answers: Record<string, "major" | "minor">, expected: string[]) {
   const versionId = await newVersion(moduleId);
-  const response = await publishVersioned(moduleId, versionId, { moduleVersion: "major", courseVersions: answers, expectedCourseIds: expected });
+  const response = await pendingVersioned(Object.keys(answers)[0]!, { versionIds: [versionId], courseVersions: answers, expectedCourseIds: expected });
   expect(response.status, JSON.stringify(response.body).slice(0, 400)).toBe(200);
+  return versionId;
+}
+
+/** #1140 etappe 3a: ny hovedversjon fra modulsida. Ingen kurs endres. */
+async function majorOnModulePage(moduleId: string) {
+  const versionId = await newVersion(moduleId);
+  const response = await publishVersioned(moduleId, versionId, { moduleVersion: "major" });
+  expect(response.status, JSON.stringify(response.body).slice(0, 400)).toBe(200);
+  expect(response.body.courses).toEqual([]);
   return versionId;
 }
 
@@ -229,9 +243,10 @@ describe("#934 5a-3 bevis: modul i to kurs, hoved i A og mindre i B", () => {
     const { moduleId, versionId, a, b, u } = await twoCoursesWithCertificates();
     const v2 = await newVersion(moduleId);
 
-    const response = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: { [a]: "major", [b]: "minor" }, expectedCourseIds: [a, b] });
+    // #1140 etappe 3a: svar per kurs gis i «Publiser nye versjoner»; modulsida endrer ingen kurs.
+    const response = await pendingVersioned(a, { versionIds: [v2], courseVersions: { [a]: "major", [b]: "minor" }, expectedCourseIds: [a, b] });
     expect(response.status, JSON.stringify(response.body).slice(0, 400)).toBe(200);
-    expect(response.body.moduleVersion).toMatchObject({ versionMajor: 2, versionMinor: 0 });
+    expect(await numberOf(v2)).toBe("2.0");
     const outcome = Object.fromEntries((response.body.courses as Array<{ courseId: string; version: { kind: string; raisedModuleIds?: string[] } }>).map((row) => [row.courseId, row.version]));
     expect(outcome[a]).toMatchObject({ kind: "major", raisedModuleIds: [moduleId] });
     expect(outcome[b]).toMatchObject({ kind: "minor" });
@@ -331,12 +346,13 @@ describe("#934 5a-3 bevis: sannhetstabellen", () => {
     await takeModule(u.headers, moduleId);
     await prisma.courseCompletion.deleteMany({ where: { courseId } });
     const v2 = await newVersion(moduleId);
-    const response = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: { [courseId]: "major" }, expectedCourseIds: [courseId] });
+    // #1140 etappe 3a: svaret per kurs gis i «Publiser nye versjoner». Kurset blir mindre, og da blir modulen det også.
+    const response = await pendingVersioned(courseId, { versionIds: [v2], courseVersions: { [courseId]: "major" }, expectedCourseIds: [courseId] });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect(response.body.courses[0].version.kind).toBe("minor");
     expect(await requirementOf(courseId, moduleId)).toBe(1);
     expect(moduleItem(await courseDetail(u.headers, courseId), moduleId)?.moduleStatus).toBe("PASSED");
-    expect(await numberOf(v2)).toBe("2.0");
+    expect(await numberOf(v2)).toBe("1.1");
   });
 
   it("hoppet over en hovedversjon: C 2.0 hevet kravet til 2, C 3.0 rører ikke M. 1.x teller ikke, 2.0 og 2.1 gjør", async () => {
@@ -346,10 +362,8 @@ describe("#934 5a-3 bevis: sannhetstabellen", () => {
     const v21 = await newVersion(moduleId);
     expect((await publishVersioned(moduleId, v21, { moduleVersion: "minor" })).status).toBe(200);
     expect(await numberOf(v21)).toBe("2.1");
-    // Hovedversjon 3 av modulen, men kurset svarer mindre: kravet står på 2, og senkes ikke.
-    const v3 = await newVersion(moduleId);
-    const third = await publishVersioned(moduleId, v3, { moduleVersion: "major", courseVersions: { [courseId]: "minor" }, expectedCourseIds: [courseId] });
-    expect(third.status, JSON.stringify(third.body).slice(0, 300)).toBe(200);
+    // Hovedversjon 3 av modulen fra modulsida (#1140 etappe 3a: ingen kurs endres): kravet står på 2, og senkes ikke.
+    const v3 = await majorOnModulePage(moduleId);
     expect(await numberOf(v3)).toBe("3.0");
     expect(await requirementOf(courseId, moduleId)).toBe(2);
 
@@ -405,7 +419,7 @@ describe("#934 5a-3 bevis: sannhetstabellen", () => {
     const { moduleId, versionId, courseId } = await courseWithHolder();
     const u = await learner();
     await decideOn(u.userId, moduleId, versionId, 90);
-    await majorIn(moduleId, { [courseId]: "minor" }, [courseId]);
+    await majorOnModulePage(moduleId);
     expect(await requirementOf(courseId, moduleId)).toBe(1);
     const later = await newCourse([moduleId]);
     expect(await requirementOf(later, moduleId)).toBe(2);
@@ -430,7 +444,7 @@ describe("#934 5a-3 bevis: sannhetstabellen", () => {
     const draftCourse = await newCourse([moduleId], { publish: false });
     const v2 = await newVersion(moduleId);
     // Bare kurset som har vært ute, er med i settet. Et svar for utkastet avvises, så det ikke forsvinner.
-    const wrong = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: { [courseId]: "minor", [draftCourse]: "major" }, expectedCourseIds: [courseId] });
+    const wrong = await pendingVersioned(courseId, { versionIds: [v2], courseVersions: { [courseId]: "minor", [draftCourse]: "major" }, expectedCourseIds: [courseId] });
     expect(wrong.status).toBe(409);
     expect(wrong.body.error).toBe("affected_courses_changed");
     await majorIn(moduleId, { [courseId]: "major" }, [courseId]);
@@ -440,7 +454,7 @@ describe("#934 5a-3 bevis: sannhetstabellen", () => {
 
   it("en versjon som har nummer, får ikke ny hovedversjon, og en eldre hovedversjon publiseres ikke: 409 og ingenting skrevet", async () => {
     const { moduleId, versionId, courseId } = await courseWithHolder();
-    const fixed = await publishVersioned(moduleId, versionId, { moduleVersion: "major", courseVersions: { [courseId]: "major" }, expectedCourseIds: [courseId] });
+    const fixed = await publishVersioned(moduleId, versionId, { moduleVersion: "major" });
     expect(fixed.status).toBe(409);
     expect(fixed.body.error).toBe("module_version_number_fixed");
     expect(await versionOf(courseId)).toMatch(/^1\./);
@@ -633,8 +647,10 @@ describe("#934 5a-3 bevis: «Publiser nye versjoner» med svar per kurs", () => 
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     const d = await newCourse([m1.moduleId]);
     expect(await requirementOf(d, m1.moduleId)).toBe(2);
+    // #1140 etappe 3a: forhåndsvisningen på modulsida teller kursene (a, b og d har M1), og lista per kurs er tom.
     const preview = await request(app).get(`/api/admin/content/modules/${m1.moduleId}/module-versions/${m1.versionId}/publish-preview-versioned`).set(admin());
-    expect((preview.body.courses as Array<{ courseId: string }>).map((row) => row.courseId)).toContain(d);
+    expect(preview.body.coursesWithModule).toBe(3);
+    expect(preview.body.courses).toEqual([]);
   });
 
   it("en seksjon delt med et annet kurs: det kurset er berørt og må svares for. Modulene heves ikke av en seksjon", async () => {
@@ -686,8 +702,8 @@ describe("#934 5a-3 bevis: «Publiser nye versjoner» med svar per kurs", () => 
   });
 });
 
-describe("#934 5a-3: modulens egen dialog", () => {
-  it("mindre for modulen: mindre i alle kurs, uten spørsmål, også med kursbevis", async () => {
+describe("#934 5a-3: modulens egen dialog (#1140 etappe 3a: uten svar per kurs)", () => {
+  it("mindre for modulen: mindre i alle kurs på linja, uten spørsmål, også med kursbevis", async () => {
     const { moduleId, a, b } = await twoCoursesWithCertificates();
     const [fromA, fromB] = [await versionOf(a), await versionOf(b)];
     const v2 = await newVersion(moduleId);
@@ -699,61 +715,47 @@ describe("#934 5a-3: modulens egen dialog", () => {
     expect([await requirementOf(a, moduleId), await requirementOf(b, moduleId)]).toEqual([1, 1]);
   });
 
-  it("mindre for modulen med «hoved» for et kurs: 400, så valget ikke forsvinner", async () => {
-    const { moduleId, a } = await twoCoursesWithCertificates();
-    const v2 = await newVersion(moduleId);
-    const response = await publishVersioned(moduleId, v2, { moduleVersion: "minor", courseVersions: { [a]: "major" } });
-    expect(response.status).toBe(400);
-    expect(response.body.error).toBe("validation_error");
-    expect(await activeVersionOf(moduleId)).not.toBe(v2);
-  });
+  // #1140 etappe 3a: svar per kurs kommer bare fra en gammel fane. 409 client_outdated, og ingenting er skrevet. Et felt serveren ikke
+  // kjenner, er fortsatt 400 (skjemaet er strengt).
+  for (const [navn, body] of [
+    ["courseVersions", { moduleVersion: "minor", courseVersions: {} }],
+    ["expectedCourseIds", { moduleVersion: "major", expectedCourseIds: [] }],
+    ["confirmEmailRecipients", { moduleVersion: "major", confirmEmailRecipients: {} }],
+  ] as const) {
+    it(`felt fra før vendingen (${navn}): 409 client_outdated, og ingenting er skrevet`, async () => {
+      const { moduleId, a, b } = await twoCoursesWithCertificates();
+      const [fromA, fromB] = [await versionOf(a), await versionOf(b)];
+      const v2 = await newVersion(moduleId);
+      const response = await publishVersioned(moduleId, v2, body);
+      expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(409);
+      expect(response.body.error).toBe("client_outdated");
+      expect(await activeVersionOf(moduleId)).not.toBe(v2);
+      expect(await numberOf(v2)).toBeNull();
+      expect([await versionOf(a), await versionOf(b)]).toEqual([fromA, fromB]);
+    });
+  }
 
-  it("hoved for modulen uten svar for et kurs med kursbevis: 400 med kursene, og ingenting er skrevet", async () => {
-    const { moduleId, a, b } = await twoCoursesWithCertificates();
+  it("et felt serveren ikke kjenner: 400, og ingenting er skrevet", async () => {
+    const { moduleId } = await twoCoursesWithCertificates();
     const v2 = await newVersion(moduleId);
-    const response = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: { [a]: "major" }, expectedCourseIds: [a, b] });
-    expect(response.status).toBe(400);
-    expect(response.body.error).toBe("course_version_required");
-    expect(await activeVersionOf(moduleId)).not.toBe(v2);
-    expect(await numberOf(v2)).toBeNull();
-    expect(await requirementOf(a, moduleId)).toBe(1);
-  });
-
-  it("feil sett av kurs, et svar for et kurs som ikke er berørt, og et felt serveren ikke kjenner: avvist, og ingenting er skrevet", async () => {
-    const { moduleId, a, b } = await twoCoursesWithCertificates();
-    const stranger = await newCourse([(await publishedModule()).moduleId]);
-    const v2 = await newVersion(moduleId);
-    const answers = { [a]: "minor", [b]: "minor" };
-    const noList = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: answers });
-    expect(noList.status).toBe(400);
-    const wrongSet = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: answers, expectedCourseIds: [a] });
-    expect(wrongSet.status).toBe(409);
-    expect(wrongSet.body.error).toBe("affected_courses_changed");
-    const unknown = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: { ...answers, [stranger]: "major" }, expectedCourseIds: [a, b] });
-    expect(unknown.status).toBe(409);
-    expect(unknown.body.error).toBe("affected_courses_changed");
     const extraField = await publishVersioned(moduleId, v2, { moduleVersion: "minor", supersedesEarlierPasses: true });
     expect(extraField.status).toBe(400);
     expect(await activeVersionOf(moduleId)).not.toBe(v2);
   });
 
-  it("forhåndsvisningen lister kursene med tallene publiseringen bruker, også et avpublisert kurs, men ikke et utkast", async () => {
-    const { moduleId, versionId, a, b } = await twoCoursesWithCertificates();
-    const draftCourse = await newCourse([moduleId], { publish: false });
+  it("forhåndsvisningen teller kursene (også avpubliserte og utkast) og har en tom liste per kurs", async () => {
+    const { moduleId, versionId, b } = await twoCoursesWithCertificates();
+    await newCourse([moduleId], { publish: false });
     expect((await request(app).post(`/api/admin/content/courses/${b}/unpublish`).set(admin())).status).toBe(200);
     const response = await request(app).get(`/api/admin/content/modules/${moduleId}/module-versions/${versionId}/publish-preview-versioned`).set(admin());
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect(response.body.currentMajor).toBe(1);
     expect(response.body.anyonePassed).toBe(true);
+    expect(response.body).toMatchObject({ coursesWithModule: 3, coursesOnLine: 3, courses: [] });
     const nobody = await publishedModule();
     const none = await request(app).get(`/api/admin/content/modules/${nobody.moduleId}/module-versions/${nobody.versionId}/publish-preview-versioned`).set(admin());
     expect(none.body.anyonePassed).toBe(false);
-    const rows = response.body.courses as Array<{ courseId: string; certificateHolders: number; majorEmailRecipients: number; published: boolean; title: string }>;
-    expect(rows.map((row) => row.courseId).sort()).toEqual([a, b].sort());
-    expect(rows.map((row) => row.courseId)).not.toContain(draftCourse);
-    expect(rows.find((row) => row.courseId === a)).toMatchObject({ certificateHolders: 1, majorEmailRecipients: 1, published: true });
-    expect(rows.find((row) => row.courseId === b)).toMatchObject({ certificateHolders: 1, majorEmailRecipients: 1, published: false });
-    expect(rows[0].title).not.toContain("{");
+    expect(none.body).toMatchObject({ coursesWithModule: 0, coursesOnLine: 0, courses: [] });
     const missing = await request(app).get(`/api/admin/content/modules/${moduleId}/module-versions/finnes-ikke/publish-preview-versioned`).set(admin());
     expect(missing.status).toBe(404);
   });
@@ -784,66 +786,21 @@ describe("2.137.0: bare kursets eier, eller en administrator, velger hovedversjo
     return { ...setup, smo, v2 };
   }
 
-  const preview = (moduleId: string, versionId: string, headers: Headers) =>
-    request(app).get(`/api/admin/content/modules/${moduleId}/module-versions/${versionId}/publish-preview-versioned`).set(headers);
   const rights = (courses: Array<{ courseId: string; canChooseVersion: boolean }>) =>
     Object.fromEntries(courses.map((course) => [course.courseId, course.canChooseVersion]));
 
-  it("forhåndsvisningen sier hvilke kurs avsenderen kan velge for. Et kurs med andre eiere står i lista, og en administrator kan velge for alle", async () => {
-    const { moduleId, v2, a, b, smo } = await smoOwningModuleAndA();
-    const som = await preview(moduleId, v2, smo);
-    expect(som.status, JSON.stringify(som.body).slice(0, 300)).toBe(200);
-    expect(rights(som.body.courses)).toEqual({ [a]: true, [b]: false });
-    expect(rights((await preview(moduleId, v2, admin())).body.courses)).toEqual({ [a]: true, [b]: true });
-  });
-
-  it("hovedversjon for et kurs med andre eiere: 403, og ingenting er skrevet, heller ikke i kurset avsenderen eier", async () => {
-    const { moduleId, v2, a, b, u, smo } = await smoOwningModuleAndA();
+  // #1140 etappe 3a: modulsida spør ikke per kurs, så eierskapet til kursene betyr ingenting der. En fagansvarlig som eier modulen,
+  // men ikke kursene, publiserer en hovedversjon uten at noe kurs endres (se m2-module-publish-turn-1140-e3.test.ts).
+  it("modulsida: en hovedversjon fra den som bare eier modulen, endrer ingen av kursene", async () => {
+    const { moduleId, v2, a, b, u, smo } = await smoOwningModuleAndA({ ownsA: false });
     const [fromA, fromB] = [await versionOf(a), await versionOf(b)];
-    const response = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: { [a]: "major", [b]: "major" }, expectedCourseIds: [a, b] }, smo);
-    expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(403);
-    expect(response.body.error).toBe("course_version_not_owner");
-    expect(await activeVersionOf(moduleId)).not.toBe(v2);
-    expect(await numberOf(v2)).toBeNull();
+    const response = await publishVersioned(moduleId, v2, { moduleVersion: "major" }, smo);
+    expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
+    expect(await numberOf(v2)).toBe("2.0");
     expect([await versionOf(a), await versionOf(b)]).toEqual([fromA, fromB]);
     expect([await requirementOf(a, moduleId), await requirementOf(b, moduleId)]).toEqual([1, 1]);
     expect(await prisma.courseVersionNotice.count({ where: { userId: u.userId, courseId: { in: [a, b] } } })).toBe(0);
-  });
-
-  it("hovedversjon for modulen, hoved i eget kurs: kurset med andre eiere får mindre uten svar. Der står kravet og beståtten, og ingen får e-post", async () => {
-    const { moduleId, v2, a, b, u, smo } = await smoOwningModuleAndA();
-    const fromB = await versionOf(b);
-    const response = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: { [a]: "major" }, expectedCourseIds: [a, b] }, smo);
-    expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
-    expect(await numberOf(v2)).toBe("2.0");
-    expect(await versionOf(a)).toBe("2.0");
-    expect(await requirementOf(a, moduleId)).toBe(2);
-    expect(await versionOf(b)).not.toBe(fromB);
-    expect(await versionOf(b)).toMatch(/^1\./);
-    expect(await requirementOf(b, moduleId)).toBe(1);
-    expect(await prisma.courseVersionNotice.count({ where: { courseId: a, userId: u.userId } })).toBe(1);
-    expect(await prisma.courseVersionNotice.count({ where: { courseId: b, userId: u.userId } })).toBe(0);
-    expect(moduleItem(await courseDetail(u.headers, b), moduleId)).toMatchObject({ moduleStatus: "PASSED" });
-    expect(moduleItem(await courseDetail(u.headers, a), moduleId)).toMatchObject({ moduleStatus: "REVISED_RETAKE_REQUIRED", retakeRequired: true });
-  });
-
-  it("et svar «mindre» for et kurs med andre eiere godtas, og eier hen ingen av kursene, får modulen hovedversjon uten at noe krav heves", async () => {
-    const { moduleId, v2, a, b, smo } = await smoOwningModuleAndA({ ownsA: false });
-    const response = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: { [a]: "minor" }, expectedCourseIds: [a, b] }, smo);
-    expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
-    expect(await numberOf(v2)).toBe("2.0");
-    expect([await requirementOf(a, moduleId), await requirementOf(b, moduleId)]).toEqual([1, 1]);
-    expect(await versionOf(a)).toMatch(/^1\./);
-    expect(await versionOf(b)).toMatch(/^1\./);
-  });
-
-  it("eget kurs med kursbevis må fortsatt ha svar", async () => {
-    const { moduleId, v2, a, b, smo } = await smoOwningModuleAndA();
-    const response = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: {}, expectedCourseIds: [a, b] }, smo);
-    expect(response.status).toBe(400);
-    expect(response.body.error).toBe("course_version_required");
-    expect(response.body.details.courses.map((course: { courseId: string }) => course.courseId)).toEqual([a]);
-    expect(await activeVersionOf(moduleId)).not.toBe(v2);
+    expect(moduleItem(await courseDetail(u.headers, a), moduleId)).toMatchObject({ moduleStatus: "PASSED" });
   });
 
   it("«Publiser nye versjoner»: samme regel. Lista sier det, hoved for andres kurs gir 403, og kurset med andre eiere får mindre", async () => {
@@ -867,9 +824,9 @@ describe("2.137.0: bare kursets eier, eller en administrator, velger hovedversjo
     expect(moduleItem(await courseDetail(u.headers, b), moduleId)).toMatchObject({ moduleStatus: "PASSED" });
   });
 
-  it("en administrator kan velge hovedversjon for begge kursene", async () => {
+  it("en administrator kan velge hovedversjon for begge kursene («Publiser nye versjoner»)", async () => {
     const { moduleId, v2, a, b } = await smoOwningModuleAndA();
-    const response = await publishVersioned(moduleId, v2, { moduleVersion: "major", courseVersions: { [a]: "major", [b]: "major" }, expectedCourseIds: [a, b] });
+    const response = await pendingVersioned(a, { versionIds: [v2], courseVersions: { [a]: "major", [b]: "major" }, expectedCourseIds: [a, b], confirmEmailRecipients: {} });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect([await requirementOf(a, moduleId), await requirementOf(b, moduleId)]).toEqual([2, 2]);
   });
@@ -1046,7 +1003,8 @@ describe("#934 5a-3: hull mutasjonene viste", () => {
 
   it("kravet senkes aldri: en hovedversjon under et krav som står høyere, rører det ikke", async () => {
     const { moduleId, a, b } = await twoCoursesWithCertificates();
-    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: a, moduleId } }, data: { minModuleMajor: 7 } });
+    // #1140 etappe 3a: kurset viser minst det det krever (CHECK-en), så fiksturen løfter begge.
+    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: a, moduleId } }, data: { shownModuleMajor: 7, minModuleMajor: 7 } });
     await majorIn(moduleId, { [a]: "major", [b]: "minor" }, [a, b]);
     expect(await requirementOf(a, moduleId)).toBe(7);
   });

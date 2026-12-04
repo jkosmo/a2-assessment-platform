@@ -118,6 +118,10 @@ const EXPECTED = new Map([
   ),
   ...each(unntak(VERSJONENE_A), [`${MV}#raiseModuleRequirementInCourse courseModuleRequirement.createMany`, 1], [`${MV}#raiseModuleRequirementInCourse courseModuleRequirement.updateMany`, 1]),
   ...each(by(`${CC}#claimRevisionForItemWrite`, `${CV}#claimCourseRevision`), [`${MV}#syncModuleRequirements courseModuleRequirement.createMany`, 1], [`${MV}#syncModuleRequirements courseModuleRequirement.deleteMany`, 1]),
+  // #1140 etappe 3a: den ene skriveren av hovedversjonen kurset viser. Kalles bare fra de to over: `syncModuleRequirements` (vakta hos
+  // kalleren av den) og `raiseModuleRequirementInCourse` (kursets versjon, VERSJONENE_A). Vakt for kallerne:
+  // test/participant-module-version-guard.test.js.
+  ...each(unntak(`${VERSJONENE_A}. Skriveren arver regelen fra de to kallerne`), [`${MV}#setShownModuleMajor courseModuleRequirement.updateMany`, 1]),
 
   // ── Import ──
   ...each(by(`${CI}#appendInactiveSectionVersion`), [`${CI}#appendInactiveSectionVersion courseSection.update`, 1], [`${CI}#appendInactiveSectionVersion courseSectionVersion.create`, 1], [`${CI}#appendInactiveSectionVersion sectionAsset.create`, 1]),

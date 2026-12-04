@@ -355,9 +355,12 @@ describe("#1151 arkivert er urørlig: hvert kall mot et arkivert element avvises
     const { moduleVersionId } = await moduleParts(module);
     await ok(post(M(module, "/archive")), "arkiver");
     await expect(publishModuleVersion(module, moduleVersionId, ADMIN["x-user-id"]!)).rejects.toMatchObject({ code: "module_archived" });
-    // Hovedversjon med et kursett som ikke stemmer: svaret er «arkivert», før kursene sammenlignes.
-    await expect(publishModuleVersioned(module, moduleVersionId, { userId: ADMIN["x-user-id"]!, roles: ["ADMINISTRATOR"] }, { moduleVersion: "major", expectedCourseIds: ["finnes-ikke"] }))
+    // Hovedversjon: svaret er «arkivert» (#1140 etappe 3a: modulsida sender bare valget for modulen).
+    await expect(publishModuleVersioned(module, moduleVersionId, { userId: ADMIN["x-user-id"]!, roles: ["ADMINISTRATOR"] }, { moduleVersion: "major" }))
       .rejects.toMatchObject({ code: "module_archived" });
+    // En gammel side med kursettet får «last siden på nytt» før låsen; den nye siden får så «arkivert». Ingenting skrives.
+    await expect(publishModuleVersioned(module, moduleVersionId, { userId: ADMIN["x-user-id"]!, roles: ["ADMINISTRATOR"] }, { moduleVersion: "major", expectedCourseIds: ["finnes-ikke"] }))
+      .rejects.toMatchObject({ code: "client_outdated" });
     expect((await prisma.module.findUniqueOrThrow({ where: { id: module }, select: { activeVersionId: true } })).activeVersionId).toBeNull();
   });
 

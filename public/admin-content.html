@@ -558,16 +558,13 @@
         <div id="dialogChoiceActions" class="dialog-actions"></div>
       </dialog>
 
-      <!-- #934 skive 5b: hoved eller mindre for modulen, og ved hoved ett valg per kurs med kursbevis. Vises bare når
-           bryteren er på; ellers spør siden som før. Lytterne står på dialogen, tekstene settes når den åpnes. -->
+      <!-- #934 skive 5b, #1140 etappe 3a: hoved eller mindre for modulen, og én setning om følgen (hvor mange kurs en mindre
+           versjon går til; at en hovedversjon ikke endrer noe kurs). Ingen valg per kurs. Lytterne står på dialogen, tekstene
+           settes når den åpnes. -->
       <dialog id="modulePublishDialog" aria-labelledby="modulePublishTitle">
         <h2 id="modulePublishTitle" class="dialog-title"></h2>
-        <div id="modulePublishNoticeHost"></div>
         <div id="modulePublishKind"></div>
-        <div id="modulePublishCoursesBlock" hidden>
-          <p id="modulePublishCoursesIntro" class="small"></p>
-          <div id="modulePublishCourses"></div>
-        </div>
+        <p id="modulePublishConsequence" class="small" aria-live="polite"></p>
         <div class="dialog-actions">
           <button type="button" id="modulePublishCancel" class="btn-secondary"></button>
           <button type="button" id="modulePublishConfirm" class="btn-primary"></button>

@@ -33,7 +33,7 @@ import {
 import { hashBlueprint } from "./blueprintHash.js";
 import { applyMinorVersionToCoursesContaining } from "../course/courseVersioning.js";
 import { clientOutdatedForVersionChoice } from "../course/modulePassSwitch.js";
-import type { ModuleVersionKind } from "./moduleVersioning.js";
+import { assertNotOlderMinorOfLine, type ModuleVersionKind } from "./moduleVersioning.js";
 import { moduleVersionText, type ModuleText } from "../content/moduleTitle.js";
 import { discardableDraft } from "../content/draftDiscard.js";
 
@@ -1336,7 +1336,8 @@ export async function publishModuleVersion(
   // versjon selv. Alle andre (modulens egen side, modulimport) gir kursene modulen ligger i en mindre versjon;
   // modulens eget hoved/mindre-valg per kurs kommer i skive 5.
   // #934 skive 5a-3: `moduleVersionKind` brukes bare av de nye endepunktene (`versionedPublishService.ts`), som står for kursene
-  // selv: versjonen, kravet og e-posten per kurs.
+  // selv. #1140 etappe 3: modulsida (`publishModuleVersioned`) gir en mindre versjon til kursene på linja med samme funksjon
+  // (`applyMinorVersionToCoursesContaining`), og en hovedversjon endrer ingen kurs.
   options?: { supersedesEarlierPasses?: boolean; courseVersionHandledByCaller?: boolean; moduleVersionKind?: ModuleVersionKind },
 ) {
   const now = new Date();
@@ -1354,6 +1355,9 @@ export async function publishModuleVersion(
     // Her i kommandoen, ikke i skriveren: skriveren er felles (gjenopprettingen med kurset bruker den også, etter at den har
     // nullstilt `archivedAt`, `restoreModuleWithCourse`), og vakta hører til de veiene en forfatter starter.
     await assertNotArchived(client, { type: "MODULE", id: moduleId });
+    // #1140 etappe 3 (avgjørelse 2): en eldre versjon i samme hovedversjon settes ikke live igjen; den gjenopprettes som ny
+    // versjon. Her, ikke i skriveren, av samme grunn som vakta over. Et nytt forsøk på den aktive setter ingenting live.
+    if (module.activeVersionId !== moduleVersionId) await assertNotOlderMinorOfLine(client, moduleId, moduleVersionId);
     const result = await createAdminContentWriter(client).publishModuleVersion(
       moduleId,
       moduleVersionId,

@@ -976,6 +976,9 @@ const expectedCourseIdsSchema = z.array(z.string().min(1)).max(1000);
 // Tallet dialogen viste per kurs, da forfatteren sa ja til e-post til mange (4b).
 const emailConfirmationsSchema = z.record(z.string().min(1), z.number().int().min(0));
 
+// #1140 etappe 3a: modulsida spør bare mindre eller hoved for modulen. Feltene per kurs godtas av skjemaet bare for å kunne svare en
+// gammel fane med `409 client_outdated` (`publishModuleVersioned`), i stedet for en 400 som ikke sier at siden må lastes på nytt.
+// Fjernes i 3d.
 export const publishModuleVersionedBodySchema = z
   .object({
     moduleVersion: versionChoiceSchema,
@@ -983,16 +986,7 @@ export const publishModuleVersionedBodySchema = z
     expectedCourseIds: expectedCourseIdsSchema.optional(),
     confirmEmailRecipients: emailConfirmationsSchema.optional(),
   })
-  .strict()
-  .superRefine((body, context) => {
-    if (body.moduleVersion === "major" && !body.expectedCourseIds) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["expectedCourseIds"], message: "A major version needs the courses the dialog showed." });
-    }
-    // Mindre for modulen er mindre i alle kurs. Et svar som sier noe annet, skal ikke forsvinne uten at noen sier fra.
-    if (body.moduleVersion === "minor" && Object.values(body.courseVersions ?? {}).includes("major")) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["courseVersions"], message: "A minor version of the module gives a minor version in every course." });
-    }
-  });
+  .strict();
 
 export const publishPendingVersionedBodySchema = z
   .object({

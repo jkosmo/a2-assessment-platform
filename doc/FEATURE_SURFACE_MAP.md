@@ -253,7 +253,7 @@ module_version_number_fixed` and `409 module_version_outdated`: texts in `partic
 
 | Way in | Switch on | Switch off / old server |
 |---|---|---|
-| Module page, «Publiser» (`admin-content-publish.js` `publishLatestDraftInBackground`) | `GET …/publish-preview-versioned` → `#modulePublishDialog` → `POST …/publish-versioned`. A version with a number, or the first publish: no question, sent as minor | The preview answers `409 module_versioning_not_active` or 404 → `passed-count` → #997 question → `POST …/publish` |
+| Module page, «Publiser» (`admin-content-publish.js` `publishLatestDraftInBackground`) | `GET …/publish-preview-versioned` → `#modulePublishDialog` → `POST …/publish-versioned`. A version with a number, or the first publish: no question, sent as minor. **From 2.207.0 (#1140 stage 3a) no course list:** only minor/major for the module and one sentence on the consequence (`#modulePublishConsequence`, from `coursesOnLine`/`coursesWithModule`); always asked when the module is in a course. Guard: `test/e2e/admin-content-module-publish-934-5b.spec.ts` | The preview answers `409 module_versioning_not_active` or 404 → `passed-count` → #997 question → `POST …/publish` |
 | Course, «Publiser nye versjoner» (`admin-content-courses.js` `openPendingPublishDialog`) | `affectedCourses` in `pending-versions` → one choice per course → `POST …/publish-pending-versioned` | No `affectedCourses` → old dialog → `POST …/publish-pending` |
 | Course, «Publiser kurs» (`commitCoursePublish`) | `409 course_publish_has_republished_modules` → explained, with the modules, and the dialog above opens | Never answered with the switch off |
 
@@ -1488,8 +1488,25 @@ nyeste. Et kurs viser modulens nyeste til det har låst en hovedversjon (`Course
 versjon. Forfatter- og administratorlesing (`adminFacing`), biblioteket, publisering og kalibrering ser modulens nyeste.
 `available` i kurset følger modulens aktive versjon.
 
-**Vakter:** `test/participant-module-version-guard.test.js` (ingen skriver låsen, én leser av den, de rå oppslagene har én
-kaller hver og går gjennom regelen, kurset følger med fra ruta). Leseren av kravet per kurs står i
+**Vendingen (#1140 etappe 3a, 2.207.0): én skriver, én leser.** Låsen skrives bare av `setShownModuleMajor` og leses bare av
+`findShownModuleMajors` (begge i `moduleVersioning.ts`). Veiene inn til skriveren:
+
+| Vei inn | Hvor | Hva låsen blir |
+|---|---|---|
+| Kursbyggeren legger til en modul | `PUT /api/admin/content/courses/:id/items` → `syncModuleRequirements` | modulens nyeste hovedversjon |
+| «Dupliser kurs» | `syncModuleRequirements` med `requirementsFrom` | kildekursets lås (ingen lås der: nyeste), aldri under kravet |
+| «Publiser nye versjoner» med hoved | `applyCourseVersionChange` → `raiseModuleRequirementInCourse` | den nye hovedversjonen, i samme skriving som kravet (heves aldri ned) |
+| Migreringen `20261204120000_course_module_shown_major_fill` | én gang, idempotent | den aktive versjonens hovedversjon, ellers den høyeste publiserte, aldri under kravet |
+
+Lesere utenom deltakerregelen: `filterCoursesOnModuleLine` (hvilke kurs en mindre versjon går til) og arven ved «Dupliser kurs».
+En **mindre** versjon fra modulsida, det gamle endepunktet, importen og kalibreringen går gjennom
+`applyMinorVersionToCoursesContaining` og når bare kurs på linja (eller uten lås). En **hoved**versjon fra modulsida endrer
+ingen kurs. En eldre mindre versjon i samme hovedversjon settes ikke live igjen (`assertNotOlderMinorOfLine`, kalt av
+kommandoen `publishModuleVersion`, ikke av skriveren, så gjenopprettingen virker som før). Gjennom rutene:
+`test/m2-module-publish-turn-1140-e3.test.ts`.
+
+**Vakter:** `test/participant-module-version-guard.test.js` (én skriver og én leser av låsen, med kallerne listet; de rå
+oppslagene har én kaller hver og går gjennom regelen, kurset følger med fra ruta). Leseren av kravet per kurs står i
 `test/content-lock-write-guard.test.js`. Regelen gjennom rutene: `test/m2-participant-module-version-1140.test.ts`.
 Deltakersiden: `test/e2e/participant-module-course-context-1140.spec.ts`.
 

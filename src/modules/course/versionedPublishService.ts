@@ -1,4 +1,5 @@
-// #934 skive 5a-3 (doc/DESIGN_934.md, «5a-3»): de to endepunktene der forfatteren svarer per kurs. Begge følger samme rekkefølge,
+// #934 skive 5a-3 (doc/DESIGN_934.md, «5a-3»): de to endepunktene der forfatteren svarte per kurs. #1140 etappe 3a: modulsida
+// spør ikke lenger per kurs (`publishModuleVersioned`, under). «Publiser nye versjoner» gjør det til 3b, og følger samme rekkefølge,
 // i én transaksjon:
 //   1. ta innholdslåsen eksklusivt, finn de berørte kursene, og les settet på nytt. Er det endret siden dialogen: 409;
 //   2. avgjør resultatet for hvert kurs med samme regel som `applyCourseVersionChange` (`resolveCourseVersionKind`);
@@ -22,9 +23,9 @@ import {
 } from "./coursePublishService.js";
 import {
   applyCourseVersionChange,
+  applyMinorVersionToCoursesContaining,
   coursesActorMayChoose,
   findAffectedCourses,
-  NO_SECTION_SNAPSHOT,
   resolveCourseVersionKind,
   type AffectedCourse,
   type CourseVersionBump,
@@ -32,6 +33,7 @@ import {
   type SectionSnapshot,
 } from "./courseVersioning.js";
 import { publishSection } from "./sectionCommands.js";
+import { clientOutdatedForVersionChoice } from "./modulePassSwitch.js";
 import { isTextOnlyChange } from "../adminContent/moduleTextOnlyChange.js";
 
 export type CourseVersionAnswers = Record<string, CourseVersionChoice>;
@@ -104,8 +106,14 @@ async function snapshotsOf(tx: ContentWriteTx, affected: AffectedCourse[]) {
 }
 
 /**
- * `POST …/module-versions/:id/publish-versioned`. Mindre for modulen: mindre i alle kurs, uten spørsmål. Hoved for modulen: svar
- * kreves for hvert kurs med kursbevis som avsenderen eier. Kravet heves bare i kursene som faktisk fikk hovedversjon.
+ * `POST …/module-versions/:id/publish-versioned`. #1140 etappe 3, vendingen (doc/design/PLAN_1140_E3.md, punkt 2): det deltakerne
+ * ser i et kurs, endres bare når noen publiserer kurset.
+ *   - Mindre for modulen: en mindre versjon til kursene som står på modulens nyeste hovedversjon, gjennom den ene veien
+ *     (`applyMinorVersionToCoursesContaining`). Kurs på en eldre hovedversjon er fryst og røres ikke.
+ *   - Hoved for modulen: modulen publiseres, og INGEN kurs endres: ingen kursversjon, intet krav hevet, ingen e-post. Kurseierne tar
+ *     den nye hovedversjonen i bruk selv (3b), og får beskjed (3c).
+ * Svarene per kurs fra før vendingen (`courseVersions`, `expectedCourseIds`, `confirmEmailRecipients`) kommer bare fra en gammel
+ * fane: `409 client_outdated`, og ingenting er skrevet. Uten den ville en forfatter trodd at hen hadde valgt for kursene.
  */
 export async function publishModuleVersioned(
   moduleId: string,
@@ -117,50 +125,28 @@ export async function publishModuleVersioned(
     expectedCourseIds?: string[];
     confirmEmailRecipients?: EmailConfirmations;
   },
-) {
+): Promise<{ moduleVersion: Awaited<ReturnType<typeof publishModuleVersion>>; courses: CoursePublishOutcome[] }> {
+  if (input.courseVersions !== undefined || input.expectedCourseIds !== undefined || input.confirmEmailRecipients !== undefined) {
+    throw clientOutdatedForVersionChoice({ moduleId });
+  }
   return runContentWrite(async (tx) => {
     const module = await tx.module.findUnique({ where: { id: moduleId }, select: { activeVersionId: true } });
     if (!module) throw new NotFoundError("Module", "module_not_found", "Module not found.");
     // #1151: en arkivert modul publiseres ikke. Ruta har sjekket det før låsen (`item_archived`); dette er svaret som gjelder.
     await assertNotArchived(tx, { type: "MODULE", id: moduleId });
-    const affected = await findAffectedCourses(tx, [{ moduleId }]);
     // #1177 skive 3 (spørsmål 2): bare tittelen eller beskrivelsen endret → alltid mindre, uansett hva som ble sendt.
     const textOnly = input.moduleVersion === "major" && (await isTextOnlyChange(tx, moduleId, moduleVersionId));
     const kind: ModuleVersionKind = textOnly ? "minor" : input.moduleVersion;
-    const major = kind === "major";
-    const given = input.courseVersions ?? {};
-    let answers = given;
-    if (major) {
-      const mayChoose = await coursesActorMayChoose(tx, affected, actor);
-      assertExpectedCourses(affected, input.expectedCourseIds ?? []);
-      assertAnswers(affected, given, mayChoose);
-      answers = answersWithOwnership(affected, given, mayChoose);
-    }
-    const snapshots = major ? await snapshotsOf(tx, affected) : new Map<string, SectionSnapshot>();
 
     const published = await publishModuleVersion(moduleId, moduleVersionId, actor.userId, tx, { moduleVersionKind: kind });
 
     // Et nytt forsøk på en versjon som alt er aktiv, setter ingenting live, så ingen kursversjon endres. Som hovedversjon når den
     // aldri hit: nummeret er gitt, og `publishModuleVersion` har avvist den.
-    const courses: CoursePublishOutcome[] = [];
-    if (module.activeVersionId === moduleVersionId) return { moduleVersion: published, courses };
-    for (const course of affected) {
-      const version = major
-        ? await applyCourseVersionChange(
-            tx,
-            course.courseId,
-            {
-              kind: "question",
-              answer: answers[course.courseId],
-              confirmEmailRecipients: input.confirmEmailRecipients?.[course.courseId],
-              raiseModules: [{ moduleId, major: published.versionMajor as number }],
-            },
-            snapshots.get(course.courseId) as SectionSnapshot,
-            actor.userId,
-          )
-        : await applyCourseVersionChange(tx, course.courseId, { kind: "minor" }, NO_SECTION_SNAPSHOT, actor.userId);
-      courses.push({ courseId: course.courseId, version });
-    }
+    if (module.activeVersionId === moduleVersionId) return { moduleVersion: published, courses: [] };
+    // En ny hovedversjon (2.0 og opp) endrer ingen kurs. Første publisering blir 1.0 uansett valget, og går til kursene som har
+    // modulen (de står på 1), som en mindre versjon.
+    if (kind === "major" && (published.versionMajor ?? 1) > 1) return { moduleVersion: published, courses: [] };
+    const courses = await applyMinorVersionToCoursesContaining(tx, { moduleId }, actor.userId);
     return { moduleVersion: published, courses };
   }, { timeout: PENDING_PUBLISH_TX_TIMEOUT_MS });
 }

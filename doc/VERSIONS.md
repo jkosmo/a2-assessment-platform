@@ -2,6 +2,89 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.207.0 - 2026-12-04
+
+**#1140 etappe 3a: vendingen. En ny versjon av en modul endrer ikke lenger kurs av seg selv.** Plan:
+`doc/design/PLAN_1140_E3.md`, punkt 1 og 2. Det deltakerne ser i et kurs, endres bare når noen publiserer kurset.
+
+> ⚠️ **Ikke til prod alene.** Prod får 3a–3c samlet (planen). Med 3a alene lover dialogen på modulsida en beskjed til
+> kurseierne (3c) og en «Ta i bruk» (3b) som ikke finnes: et kurs kan da bare få en ny hovedversjon ved omveier. Og «Publiser
+> nye versjoner» kan gi modulen hovedversjon fra ett kurs mens forfatterens eget kurs blir stående på den gamle (MÅ 3, i 3b).
+> Før prod: tellingene på stage-kopien (QA-porten: rader del 1 lager og deltakere som da blir ferdige; aktive eller publiserte
+> versjoner uten nummer; krav over den aktive versjonens hovedversjon; aktiv eldre enn høyeste mindre i linja).
+
+- **Hvert kurs står på en hovedversjon av hver modul.** Migreringen `20261204120000_course_module_shown_major_fill` (bare data,
+  kan kjøres flere ganger):
+  - Den lager en kravrad for hver modul i et kurs som manglet en. Krav og vist settes til modulens nåværende hovedversjon.
+  - Den fyller `shownModuleMajor` der feltet er tomt. Verdien er den aktive versjonens hovedversjon, ellers den som var aktiv
+    før arkiveringen, ellers den høyeste publiserte. Den blir aldri lavere enn kravet.
+  - Deltakerne ser det samme som før, men låst.
+- **Én skriver, én leser.**
+  - Feltet skrives bare av `setShownModuleMajor`. Den kalles fra `syncModuleRequirements`, slik at en ny modul i kurset får
+    nyeste hovedversjon og «Dupliser kurs» får kildekursets. Den kalles også fra `raiseModuleRequirementInCourse`, slik at
+    «Publiser nye versjoner» med hoved setter vist og krav i samme skriving. Feltet senkes aldri.
+  - Feltet leses bare av `findShownModuleMajors`.
+- **En modul publisert fra egen side:**
+  - En **mindre** versjon går til kursene på linja: kurs som viser samme hovedversjon, eller som ikke har låst noen. Det skjer
+    gjennom den ene veien `applyMinorVersionToCoursesContaining`. Den veien brukes også av det gamle endepunktet, importen og
+    kalibreringen.
+  - En **hoved**versjon endrer ingen kurs.
+  - Dialogen har ingen kursliste. Den sier i én setning hva valget betyr, og spør alltid når modulen ligger i et kurs.
+  - De gamle feltene per kurs gir `409 client_outdated`. Forhåndsvisningen svarer `coursesWithModule`, `coursesOnLine` og
+    `courses: []` i én utrulling.
+- **En eldre versjon i samme hovedversjon settes ikke live igjen** (`409 module_version_older_minor`). Sjekken ligger i
+  kommandoen `publishModuleVersion`, ikke i skriveren, så «Gjenopprett» med kurset virker som før. Å sende den aktive på nytt
+  avvises ikke.
+- **Valg planen ikke avgjorde** (prinsippet: det deltakerne ser i et kurs, endres bare når noen publiserer kurset):
+  - En kravrad uten lås, eller et kurs uten rad, regnes som «på linja», fordi den følger nyeste i dag. Gamle containere kan lage
+    slike rader under utrullingen.
+  - Linja for en mindre versjon er den aktive versjonens hovedversjon. Har den aktive ikke nummer, går den til alle kurs med
+    modulen, som før.
+  - Første publisering som hoved (blir 1.0) regnes som mindre for kursene. Det finnes ingen eldre linje å skille fra.
+  - `coursesWithModule` teller alle kurs med modulen, også upubliserte og arkiverte. Det er dem eierne skal få beskjed om i 3c.
+  - Dialogen spør også når modulen ikke ligger i noe kurs, men noen har bestått den. Valget endrer da bare nummeret.
+  - Migreringen bruker også `activeVersionIdBeforeArchive`, slik at en modul arkivert med kurset kommer tilbake på riktig linje.
+- **Tester:**
+  - Ny: `test/m2-module-publish-turn-1140-e3.test.ts` (12) prøver dette gjennom rutene:
+    - migreringen, med kontroll av at den kan kjøres på nytt;
+    - skriveren fra hver vei inn;
+    - mindre til kursene på linja, med kontrollkurs på en eldre linje der deltakeren fortsatt får 1.0;
+    - at hoved ikke endrer noe;
+    - avvisning av en eldre mindre versjon, med kontroller (den aktive sendt på nytt, gjenopprett-så-publiser,
+      avpubliser-så-publiser).
+  - Skrevet om: `test/m2-module-pass-per-course-934-5a3.test.ts` (52), e2e `admin-content-module-publish-934-5b.spec.ts` (29,
+    tre språk, 390/360 px) og vakta `participant-module-version-guard.test.js` (én skriver, én leser, kallerne listet).
+  - Oppdatert: `m2-module-credit-934-5a2`, `m2-module-version-text-1177`, `m2-archived-readonly-1151`, `unit/admin-content-service`,
+    `archived-is-readonly-guard`, `content-in-use-guard` (ny leser i `findModuleCourseReach`) og
+    `unit/module-pass-switch-934-5a3`.
+- **Mutasjoner** (seks, alle drept; hver fil gjenopprettet fra en kopi og sjekket mot den med hash):
+  1. Linjefilteret fjernet: drept av `turn-1140-e3` linje 278 og 302 (kurset på 1 fikk 1.2).
+  2. Tomt felt regnet som eldre linje: drept av linje 285 (forhåndsvisningen ga 2 på linja, ikke 3). Publiseringen og
+     forhåndsvisningen bruker samme filter.
+  3. Hoved endrer kurs igjen: drept av linje 333 (to kurs fikk versjon).
+  4. Skriveren hoppet over i `syncModuleRequirements`: åtte røde, blant dem linje 207 (PUT /items) og 223 («Dupliser kurs»).
+  5. Skriveren hoppet over i `raiseModuleRequirementInCourse`: 19 røde. CHECK-en gir 500, blant annet MÅ 2-testen (linje 232).
+  6. Sjekken for en eldre mindre versjon fjernet: drept av linje 366.
+- **Rotårsak etter første fulle runde:** elleve røde integrasjonstester i tre filer, alle i filene planen listet. Ti sendte de
+  gamle feltene per kurs. Én fikstur satte kravet til 7 uten låsen, og CHECK-en stoppet den: fiksturen sa ikke alt regelen leser
+  (punkt 4 i oppslagene). Én test (`5a2`, «tilbake til 1.0») festet regelen som avgjørelse 2 endrer, og er skrevet om til den
+  nye regelen med en kontroll for `module_version_number_fixed`.
+- **Kjente mangler:**
+  - «Publiser nye versjoner» (`publish-pending-versioned`) spør fortsatt per kurs og gir de ANDRE kursene med modulen en mindre
+    versjon, også kurs på en eldre linje. Deltakerne ser sin versjon, men kurset får et versjonsnummer uten endring. Svarer
+    eieren hoved for et annet kurs, heves kravet og låsen der. Rettes i 3b. («Publiser kurs» og den gamle `publish-pending` går
+    gjennom `applyMinorVersionToCoursesContaining` og når bare kursene på linja.)
+  - Teksten «Eierne av N kurs får beskjed» er ikke sann før 3c. På stage får ingen beskjed ennå.
+  - Under utrullingen kan en ny side mot en gammel server få `400` på hoved: den gamle krever `expectedCourseIds`. Da laster
+    forfatteren siden på nytt.
+  - Under utrullingen kan en gammel container som publiserer en hovedversjon treffe CHECK-en og svare 500. Ingenting blir skrevet.
+  - Et kurs med en rad uten lås følger nyeste ved en hovedversjon, uten ny kursversjon. Etter migreringen finnes slike rader
+    bare fra gamle containere under utrullingen.
+  - Den raske veien i deltakerregelen («ingen lås noe sted») forsvinner når alle rader har lås. Mål svartiden for modullista
+    på stage.
+- **Tilbakerulling:** koden til 2.206.x og `UPDATE "CourseModuleRequirement" SET "shownModuleMajor" = NULL;`. Da følger hvert
+  kurs modulens nyeste igjen, som før. Radene migreringen la til, kan stå; de er det `syncModuleRequirements` ville laget.
+
 ## 2.206.0 - 2026-12-04
 
 **Skillet endrer modultittelen i fila.** Bare skillet; plattformen er uendret.

@@ -62,6 +62,17 @@ spørsmålene som i hodet (fra 2.190.0).
 2. Klikk **Publiser** på den aktuelle versjonen
 3. Modulen får status «Publisert» og er nå synlig for deltakere
 
+**Mindre versjon eller hovedversjon (2.207.0).** Er modulen publisert før og ligger i et kurs, eller har noen bestått den,
+spør dialogen om dette er en mindre versjon eller en hovedversjon, og sier hva valget betyr for kursene:
+
+- **Mindre versjon** (rettelser og forbedringer) går til kursene som viser samme hovedversjon av modulen. Hvert av dem får en
+  ny mindre versjon. Et kurs som fortsatt viser en eldre hovedversjon, endres ikke.
+- **Hovedversjon** (nytt innhold deltakerne må ta) endrer ingen kurs. Kursene viser den versjonen de har, til eieren av
+  kurset tar den nye i bruk. Meldingen til kurseierne og knappen for å ta den i bruk kommer i en senere versjon.
+
+En eldre versjon i samme hovedversjon kan ikke settes live igjen når en nyere er publisert. Gjenopprett den som en ny versjon,
+og publiser den.
+
 **Avpublisere:**
 1. Finn publisert modul
 2. Klikk **Avpubliser**
