@@ -7,8 +7,10 @@ import { describe, expect, it } from "vitest";
 //   - #1140 etappe 3a (doc/design/PLAN_1140_E3.md, punkt 1): ÉN SKRIVER, ÉN LESER. `CourseModuleRequirement.shownModuleMajor`
 //     skrives bare av `setShownModuleMajor` og leses bare av `findShownModuleMajors`, begge i moduleVersioning.ts.
 //   - `findShownModuleMajors` kalles fra participantModuleVersion.ts (regelen) og, i moduleVersioning.ts, fra filteret for mindre
-//     versjoner (`filterCoursesOnModuleLine`) og arven ved «Dupliser kurs» (`syncModuleRequirements`). `setShownModuleMajor`
-//     kalles fra `syncModuleRequirements` og `raiseModuleRequirementInCourse`. Nye kallere står her med vilje (3b: «Ta i bruk»).
+//     versjoner (`filterCoursesOnModuleLine`), arven ved «Dupliser kurs» (`syncModuleRequirements`) og (3b) kursbyggerens
+//     oppslag av vist og nyeste hovedversjon (`findCourseModuleMajors`). `setShownModuleMajor` kalles fra
+//     `syncModuleRequirements`, `raiseModuleRequirementInCourse` og (3b) «Ta i bruk» (`adoptModuleMajorsInCourse`). Nye kallere
+//     står her med vilje.
 //   - Deltakerflyten henter modulens versjon bare gjennom to steder: moduleService.ts (lista og enkeltoppslaget, som sender
 //     svaret gjennom `withShownVersions`) og submissionService.ts (`versionToSubmitOn`). En ny kaller av de rå oppslagene
 //     ville gitt deltakeren modulens nyeste uansett hva kurset viser.
@@ -70,9 +72,9 @@ describe("#1140: vakt for hvilken modulversjon en deltaker får", () => {
   it("kallerne av skriveren og leseren er de som står her", () => {
     const text = textOf("modules/adminContent/moduleVersioning.ts");
     expect(filesWith(/\bsetShownModuleMajor\(/)).toEqual(["modules/adminContent/moduleVersioning.ts"]);
-    expect(callersIn(text, "setShownModuleMajor")).toEqual(["raiseModuleRequirementInCourse", "syncModuleRequirements"]);
+    expect(callersIn(text, "setShownModuleMajor")).toEqual(["adoptModuleMajorsInCourse", "raiseModuleRequirementInCourse", "syncModuleRequirements"]);
     expect(filesWith(/\bfindShownModuleMajors\(/)).toEqual(["modules/adminContent/moduleVersioning.ts", "modules/module/participantModuleVersion.ts"]);
-    expect(callersIn(text, "findShownModuleMajors")).toEqual(["filterCoursesOnModuleLine", "syncModuleRequirements"]);
+    expect(callersIn(text, "findShownModuleMajors")).toEqual(["filterCoursesOnModuleLine", "findCourseModuleMajors", "syncModuleRequirements"]);
   });
 
   it("KONTROLLCASE: `fnText` og `callersIn` finner noe å måle", () => {

@@ -1,23 +1,20 @@
-// 2.101.0: «publiser alle nye versjoner» i et kurs, med ETT svar på revisjonsspørsmålet.
-//
-// Produkteier, 2026-10-25: etter en kursoppdatering (#1095) ligger hver ny versjon klar som utkast,
-// og forfatteren måtte inn i hver modul for å publisere. Nå: ett spørsmål for alle, og «Er dette en
-// revisjon?» besvares samlet.
+// 2.101.0: «publiser alle nye versjoner» i et kurs, med ETT svar. #1140 etappe 3b: det er ikke lenger et eget steg. Forfatterens nye
+// versjoner i kurset står i kursdetaljen (`newVersions`) og går ut med kursets «Publiser» (`POST …/draft/publish`, uten utkast med
+// kursets teller), med kursets ene svar. Rutene `publish-pending` og `-versioned` svarer 409 client_outdated
+// (test/m2-module-pass-per-course-934-5a3.test.ts, «de gamle kontraktene»).
 //
 // Det testen måler, og hvorfor:
 //   - Nye versjoner på LEVENDE elementer er med. Kaskaden for kurspublisering (#734) så bare
 //     elementer som aldri var publisert — det var hullet.
-//   - (2026-11-08) #997-svaret er borte: det gjaldt bare med bryteren for #934 5a-3 av, og den har vært på i prod siden
-//     2026-11-06. Avkrysningen gir 409 (test/m2-module-pass-per-course-934-5a3.test.ts, «de gamle kontraktene»).
 //   - Det forfatteren så, er det som publiseres (409 ellers).
 //   - Alt eller ingenting: et element som mangler et språk, stopper alle.
 //   - Andres elementer publiseres ikke herfra.
-//   - Kaskadens forhåndsvisning er uendret: levende elementer med en ny versjon er ikke «upubliserte».
 
 import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
+import { courseRevision } from "./support/courseRevision.js";
 
 const L = (s: string) => JSON.stringify({ "en-GB": s, nb: s, nn: s });
 const bareBokmaal = (s: string) => JSON.stringify({ nb: s });
@@ -100,7 +97,7 @@ async function activeModuleVersion(moduleId: string) {
   return (await prisma.module.findUniqueOrThrow({ where: { id: moduleId }, select: { activeVersionId: true } })).activeVersionId;
 }
 
-describe("2.101.0 — publiser alle nye versjoner i et kurs", () => {
+describe("#1140 etappe 3b (fra 2.101.0) — de nye versjonene i et kurs går ut med kursets «Publiser»", () => {
   afterAll(async () => {
     await prisma.$disconnect();
   });
@@ -126,42 +123,47 @@ describe("2.101.0 — publiser alle nye versjoner i et kurs", () => {
     return { smo, section, tested, untested, foreign, courseId };
   }
 
-  it("lista viser nye versjoner på levende elementer, tallet for revisjonsspørsmålet, og andres elementer for seg", async () => {
-    const { smo, section, tested, untested, foreign, courseId } = await scenario();
+  const newVersionsIn = async (courseId: string, headers: Record<string, string>) => {
+    const res = await request(app).get(`/api/admin/content/courses/${courseId}`).set(headers);
+    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(200);
+    return res.body.course.newVersions;
+  };
+  const publishEdition = async (courseId: string, headers: Record<string, string>, body: Record<string, unknown>) =>
+    request(app).post(`/api/admin/content/courses/${courseId}/draft/publish`).set(headers)
+      .send({ loaded: { expectedRevision: await courseRevision(courseId) }, ...body });
 
-    const res = await request(app).get(`/api/admin/content/courses/${courseId}/pending-versions`).set(smo.headers);
-    expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(res.body.items.map((i: { id: string; versionId: string; isNew: boolean }) => [i.id, i.versionId, i.isNew])).toEqual([
+  it("kursdetaljen viser nye versjoner på levende elementer, og andres elementer for seg", async () => {
+    const { smo, section, tested, untested, foreign, courseId } = await scenario();
+    const shown = await newVersionsIn(courseId, smo.headers);
+    expect(shown.items.map((i: { id: string; versionId: string; isNew: boolean }) => [i.id, i.versionId, i.isNew])).toEqual([
       [section.sectionId, section.v2Id, false],
       [tested.moduleId, tested.v2Id, false],
       [untested.moduleId, untested.v2Id, false],
     ]);
-    expect(res.body.notOwnedItems.map((i: { id: string }) => i.id)).toEqual([foreign.moduleId]);
-    expect(res.body).toMatchObject({ publishable: true, passedTotal: 1, modulesWithPasses: 1 });
+    expect(shown.leftOut.map((i: { id: string; reason: string }) => [i.id, i.reason])).toEqual([[foreign.moduleId, "not_owned"]]);
+    expect(shown.publishable).toBe(true);
 
-    // Kaskadens forhåndsvisning er uendret: kurset er publisert, og levende elementer er ikke «upubliserte».
+    // Kaskadens forhåndsvisning lister dem også nå, merket som nye versjoner (de går ut med kurset).
     const preview = await request(app).get(`/api/admin/content/courses/${courseId}/publish-preview`).set(smo.headers);
     expect(preview.status).toBe(200);
-    expect(preview.body).toMatchObject({ allPublished: true, unpublishedItems: [] });
+    expect(preview.body.unpublishedItems.map((i: { id: string; newVersion?: boolean }) => [i.id, i.newVersion])).toEqual([
+      [section.sectionId, true],
+      [tested.moduleId, true],
+      [untested.moduleId, true],
+    ]);
   });
 
   it("et annet sett enn det forfatteren så, gir 409 og publiserer ingenting", async () => {
     const { smo, section, tested, courseId } = await scenario();
-    const res = await request(app)
-      .post(`/api/admin/content/courses/${courseId}/publish-pending`)
-      .set(smo.headers)
-      .send({ versionIds: [section.v2Id, tested.v2Id], supersedesEarlierPasses: false });
+    const res = await publishEdition(courseId, smo.headers, { versionIds: [section.v2Id, tested.v2Id] });
     expect(res.status, JSON.stringify(res.body)).toBe(409);
     expect(res.body.error).toBe("pending_versions_changed");
     expect(await activeSectionVersion(section.sectionId)).toBe(section.v1Id);
   });
 
-  it("«nei, ikke en revisjon»: alt eget publiseres, beståtten står, andres modul er urørt", async () => {
+  it("alt eget publiseres, beståtten står, og andres modul er urørt", async () => {
     const { smo, section, tested, untested, foreign, courseId } = await scenario();
-    const res = await request(app)
-      .post(`/api/admin/content/courses/${courseId}/publish-pending`)
-      .set(smo.headers)
-      .send({ versionIds: [section.v2Id, tested.v2Id, untested.v2Id], supersedesEarlierPasses: false });
+    const res = await publishEdition(courseId, smo.headers, { versionIds: [section.v2Id, tested.v2Id, untested.v2Id] });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     expect(res.body.publishedItems).toHaveLength(3);
     expect(await activeSectionVersion(section.sectionId)).toBe(section.v2Id);
@@ -177,8 +179,7 @@ describe("2.101.0 — publiser alle nye versjoner i et kurs", () => {
     expect(cert.status).toBe("ACTIVE");
 
     // Ingenting igjen å publisere for denne forfatteren.
-    const after = await request(app).get(`/api/admin/content/courses/${courseId}/pending-versions`).set(smo.headers);
-    expect(after.body.items).toEqual([]);
+    expect((await newVersionsIn(courseId, smo.headers)).items).toEqual([]);
   });
 
   it("alt eller ingenting: en seksjon som mangler et språk, stopper alle", async () => {
@@ -191,31 +192,25 @@ describe("2.101.0 — publiser alle nye versjoner i et kurs", () => {
     await own(smo.id, "SECTION", section.sectionId);
     await own(smo.id, "MODULE", module.moduleId);
 
-    const list = await request(app).get(`/api/admin/content/courses/${courseId}/pending-versions`).set(smo.headers);
-    expect(list.body.publishable).toBe(false);
-    const blocked = list.body.items.find((i: { id: string }) => i.id === section.sectionId);
+    const shown = await newVersionsIn(courseId, smo.headers);
+    expect(shown.publishable).toBe(false);
+    const blocked = shown.items.find((i: { id: string }) => i.id === section.sectionId);
     expect(blocked.publishable).toBe(false);
     expect(blocked.blockers[0]).toMatchObject({ code: "translation_incomplete" });
 
-    const res = await request(app)
-      .post(`/api/admin/content/courses/${courseId}/publish-pending`)
-      .set(smo.headers)
-      .send({ versionIds: [section.v2Id, module.v2Id] });
+    const res = await publishEdition(courseId, smo.headers, { versionIds: [section.v2Id, module.v2Id] });
     expect(res.status, JSON.stringify(res.body)).toBe(422);
     expect(res.body.error).toBe("course_pending_blocked");
     expect(await activeSectionVersion(section.sectionId)).toBe(section.v1Id);
     expect(await activeModuleVersion(module.moduleId)).toBe(module.v1Id);
   });
 
-  it("bare kursets eier: en annen fagansvarlig får 403 både på lista og publiseringen", async () => {
+  it("bare kursets eier: en annen fagansvarlig ser ingen nye versjoner, og får 403 på publiseringen", async () => {
     const { section, tested, untested, courseId } = await scenario();
     const stranger = await smoUser(`stranger-${Date.now()}-${seq++}`);
-    const list = await request(app).get(`/api/admin/content/courses/${courseId}/pending-versions`).set(stranger.headers);
-    expect(list.status).toBe(403);
-    const res = await request(app)
-      .post(`/api/admin/content/courses/${courseId}/publish-pending`)
-      .set(stranger.headers)
-      .send({ versionIds: [section.v2Id, tested.v2Id, untested.v2Id], supersedesEarlierPasses: false });
+    expect(await newVersionsIn(courseId, stranger.headers)).toBeNull();
+    const res = await publishEdition(courseId, stranger.headers, { versionIds: [section.v2Id, tested.v2Id, untested.v2Id] });
     expect(res.status).toBe(403);
+    expect(await activeSectionVersion(section.sectionId)).toBe(section.v1Id);
   });
 });

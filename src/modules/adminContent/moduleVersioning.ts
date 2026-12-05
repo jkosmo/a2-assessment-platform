@@ -251,8 +251,8 @@ export async function raiseModuleRequirementInCourse(locked: ContentWriteTx, cou
  * modulen. Løfter bare: et tomt felt (rad fra en gammel container under utrullingen, eller nettopp laget) eller en lavere verdi
  * settes til `major`; en høyere står. Kalleren sørger for at `major` er minst kravet (CHECK-en i databasen sier det samme).
  *
- * Kalles fra `syncModuleRequirements` (ny modul i kurset: modulens nåværende hovedversjon, eller kildens ved «Dupliser kurs»)
- * og `raiseModuleRequirementInCourse` (kurset fikk hovedversjon på grunn av modulen). 3b legger til «Ta i bruk».
+ * Kalles fra `syncModuleRequirements` (ny modul i kurset: modulens nåværende hovedversjon, eller kildens ved «Dupliser kurs»),
+ * `raiseModuleRequirementInCourse` (kurset fikk hovedversjon på grunn av modulen) og (3b) `adoptModuleMajorsInCourse` («Ta i bruk»).
  * Vakt: test/participant-module-version-guard.test.js.
  */
 export async function setShownModuleMajor(locked: ContentWriteTx, courseId: string, entries: Array<{ moduleId: string; major: number }>): Promise<void> {
@@ -284,6 +284,102 @@ export async function findShownModuleMajors(
     select: { courseId: true, moduleId: true, shownModuleMajor: true },
   });
   return rows.flatMap((row) => (row.shownModuleMajor === null ? [] : [{ courseId: row.courseId, moduleId: row.moduleId, shownModuleMajor: row.shownModuleMajor }]));
+}
+
+/**
+ * #1140 etappe 3b (punkt 3): modulens nyeste hovedversjon som har vært ute (den høyeste med nummer; nummer gis bare ved
+ * publisering). Ren lesing, for kursbyggerens rader og settet av nye versjoner. En modul som aldri har vært ute, mangler i svaret.
+ */
+export async function findNewestModuleMajors(client: Pick<DbTransactionClient, "moduleVersion">, moduleIds: string[]): Promise<Map<string, number>> {
+  if (moduleIds.length === 0) return new Map();
+  const rows = await client.moduleVersion.groupBy({
+    by: ["moduleId"],
+    where: { moduleId: { in: [...new Set(moduleIds)] }, versionMajor: { not: null } },
+    _max: { versionMajor: true },
+  });
+  return new Map(rows.flatMap((row) => (row._max.versionMajor === null ? [] : [[row.moduleId, row._max.versionMajor] as const])));
+}
+
+/** Hovedversjonen kurset står på av modulen (`null`: følger nyeste, ingen lås), og den nyeste som finnes. */
+export type CourseModuleMajor = { shownMajor: number | null; newestMajor: number | null };
+
+/**
+ * #1140 etappe 3b (punkt 3): for kursbyggerens rader og «Ta i bruk». Leser den viste gjennom den ene leseren.
+ */
+export async function findCourseModuleMajors(
+  client: Pick<DbTransactionClient, "courseModuleRequirement" | "moduleVersion">,
+  courseId: string,
+  moduleIds: string[],
+): Promise<Map<string, CourseModuleMajor>> {
+  const out = new Map<string, CourseModuleMajor>();
+  if (moduleIds.length === 0) return out;
+  const shown = new Map((await findShownModuleMajors(client, { moduleIds, courseIds: [courseId] })).map((row) => [row.moduleId, row.shownModuleMajor]));
+  const newest = await findNewestModuleMajors(client, moduleIds);
+  for (const moduleId of moduleIds) out.set(moduleId, { shownMajor: shown.get(moduleId) ?? null, newestMajor: newest.get(moduleId) ?? null });
+  return out;
+}
+
+/** «Ta i bruk» som ikke kan gjøres: lavere enn kurset står på, eller høyere enn den nyeste publiserte. */
+export type ModuleMajorProblem = { moduleId: string; title: string | null; major: number; shownMajor: number; newestMajor: number; reason: "lower" | "too_high" };
+
+/**
+ * #1140 etappe 3b (punkt 3): regelen for `shownMajor` i elementlista. Bare opp, og ikke høyere enn modulens nyeste publiserte
+ * hovedversjon. Grunnlinja er det kurset står på nå; en modul uten lås (eller ny i kurset) følger nyeste, så der er grunnlinja den
+ * nyeste. Svarer med problemene, eller en tom liste. Ren lesing: lagringen av utkastet sjekker med denne, og skrivingen
+ * (`adoptModuleMajorsInCourse`) sjekker det samme på nytt under låsen.
+ */
+export async function findModuleMajorProblems(
+  client: Pick<DbTransactionClient, "courseModuleRequirement" | "moduleVersion" | "module">,
+  courseId: string,
+  entries: Array<{ moduleId: string; major: number }>,
+): Promise<ModuleMajorProblem[]> {
+  if (entries.length === 0) return [];
+  const majors = await findCourseModuleMajors(client, courseId, entries.map((entry) => entry.moduleId));
+  const problems: Array<Omit<ModuleMajorProblem, "title">> = [];
+  for (const { moduleId, major } of entries) {
+    const known = majors.get(moduleId);
+    const newestMajor = known?.newestMajor ?? 1;
+    const shownMajor = known?.shownMajor ?? newestMajor;
+    if (major < shownMajor) problems.push({ moduleId, major, shownMajor, newestMajor, reason: "lower" });
+    else if (major > newestMajor) problems.push({ moduleId, major, shownMajor, newestMajor, reason: "too_high" });
+  }
+  if (problems.length === 0) return [];
+  const titles = new Map((await client.module.findMany({ where: { id: { in: problems.map((p) => p.moduleId) } }, select: { id: true, title: true } })).map((row) => [row.id, row.title]));
+  return problems.map((problem) => ({ ...problem, title: titles.get(problem.moduleId) ?? null }));
+}
+
+/** `400 course_item_major_invalid`, med navnene, så forfatteren vet hvilken modul det gjelder. */
+export function moduleMajorInvalidError(problems: ModuleMajorProblem[]) {
+  return new AppError(
+    "course_item_major_invalid",
+    400,
+    "A course can only take a newer major version of a module into use, and only one that has been published. Nothing was saved.",
+    { items: problems },
+  );
+}
+
+/**
+ * #1140 etappe 3b (punkt 3): «Ta i bruk». Kurset går over til en nyere hovedversjon av modulene. Kalles der elementene skrives
+ * (`writeCourseItemRows`, etter `syncModuleRequirements`), i samme transaksjon, under innholdslåsen. Regelen sjekkes her på nytt
+ * (`findModuleMajorProblems`): en feil gir `400 course_item_major_invalid`, og ingenting er skrevet (transaksjonen rulles tilbake).
+ * Svarer med modulene kurset faktisk gikk opp på: de som var låst på en lavere hovedversjon. En rad uten lås følger alt nyeste; den
+ * låses, men det er ingen endring for deltakerne.
+ */
+export async function adoptModuleMajorsInCourse(
+  locked: ContentWriteTx,
+  courseId: string,
+  entries: Array<{ moduleId: string; major: number }>,
+): Promise<Array<{ moduleId: string; major: number }>> {
+  if (entries.length === 0) return [];
+  const problems = await findModuleMajorProblems(locked, courseId, entries);
+  if (problems.length > 0) throw moduleMajorInvalidError(problems);
+  const before = await findCourseModuleMajors(locked, courseId, entries.map((entry) => entry.moduleId));
+  const adopted = entries.filter(({ moduleId, major }) => {
+    const shown = before.get(moduleId)?.shownMajor ?? null;
+    return shown !== null && major > shown;
+  });
+  await setShownModuleMajor(locked, courseId, entries);
+  return adopted;
 }
 
 /**

@@ -40,11 +40,11 @@ async function claimRevisionForItemWrite(client: ContentWriteTx, courseId: strin
   await claimCourseRevision(client, courseId, revision?.expected);
 }
 import { createCourseRepository } from "./courseRepository.js";
-import { syncModuleRequirements } from "../adminContent/moduleVersioning.js";
+import { adoptModuleMajorsInCourse, findModuleMajorProblems, moduleMajorInvalidError, syncModuleRequirements } from "../adminContent/moduleVersioning.js";
 
 // #934 skive 3: kursets innhold er rekkefølgen av moduler og seksjoner. Diskusjonsbryteren per element er
 // ikke innhold — å slå den av eller på gir ingen ny versjon.
-function itemSequenceKey(rows: Array<{ itemType: string; moduleId: string | null; sectionId: string | null }>) {
+function itemSequenceKey(rows: ReadonlyArray<{ itemType: string; moduleId: string | null; sectionId: string | null }>) {
   return rows.map((r) => `${r.itemType}:${r.itemType === "MODULE" ? r.moduleId : r.sectionId}`).join("|");
 }
 
@@ -177,19 +177,22 @@ export async function createCourse(input: {
   return tx ? run(tx) : runContentWrite(run);
 }
 
+/** Kursets felt slik `updateCourse` og publiseringen av kurset tar dem imot. Utelatt felt = urørt. */
+export type CourseFieldsInput = {
+  title?: string;
+  description?: string | null;
+  certificationLevel?: string | null;
+  enrollmentPolicy?: "OPEN" | "RESTRICTED";
+  discussionsEnabled?: boolean;
+  discussionOwnerNotifications?: boolean;
+  sortOrder?: number | null;
+  /** 2.102.0: satt = kursets tema blir nøyaktig disse; utelatt = urørt. */
+  themeIds?: string[];
+};
+
 export async function updateCourse(
   courseId: string,
-  input: {
-    title?: string;
-    description?: string | null;
-    certificationLevel?: string | null;
-    enrollmentPolicy?: "OPEN" | "RESTRICTED";
-    discussionsEnabled?: boolean;
-    discussionOwnerNotifications?: boolean;
-    sortOrder?: number | null;
-    /** 2.102.0: satt = kursets tema blir nøyaktig disse; utelatt = urørt. */
-    themeIds?: string[];
-  },
+  input: CourseFieldsInput,
   actorId?: string,
   // #934 skive 3: kursskjemaet lagrer navnet og innholdet i ÉN lagring. Med `items` skrives innholdet i samme
   // transaksjon, med forfatterens svar (`version`), og serveren avgjør versjonen én gang: endret innhold gir
@@ -198,54 +201,78 @@ export async function updateCourse(
   // kurset: `409 course_changed`, og ingenting er skrevet. Rutene krever den (en gammel fane sender den ikke).
   // #934 skive 4b: `confirmEmailRecipients` — tallet dialogen viste da forfatteren sa ja til e-post til mange
   // (se `applyCourseVersionChange`).
-  // #1140 etappe 2: `publishingDraft` settes bare når utkastet til kurset publiseres (`publishCourseDraft`, courseDraft.ts).
-  // Da skrives utkastet til kurset med denne funksjonen, og låsen som utkastet selv gir, gjelder ikke.
-  options?: { items?: CourseItemInput[]; version?: CourseVersionChoice; expectedRevision?: number; confirmEmailRecipients?: number; publishingDraft?: boolean },
-  // #1140 etappe 2: publiseringen av utkastet holder alt innholdslåsen og sender transaksjonen sin, som `setCourseItems`.
+  // #1140 etappe 3b: publiseringen av utkastet går ikke lenger hit, men til `writeCourseEditionFields` (under), som lar versjonen stå.
+  options?: { items?: CourseItemInput[]; version?: CourseVersionChoice; expectedRevision?: number; confirmEmailRecipients?: number },
+  // «Døp om» holder alt innholdslåsen og sender transaksjonen sin, som `setCourseItems`.
   lockedTx?: ContentWriteTx,
 ) {
-  // #805: a course-metadata edit is a state change and must leave a trail. Record which fields changed.
   // #803: update + audit commit atomically.
   // #934 skive 4a: innholdslåsen først; telleren og alt annet sjekkes etter den, før noe skrives.
   const run = async (tx: ContentWriteTx) => {
-    const { themeIds, ...fields } = input;
-    const previous = await tx.course.findUnique({ where: { id: courseId }, select: { title: true, description: true } });
-    if (!previous) throw new NotFoundError("Course", "course_not_found", "Course not found.");
-    await claimCourseRevision(tx, courseId, options?.expectedRevision, { publishingDraft: options?.publishingDraft });
-    let course = await tx.course.update({ where: { id: courseId }, data: fields });
-    const itemsBump = options?.items
-      ? await writeCourseItems(tx, courseId, options.items, {
-          actorId,
-          versionRequest: { kind: "question", answer: options.version, confirmEmailRecipients: options.confirmEmailRecipients },
-        })
-      : null;
+    // #934 skive 3: øyeblikksbildet FØR noe skrives (bare lista kan gi en hovedversjon).
+    const snapshot = options?.items ? await createCourseRepository(tx).snapshotContent(courseId) : NO_SECTION_SNAPSHOT;
+    const written = await writeCourseEditionFields(tx, courseId, input, actorId, { items: options?.items, expectedRevision: options?.expectedRevision });
+    let itemsBump: CourseVersionBump | null = null;
+    if (written.items && (written.items.sequenceChanged || written.items.adopted.length > 0)) {
+      itemsBump = await applyCourseVersionChange(
+        tx,
+        courseId,
+        { kind: "question", answer: options?.version, confirmEmailRecipients: options?.confirmEmailRecipients, raiseModules: written.items.adopted },
+        snapshot,
+        actorId,
+      );
+    }
     // #934 skive 3: navn eller beskrivelse endret på et kurs som har vært ute er en mindre versjon
     // (produkteier 2026-11-01: «endrer ikke kravet»). Ingen spørsmål — og ingen ekstra økning når innholdet
     // i samme lagring allerede ga versjonen. Nivå, tilgang, diskusjon, plassering og tema er innstillinger,
     // ikke innhold, og gir ingen ny versjon.
-    const textChanged =
-      ((fields.title !== undefined && !sameLocalizedText(fields.title, previous.title)) ||
-        (fields.description !== undefined && !sameLocalizedText(fields.description, previous.description)));
-    const textBump = textChanged && !itemsBump ? await applyCourseVersionChange(tx, courseId, { kind: "minor" }, NO_SECTION_SNAPSHOT, actorId) : null;
+    const textBump = written.textChanged && !itemsBump ? await applyCourseVersionChange(tx, courseId, { kind: "minor" }, NO_SECTION_SNAPSHOT, actorId) : null;
     // Svaret skal vise versjonen etter økningen, ikke raden fra før den.
-    if (itemsBump || textBump) course = await tx.course.findUniqueOrThrow({ where: { id: courseId } });
-    if (themeIds !== undefined) await setCourseThemes(tx, courseId, themeIds);
-    await recordAuditEvent(
-      {
-        entityType: auditEntityTypes.course,
-        entityId: courseId,
-        action: auditActions.course.updated,
-        actorId,
-        metadata: {
-          courseId,
-          changedFields: Object.keys(input).filter((key) => input[key as keyof typeof input] !== undefined),
-        },
-      },
-      tx,
-    );
-    return course;
+    return itemsBump || textBump ? tx.course.findUniqueOrThrow({ where: { id: courseId } }) : written.course;
   };
   return lockedTx ? run(lockedTx) : runContentWrite(run);
+}
+
+/**
+ * Skriver kursets felt, tema og (med `items`) elementlista, og tar telleren, UTEN å røre kursets versjon. Svarer med hva som ble
+ * endret: lista (`items`, se `CourseItemsChange`) og om navnet eller beskrivelsen er endret (`textChanged`). `updateCourse` avgjør
+ * versjonen etterpå; publiseringen av kurset (`publishCourseEdition`) gjør det én gang for alt som går ut (#1140 etappe 3b).
+ *
+ * #1140 etappe 2: `publishingDraft` settes bare når utkastet til kurset publiseres (`publishCourseEdition`). Da gjelder ikke låsen
+ * som utkastet selv gir.
+ */
+export async function writeCourseEditionFields(
+  tx: ContentWriteTx,
+  courseId: string,
+  input: CourseFieldsInput,
+  actorId: string | undefined,
+  options: { items?: CourseItemInput[]; expectedRevision?: number; publishingDraft?: boolean },
+) {
+  const { themeIds, ...fields } = input;
+  const previous = await tx.course.findUnique({ where: { id: courseId }, select: { title: true, description: true } });
+  if (!previous) throw new NotFoundError("Course", "course_not_found", "Course not found.");
+  await claimCourseRevision(tx, courseId, options.expectedRevision, { publishingDraft: options.publishingDraft });
+  const course = await tx.course.update({ where: { id: courseId }, data: fields });
+  const items = options.items ? await writeCourseItemRows(tx, courseId, options.items, { actorId }) : null;
+  const textChanged =
+    (fields.title !== undefined && !sameLocalizedText(fields.title, previous.title)) ||
+    (fields.description !== undefined && !sameLocalizedText(fields.description, previous.description));
+  if (themeIds !== undefined) await setCourseThemes(tx, courseId, themeIds);
+  // #805: a course-metadata edit is a state change and must leave a trail. Record which fields changed.
+  await recordAuditEvent(
+    {
+      entityType: auditEntityTypes.course,
+      entityId: courseId,
+      action: auditActions.course.updated,
+      actorId,
+      metadata: {
+        courseId,
+        changedFields: Object.keys(input).filter((key) => input[key as keyof typeof input] !== undefined),
+      },
+    },
+    tx,
+  );
+  return { course, items, textChanged };
 }
 
 // #934 skive 4a: `publishCourse` publiserer bare kursraden. Ruta og kaskaden kaller den inne i
@@ -496,7 +523,8 @@ export async function duplicateCourse(sourceCourseId: string, actorId: string) {
 }
 
 export type CourseItemInput =
-  | { type: "MODULE"; moduleId: string; discussionsEnabled?: boolean }
+  // #1140 etappe 3b: `shownMajor` er «Ta i bruk» (courseSchemas.ts). Utelatt = som nå.
+  | { type: "MODULE"; moduleId: string; discussionsEnabled?: boolean; shownMajor?: number }
   | { type: "SECTION"; sectionId: string; discussionsEnabled?: boolean };
 
 // Sets the full ordered sequence of a course's items — modules and learning
@@ -577,8 +605,27 @@ async function relinkItemThreads(
 }
 
 /**
+ * #1140 etappe 3b: hva en skriving av elementlista endret i innholdet. `sequenceChanged`: rekkefølgen av moduler og seksjoner.
+ * `adopted`: modulene kurset tok en nyere hovedversjon av i bruk («Ta i bruk»). Begge er endret innhold (versjonsspørsmålet).
+ */
+export type CourseItemsChange = { sequenceChanged: boolean; adopted: Array<{ moduleId: string; major: number }> };
+
+/** Regelen for `shownMajor` i en liste, uten å skrive: lagringen av utkastet kaller den, så feilen kommer ved lagring. */
+export async function assertCourseItemMajorsAllowed(client: ContentWriteTx, courseId: string, items: CourseItemInput[]): Promise<void> {
+  const problems = await findModuleMajorProblems(client, courseId, requestedMajors(items));
+  if (problems.length > 0) throw moduleMajorInvalidError(problems);
+}
+
+function requestedMajors(items: CourseItemInput[]): Array<{ moduleId: string; major: number }> {
+  return items.flatMap((item) => (item.type === "MODULE" && item.shownMajor !== undefined ? [{ moduleId: item.moduleId, major: item.shownMajor }] : []));
+}
+
+/**
  * Skriver kursets elementer og avgjør versjonen. Kalles bare med låst klient, etter at telleren er tatt
  * (`setCourseItems`, og `updateCourse` som tar telleren selv).
+ *
+ * #1140 etappe 3b: en hovedversjon tatt i bruk er endret innhold, som en endret liste. Med hovedversjon av kurset heves kravet for
+ * de modulene (`raiseModules`); med mindre står kravet (produkteier 2026-11-30, svar 1 og 5).
  */
 async function writeCourseItems(
   client: ContentWriteTx,
@@ -586,16 +633,35 @@ async function writeCourseItems(
   items: CourseItemInput[],
   options?: { actorId?: string; agent?: AgentAuthoringContext; versionRequest?: CourseVersionRequest; requirementsFrom?: string },
 ): Promise<CourseVersionBump | null> {
+  // #934 skive 3: øyeblikksbildet tas FØR noe skrives.
+  const snapshot = await createCourseRepository(client).snapshotContent(courseId);
+  const change = await writeCourseItemRows(client, courseId, items, options);
+  if (!change.sequenceChanged && change.adopted.length === 0) return null;
+  const request = options?.versionRequest ?? { kind: "question" };
+  const withAdopted: CourseVersionRequest = request.kind === "question" && change.adopted.length > 0
+    ? { ...request, raiseModules: [...(request.raiseModules ?? []), ...change.adopted] }
+    : request;
+  return applyCourseVersionChange(client, courseId, withAdopted, snapshot, options?.actorId);
+}
+
+/**
+ * Skriver elementradene, kravene og «Ta i bruk», uten å røre kursets versjon. Svarer med hva som ble endret. `writeCourseItems`
+ * og publiseringen av kurset (`publishCourseEdition`, som avgjør versjonen én gang for alt som går ut) kaller den.
+ */
+export async function writeCourseItemRows(
+  client: ContentWriteTx,
+  courseId: string,
+  items: CourseItemInput[],
+  options?: { actorId?: string; agent?: AgentAuthoringContext; requirementsFrom?: string },
+): Promise<CourseItemsChange> {
   const { moduleIds, sectionIds } = assertNoDuplicateCourseItems(items);
   await assertContentUsableInCourse(client, { moduleIds, sectionIds });
 
   // #502: CourseItem er eneste sannhetskilde — ingen dual-write til CourseModule lenger.
   {
-    // #934 skive 3: det som gjaldt FØR endringen, lest i samme transaksjon som den skrives. Er kurset
-    // publisert og innholdet endret, øker versjonen her — med seksjonsversjonene fra før som øyeblikksbilde.
+    // #934 skive 3: det som gjaldt FØR endringen, lest i samme transaksjon som den skrives.
     const repo = createCourseRepository(client);
     const previous = await repo.findAllCourseItems(courseId);
-    const snapshot = await repo.snapshotContent(courseId);
     // 2.192.0 (QA-porten): elementene slettes og lages på nytt, og en tråd på en seksjon eller modul mistet elementet sitt
     // (`DiscussionThread.courseItem` er `SetNull`) og havnet på kursets tavle — ved hver lagring av kurset og hver publisering av
     // et utkast. Trådene noteres her og får elementet med samme modul eller seksjon tilbake under, med sitt eget `updatedAt` (ellers
@@ -622,6 +688,8 @@ async function writeCourseItems(
     if (linkedThreads.length > 0) await relinkItemThreads(client, courseId, previous, linkedThreads);
     // #934 skive 5a-2: krav for nye moduler, sletting for dem som er tatt ut, i samme transaksjon som elementene.
     await syncModuleRequirements(client, courseId, { requirementsFrom: options?.requirementsFrom });
+    // #1140 etappe 3b: «Ta i bruk», etter at nye moduler har fått rad. Regelen sjekkes på nytt her, under låsen.
+    const adopted = await adoptModuleMajorsInCourse(client, courseId, requestedMajors(items));
     await client.course.update({ where: { id: courseId }, data: { updatedAt: new Date() } });
     // #803: itemsUpdated audit commits atomically with the item rewrite.
     await recordAuditEvent(
@@ -634,14 +702,21 @@ async function writeCourseItems(
       },
       client,
     );
-    const next = items.map((item) => ({
-      itemType: item.type,
-      moduleId: item.type === "MODULE" ? item.moduleId : null,
-      sectionId: item.type === "SECTION" ? item.sectionId : null,
-    }));
-    if (itemSequenceKey(previous) === itemSequenceKey(next)) return null;
-    return applyCourseVersionChange(client, courseId, options?.versionRequest ?? { kind: "question" }, snapshot, options?.actorId);
+    return { sequenceChanged: courseItemSequenceChanged(previous, items), adopted };
   }
+}
+
+/** Er rekkefølgen av moduler og seksjoner en annen enn radene kurset har? Diskusjonsbryteren og `shownMajor` teller ikke her. */
+export function courseItemSequenceChanged(
+  previous: ReadonlyArray<{ itemType: string; moduleId: string | null; sectionId: string | null }>,
+  items: CourseItemInput[],
+): boolean {
+  const next = items.map((item) => ({
+    itemType: item.type,
+    moduleId: item.type === "MODULE" ? item.moduleId : null,
+    sectionId: item.type === "SECTION" ? item.sectionId : null,
+  }));
+  return itemSequenceKey(previous) !== itemSequenceKey(next);
 }
 
 // Legacy modules-only setter (import + admin PUT /modules). #502: skriver nå CourseItem MODULE-

@@ -326,7 +326,7 @@ test.describe("#1140 skive 2c — kursbyggeren med utkast", () => {
     await expect(page.locator("[data-course-draft-line]")).toContainText("Utkast lagret av Content Owner");
     await expect(page.locator("[data-course-draft-line]")).toContainText("Deltakerne ser versjon 3.1 til utkastet er publisert.");
     await expect(page.locator("#formPageDirty")).toHaveText("Alt lagret");
-    await expect(actions(page).locator('[data-action="publish-draft"]')).toHaveText("Publiser utkastet");
+    await expect(actions(page).locator('[data-action="publish-draft"]')).toHaveText("Publiser");
     await expect(actions(page).locator('[data-action="discard-draft"]')).toHaveText("Forkast utkast");
     // Ingenting gikk til den direkte lagringen.
     expect(writes(state).filter((w) => w.path.endsWith("/content"))).toHaveLength(0);
@@ -405,8 +405,8 @@ test.describe("#1140 skive 2c — kursbyggeren med utkast", () => {
     await expect.poll(() => writes(state).length).toBe(1);
     await expect(page.locator("#courseVersionDialog")).toBeHidden();
     expect(writes(state)[0].path).toBe(`${API}/draft/publish`);
-    expect(writes(state)[0].body).toEqual({ loaded: { draftId: "draft-1", revision: 2 } });
-    await expect(page.locator(".toast__message").first()).toHaveText("Utkastet er publisert.");
+    expect(writes(state)[0].body).toEqual({ loaded: { draftId: "draft-1", revision: 2 }, versionIds: [] });
+    await expect(page.locator(".toast__message").first()).toHaveText("Endringene er publisert.");
     await expect(page.locator(".toast__detail").first()).toHaveText("Deltakerne ser nå versjon 3.2.");
     // Lastet på nytt: ikke noe utkast lenger.
     await expect(page.locator(".form-page-state .status-chip", { hasText: "Nyere utkast" })).toHaveCount(0);
@@ -437,7 +437,7 @@ test.describe("#1140 skive 2c — kursbyggeren med utkast", () => {
     expect(writes(state)).toHaveLength(0);
     await page.locator("#courseVersionSaveBtn").click();
     await expect.poll(() => writes(state).length).toBe(1);
-    expect(writes(state)[0].body).toEqual({ loaded: { draftId: "draft-1", revision: 2 }, version: "major", confirmEmailRecipients: 42 });
+    expect(writes(state)[0].body).toEqual({ loaded: { draftId: "draft-1", revision: 2 }, versionIds: [], version: "major", confirmEmailRecipients: 42 });
     await expect(page.locator(".toast__detail").first()).toHaveText("Deltakerne ser nå versjon 4.0.");
   });
 
@@ -465,9 +465,9 @@ test.describe("#1140 skive 2c — kursbyggeren med utkast", () => {
     await expect(page.locator("#courseVersionText")).toContainText("2 deltakere har kursbevis for versjon 3.");
     await page.locator("#courseVersionSaveBtn").click();
     await expect.poll(() => writes(state).length).toBe(2);
-    expect(writes(state)[0].body).toEqual({ loaded: { draftId: "draft-1", revision: 2 } });
-    expect(writes(state)[1].body).toEqual({ loaded: { draftId: "draft-1", revision: 2 }, version: "minor" });
-    await expect(page.locator(".toast__message").first()).toHaveText("Utkastet er publisert.");
+    expect(writes(state)[0].body).toEqual({ loaded: { draftId: "draft-1", revision: 2 }, versionIds: [] });
+    expect(writes(state)[1].body).toEqual({ loaded: { draftId: "draft-1", revision: 2 }, versionIds: [], version: "minor" });
+    await expect(page.locator(".toast__message").first()).toHaveText("Endringene er publisert.");
   });
 
   test("ulagrede endringer lagres før publisering, og publiseringen sender det nye utkastets teller", async ({ page }) => {
@@ -480,8 +480,8 @@ test.describe("#1140 skive 2c — kursbyggeren med utkast", () => {
     expect((writes(state)[0].body as { title: Record<string, string> }).title.nb).toBe("Generativ KI 2028");
     expect((writes(state)[0].body as { loaded: unknown }).loaded).toEqual({ draftId: "draft-1", revision: 2 });
     expect(writes(state)[1].path).toBe(`${API}/draft/publish`);
-    expect(writes(state)[1].body).toEqual({ loaded: { draftId: "draft-1", revision: 3 } });
-    await expect(page.locator(".toast__message").first()).toHaveText("Utkastet er publisert.");
+    expect(writes(state)[1].body).toEqual({ loaded: { draftId: "draft-1", revision: 3 }, versionIds: [] });
+    await expect(page.locator(".toast__message").first()).toHaveText("Endringene er publisert.");
     await expect(page.locator("#title-nb")).toHaveValue("Generativ KI 2028");
     await expect(page.locator("#formPageDirty")).toHaveText("Alt lagret");
   });

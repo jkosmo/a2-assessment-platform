@@ -28,7 +28,8 @@ Når et kurs, en modul, en seksjon eller en klasse er åpnet, står handlingene 
 
 1. **Lagre** og **Avbryt**.
 2. **Hovedhandlingen** for tilstanden, som en fylt knapp: **Publiser** (aldri publisert), **Publiser utkastet** (publisert, med
-   endringer som ikke er publisert ennå) eller **Gjenopprett** (arkivert). Et publisert element uten utkast har ingen.
+   endringer som ikke er publisert ennå) eller **Gjenopprett** (arkivert). Et publisert element uten utkast har ingen. For et
+   publisert kurs heter knappen **Publiser** fra 2.208.0, og den står også når kurset har nye versjoner av innholdet ditt.
 3. For en modul: **Generer innhold**, **Be om endring** og **Generer spørsmål**. På telefon ligger de under «Mer».
 4. **Mer**, med resten i fast rekkefølge: Eksporter · Erstatt fra fil · Forkast utkast · Avpubliser · Arkiver · Slett (det som
    gjelder). Fra 2.190.0 har modulens hode også Dupliser og Arkiver, og seksjonens hode Dupliser. En kopi åpnes med en gang.
@@ -211,7 +212,8 @@ sier det samme under feltet, i klassen «Alle deltakere» og i publiseringsdialo
 
 #### Publisere et kurs (#1164)
 
-**Publiser** og **Publiser utkastet** spør før noe skjer, og dialogen sier **hvem som ser kurset etterpå**:
+**Publiser** spør før noe skjer, både på et kurs som aldri er publisert og på et publisert kurs med utkast eller nye
+versjoner. Dialogen sier **hvem som ser kurset etterpå**:
 
 - **Alle deltakere** når kurset er åpent. Det står i «Mine kurs» hos alle så snart det er publisert, og har deltakerne sett
   det, kan det ikke trekkes tilbake.
@@ -220,7 +222,12 @@ sier det samme under feltet, i klassen «Alle deltakere» og i publiseringsdialo
 
 Har kurset innhold som ikke er publisert, står det i den samme dialogen, og publiseres sammen med kurset. Har noen kursbevis,
 og innholdet er endret, spør den samme dialogen om det er en mindre eller en hovedversjon. **Avbryt** eller Esc publiserer
-ingenting. Ved **Publiser utkastet** gjelder synligheten slik den står i utkastet.
+ingenting. På et publisert kurs gjelder synligheten slik den står i utkastet.
+
+Fra 2.208.0 (#1140 etappe 3b) tar **Publiser** på et publisert kurs med seg nye versjoner av seksjoner og moduler du eier i
+kurset, i samme publisering og med ett svar om versjonen. Knappen «Publiser nye versjoner» finnes ikke lenger. Har en modul fått
+en ny hovedversjon, står **«Ta i bruk»** på modulens rad i kursbyggeren; den går ut med neste **Publiser**. Se
+`doc/COURSE_DRAFTS_GUIDE.md`.
 
 #### Avpublisere et kurs (fra 2.180.0, #1168)
 
@@ -327,7 +334,7 @@ Fordi innholdet deles, gjelder dette:
 seksjoner endres bare det språket; «Oversett» tar de andre.
 - **Et kurs som ikke er publisert,** får det nye navnet med en gang.
 - **Et publisert kurs** får navnet i utkastet. Deltakerne ser det gamle navnet til du publiserer utkastet (kursets hode,
-  «Publiser utkastet»). Har kurset et utkast fra før, er det bare navnet i det som endres. Raden viser det publiserte navnet til da;
+  «Publiser»). Har kurset et utkast fra før, er det bare navnet i det som endres. Raden viser det publiserte navnet til da;
   merket «Nyere utkast» sier at noe venter.
 - Har noen andre endret navnet siden du åpnet lista, lagres ingenting, og lista lastes på nytt.
 

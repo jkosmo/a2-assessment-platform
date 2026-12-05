@@ -6,11 +6,11 @@ import { prisma } from "../src/db/prisma.js";
 import { runContentWrite } from "../src/db/contentLock.js";
 import { restoreModuleWithCourse } from "../src/modules/adminContent/adminContentCommands.js";
 import { preBodyApiLimiter } from "../src/middleware/rateLimiting.js";
-import { withRevision } from "./support/courseRevision.js";
+import { courseRevision, withRevision } from "./support/courseRevision.js";
 
 // #1140 etappe 3a (doc/design/PLAN_1140_E3.md, punkt 1 og 2): vendingen og modulpubliseringen.
 //   - Hvert kurs står på en hovedversjon av hver modul (`shownModuleMajor`): tilbakefyllingen, den ene skriveren, nye rader fra hver
-//     vei inn, og «Publiser nye versjoner» som løfter den viste sammen med kravet (MÅ 2).
+//     vei inn, og kursets «Publiser» (#1140 etappe 3b; var «Publiser nye versjoner») som løfter den viste sammen med kravet (MÅ 2).
 //   - En mindre versjon fra modulsida går bare til kursene på linja (eller uten lås). En hovedversjon endrer ingen kurs.
 //   - En eldre versjon i samme hovedversjon settes ikke live igjen fra kommandoen; gjenopprettingen med kurset virker som før.
 // Testene går gjennom rutene (supertest), som klienten. Tilstander gammel kode kan lage (tomt felt, ingen rad), lages direkte.
@@ -60,8 +60,10 @@ const publishOld = (moduleId: string, versionId: string, body: Record<string, un
   request(app).post(`/api/admin/content/modules/${moduleId}/module-versions/${versionId}/publish`).set(admin()).send(body);
 const publishVersioned = (moduleId: string, versionId: string, body: Record<string, unknown>) =>
   request(app).post(`/api/admin/content/modules/${moduleId}/module-versions/${versionId}/publish-versioned`).set(admin()).send(body);
-const pendingVersioned = (courseId: string, body: Record<string, unknown>) =>
-  request(app).post(`/api/admin/content/courses/${courseId}/publish-pending-versioned`).set(admin()).send(body);
+/** #1140 etappe 3b: kursets ene «Publiser», uten utkast, med de nye versjonene skjemaet viste og kursets svar. */
+const publishEdition = async (courseId: string, body: Record<string, unknown>) =>
+  request(app).post(`/api/admin/content/courses/${courseId}/draft/publish`).set(admin())
+    .send({ loaded: { expectedRevision: await courseRevision(courseId) }, ...body });
 const preview = (moduleId: string, versionId: string) =>
   request(app).get(`/api/admin/content/modules/${moduleId}/module-versions/${versionId}/publish-preview-versioned`).set(admin());
 
@@ -112,7 +114,7 @@ async function shownInCourse(headers: Headers, moduleId: string, courseId: strin
   return response.body.module?.activeVersion?.id as string | undefined;
 }
 
-/** Et kurs med kursbevis, så «Publiser nye versjoner» med «hoved» gir kurset hovedversjon. */
+/** Et kurs med kursbevis, så «Publiser» med «hoved» gir kurset hovedversjon. */
 async function giveCertificate(courseId: string) {
   const holder = await learner();
   await prisma.courseCompletion.create({ data: { userId: holder.userId, courseId, versionMajor: 1, versionMinor: 0, moduleSnapshotJson: "[]" } });
@@ -229,27 +231,27 @@ describe("#1140 3a: den ene skriveren, fra hver vei inn", () => {
     expect(await rowOf(copyId, other.moduleId)).toEqual({ minModuleMajor: 1, shownModuleMajor: 1 });
   });
 
-  it("«Publiser nye versjoner» med hoved løfter den viste sammen med kravet (MÅ 2), og bare i kurset som fikk hovedversjon", async () => {
+  it("«Publiser» i A med hoved løfter den viste sammen med kravet (MÅ 2), og bare i kurset som fikk hovedversjon", async () => {
     const m = await publishedModule();
     const a = await newCourse([m.moduleId]);
     const b = await newCourse([m.moduleId]);
     await giveCertificate(a);
     await giveCertificate(b);
     const v2 = await newVersion(m.moduleId);
-    const response = await pendingVersioned(a, { versionIds: [v2], courseVersions: { [a]: "major", [b]: "minor" }, expectedCourseIds: [a, b].sort() });
+    const response = await publishEdition(a, { versionIds: [v2], version: "major" });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect(await numberOf(v2)).toBe("2.0");
     expect(await rowOf(a, m.moduleId)).toEqual({ minModuleMajor: 2, shownModuleMajor: 2 });
     expect(await rowOf(b, m.moduleId)).toEqual({ minModuleMajor: 1, shownModuleMajor: 1 });
   });
 
-  it("«Publiser nye versjoner» på en rad med tomt felt (gammel container): den viste settes, ingen 500", async () => {
+  it("«Publiser» på en rad med tomt felt (gammel container): den viste settes, ingen 500", async () => {
     const m = await publishedModule();
     const a = await newCourse([m.moduleId]);
     await giveCertificate(a);
     await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: a, moduleId: m.moduleId } }, data: { shownModuleMajor: null } });
     const v2 = await newVersion(m.moduleId);
-    const response = await pendingVersioned(a, { versionIds: [v2], courseVersions: { [a]: "major" }, expectedCourseIds: [a] });
+    const response = await publishEdition(a, { versionIds: [v2], version: "major" });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect(await rowOf(a, m.moduleId)).toEqual({ minModuleMajor: 2, shownModuleMajor: 2 });
   });
@@ -262,7 +264,7 @@ describe("#1140 3a: modulsida publiserer en mindre versjon bare til kursene på 
     const [a, b, c, d] = [await newCourse([m.moduleId]), await newCourse([m.moduleId]), await newCourse([m.moduleId]), await newCourse([m.moduleId])];
     await giveCertificate(a);
     const v2 = await newVersion(m.moduleId);
-    const raised = await pendingVersioned(a, { versionIds: [v2], courseVersions: { [a]: "major", [b]: "minor", [c]: "minor", [d]: "minor" }, expectedCourseIds: [a, b, c, d].sort() });
+    const raised = await publishEdition(a, { versionIds: [v2], version: "major" });
     expect(raised.status, JSON.stringify(raised.body).slice(0, 300)).toBe(200);
     expect(await numberOf(v2)).toBe("2.0");
     await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: c, moduleId: m.moduleId } }, data: { shownModuleMajor: null } });

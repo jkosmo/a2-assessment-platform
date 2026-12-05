@@ -54,6 +54,8 @@ editor show a page dialog instead of the browser's confirm. See `doc/API_REFEREN
 2.181.0: `GET /api/admin/content/themes/:themeId/delete-preview` (administrator only) gives the theme's delete dialog a fresh
 count of all courses that lose the theme, archived ones separately. No new page.
 
+**#1140 etappe 3b — «Ta i bruk» and the course's one «Publiser» (2.208.0).** No new page or route. On `/admin-content/courses/:courseId` a module row can say «Ny hovedversjon tilgjengelig» with «Ta i bruk» / «Avbryt», and «Publiser utkastet» is «Publiser», also for a course without a draft that has new versions (`POST …/draft/publish` with `{ expectedRevision }`). «Publiser nye versjoner» and `?publishPending=1` are gone; `POST …/publish-pending` and `…/publish-pending-versioned` answer `409 client_outdated` until 3d. See `doc/API_REFERENCE.md` and `doc/COURSE_DRAFTS_GUIDE.md`.
+
 **#1140 etappe 2, skive 2c — the course builder saves a published course to a draft (2.157.0).** No new page. On `/admin-content/courses/:courseId` «Lagre» on a published course writes the draft; «Publiser utkastet» and «Forkast utkast» are new buttons; the course list shows «Publisert» + «Nyere utkast». Author guide: `doc/COURSE_DRAFTS_GUIDE.md`.
 
 **#1140 etappe 2, skive 2b — publish the draft (2.156.0).** No new page. New route `POST /api/admin/content/courses/:courseId/draft/publish`; `DELETE …/draft` now takes `?draftId=…&revision=…`.

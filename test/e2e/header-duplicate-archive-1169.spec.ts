@@ -161,7 +161,8 @@ test("modullista: en annens modul har ingen Publiser-lenke", async ({ page }) =>
   await expect(page.locator('tr[data-row-id="m-annen"] .row-actions > .row-action-btn')).toHaveText(["Åpne"]);
 });
 
-test("kurslista: «Publiser utkastet» for et publisert kurs med utkast er en lenke med ?publishDraft=1", async ({ page }) => {
+// #1140 etappe 3b: kursets knapp heter «Publiser» (modulens heter fortsatt «Publiser utkastet»).
+test("kurslista: «Publiser» for et publisert kurs med utkast er en lenke med ?publishDraft=1", async ({ page }) => {
   await mockCommonApis(page, {});
   await nb(page);
   await page.route("**/api/admin/content/courses", (r: Route) => r.fulfill(json({ courses: [
@@ -169,7 +170,7 @@ test("kurslista: «Publiser utkastet» for et publisert kurs med utkast er en le
   ] })));
   await page.goto("/admin-content/courses");
   const visible = page.locator('tr[data-row-id="k1"] .row-actions > .row-action-btn');
-  await expect(visible).toHaveText(["Åpne", "Publiser utkastet"]);
+  await expect(visible).toHaveText(["Åpne", "Publiser"]);
   await expect(visible.nth(1)).toHaveAttribute("href", "/admin-content/courses/k1?publishDraft=1");
 });
 

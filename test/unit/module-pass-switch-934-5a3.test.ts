@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { enforceAgentTokenScope } from "../../src/auth/agentTokenScope.js";
-import { publishModuleVersionedBodySchema, publishPendingVersionedBodySchema } from "../../src/modules/adminContent/adminContentSchemas.js";
+import { publishModuleVersionedBodySchema } from "../../src/modules/adminContent/adminContentSchemas.js";
 import { countChangedItems, resolveCourseVersionKind } from "../../src/modules/course/courseVersioning.js";
 import { findModuleProgress, passCountsForCourse } from "../../src/modules/course/moduleCredit.js";
 import { isModulePassPerCourseOn, MODULE_PASS_SWITCH_KEY } from "../../src/modules/course/modulePassSwitch.js";
@@ -149,14 +149,6 @@ describe("#934 5a-3: skjemaene", () => {
     // KONTROLL: skjemaet er fortsatt strengt mot ukjente felt og ukjente verdier.
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", annet: 1 }).success).toBe(false);
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "stor" }).success).toBe(false);
-  });
-
-  it("kurset: versjonene og settet kreves, og antallet mottakere er et heltall per kurs", () => {
-    expect(publishPendingVersionedBodySchema.safeParse({ versionIds: [], expectedCourseIds: [] }).success).toBe(true);
-    expect(publishPendingVersionedBodySchema.safeParse({ versionIds: [] }).success).toBe(false);
-    expect(publishPendingVersionedBodySchema.safeParse({ expectedCourseIds: [] }).success).toBe(false);
-    expect(publishPendingVersionedBodySchema.safeParse({ versionIds: [], expectedCourseIds: [], confirmEmailRecipients: { c: 1.5 } }).success).toBe(false);
-    expect(publishPendingVersionedBodySchema.safeParse({ versionIds: [], expectedCourseIds: [], supersedesEarlierPasses: true }).success).toBe(false);
   });
 });
 

@@ -196,7 +196,9 @@ describe("#1140 etappe 2: lagre, hente og forkaste utkastet", () => {
     expect(draft.course.themeIds).toEqual([]);
     expect(draft.items).toEqual([
       { type: "SECTION", sortOrder: 0, moduleId: null, sectionId: c.sectionId, title: JSON.stringify(L(c.sectionTitle)), discussionsEnabled: true, archivedAt: null, unpublished: false, missing: false },
-      { type: "MODULE", sortOrder: 1, moduleId: c.moduleId, sectionId: null, title: JSON.stringify(L(c.moduleTitle)), discussionsEnabled: false, archivedAt: null, unpublished: false, missing: false },
+      // #1140 etappe 3b: modulens hovedversjoner (kurset står på, utkastet ber om, og den nyeste). Fiksturens modul har ingen
+      // nummererte versjoner, og kurset har ingen lås.
+      { type: "MODULE", sortOrder: 1, moduleId: c.moduleId, sectionId: null, title: JSON.stringify(L(c.moduleTitle)), discussionsEnabled: false, archivedAt: null, unpublished: false, missing: false, liveShownMajor: null, shownMajor: null, newestMajor: null },
     ]);
     expect(draft.updatedAt).toEqual(expect.any(String));
   });

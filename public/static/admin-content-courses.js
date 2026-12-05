@@ -56,7 +56,7 @@ const DETAIL_LOCALES = ["nb", "nn", "en-GB"];
 let currentLocale = resolveInitialLocale(supportedLocales);
 
 const { t, tf } = createTranslator(adminContentTranslations, () => currentLocale);
-const { courseVersionHoldersText, courseVersionAnswer, mountCourseVersionChoice, mountAffectedCourses } = createCourseVersionChoice({ t, tf });
+const { courseVersionHoldersText, courseVersionAnswer, mountCourseVersionChoice } = createCourseVersionChoice({ t, tf });
 
 // #972: én vei ut for hver fanget apiFetch-feil på denne siden. Åtte steder sendte tidligere
 // `err.message` rett i en toast, med en norsk setning som `??`-reserve — og viste dermed
@@ -418,16 +418,6 @@ async function commitCoursePublish(courseId, publishItems, triggerButton = null,
       await renderDetailView(courseId);
     }
   } catch (err) {
-    // #934 skive 5b: en modul som har vært ute før, skal ikke gå live uten at det er spurt per kurs. Serveren viser hit, så
-    // teksten sier det og hvilke moduler, og «Publiser nye versjoner» åpnes. Ingenting skjer der uten et klikk.
-    if (apiErrorCode(err) === "course_publish_has_republished_modules") {
-      if (triggerButton) triggerButton.disabled = false;
-      const modules = apiErrorBody(err)?.details?.modules;
-      const names = Array.isArray(modules) ? modules.map((module) => localizedText(module?.title) || module?.moduleId).filter(Boolean).join(", ") : "";
-      showToast(describeApiError(err, t).headline, "warning", names);
-      await openPendingPublishDialog(courseId);
-      return;
-    }
     // #1178 skive 2: navnet eller beskrivelsen mangler et språk. Meldingen sier hva, og «Fyll inn det som mangler» fyller
     // hullene, lagrer kurset og publiserer på nytt med de samme svarene.
     const gateIssues = courseTextGateIssuesFrom(err);
@@ -616,7 +606,9 @@ function renderCascadeItemList(items, { showBlockers }) {
       const fixLink = blocked && item.type === "MODULE"
         ? ` <a class="cascade-publish-fix" href="${escapeHtml(buildCourseItemHref({ type: "MODULE", refId: item.id }, aktivtKursId))}">${escapeHtml(t("adminContent.courses.cascadePublish.openModule") || t("courses.openModule"))}</a>`
         : "";
-      return `<li class="cascade-publish-item${item.publishable ? "" : " is-blocked"}">${badge} <span class="cascade-publish-item-title">${title}</span>${blockerNote}${fixLink}</li>`;
+      // #1140 etappe 3b: en ny versjon av noe som alt er ute, går med kurset. Den merkes, så den skilles fra det som er nytt.
+      const newVersionNote = item.newVersion ? ` <span class="course-lifecycle-note" data-new-version>${escapeHtml(t("courses.edition.newVersionLabel"))}</span>` : "";
+      return `<li class="cascade-publish-item${item.publishable ? "" : " is-blocked"}"${item.newVersion ? " data-new-version-item" : ""}>${badge} <span class="cascade-publish-item-title">${title}</span>${newVersionNote}${blockerNote}${fixLink}</li>`;
     })
     .join("")}</ul>`;
 }
@@ -626,7 +618,8 @@ function renderCascadeItemList(items, { showBlockers }) {
  * forfatteren publiserer, og `null` ved Avbryt, Lukk og Esc. Ingenting sendes herfra; kalleren publiserer.
  *
  * Tre utgaver:
- *   - `plain`: alt innholdet er alt publisert (eller «Publiser utkastet»). Bare hvem som ser kurset etterpå.
+ *   - `plain`: alt innholdet er alt publisert (eller kursets «Publiser»). Hvem som ser kurset etterpå, og (#1140 etappe 3b)
+ *     de nye versjonene som går ut med kurset (`items`).
  *   - `cascade` (#734): upublisert innhold publiseres sammen med kurset. Lista, hvem som ser det, og (#934) versjonen når
  *     kurset har kursbevis (`versionCourse`).
  *   - `blocked` (#734): noe kan ikke publiseres. Lista med grunnene, og bare «Lukk» (I1).
@@ -663,7 +656,8 @@ function openCoursePublishDialog({ mode, items = [], audience = null, versionCou
     textEl.textContent = text;
     setHidden(textEl, !text);
   }
-  if (listEl) listEl.innerHTML = mode === "plain" ? "" : renderCascadeItemList(items, { showBlockers: blocked });
+  // #1140 etappe 3b: også den enkle utgaven viser lista når noe går ut med kurset (de nye versjonene ved «Publiser»).
+  if (listEl) listEl.innerHTML = mode === "plain" && items.length === 0 ? "" : renderCascadeItemList(items, { showBlockers: blocked });
   // Hvem som ser kurset, står ikke i den sperrede utgaven: der publiseres ingenting.
   if (audienceEl) {
     audienceEl.innerHTML = blocked ? "" : publishAudienceHtml(audience, audienceKeys);
@@ -722,223 +716,30 @@ function openCoursePublishDialog({ mode, items = [], audience = null, versionCou
 }
 
 // ---------------------------------------------------------------------------
-// 2.101.0: publiser alle nye versjoner i kurset
+// #1140 etappe 3b: de nye versjonene i kurset går ut med kursets ene «Publiser»
 // ---------------------------------------------------------------------------
 //
-// Produkteier, 2026-10-25: etter «Oppdater dette kurset» ligger hver ny versjon klar, og forfatteren
-// måtte inn i hver modul for å publisere den — og svare på «Er dette en revisjon?» hver gang. Her er
-// det ett spørsmål for alle, og ett revisjonssvar for alle modulene. Publiseringen er fortsatt en
-// bevisst handling (#1095): dialogen åpnes etter importen, men ingenting skjer uten et klikk.
-//
-// Serveren eier reglene (alt eller ingenting, bare egne elementer, svaret kreves når noen har
-// bestått, og den publiserer bare versjonene dialogen viste). Klienten viser dem.
+// «Publiser nye versjoner (N)» med svar per kurs (2.101.0, #934 5b) er borte. Kursdetaljen (uten utkast) og utkastet sier hvilke
+// nye versjoner forfatteren eier i kurset (`newVersions`: `items`, `leftOut`, `publishable`); de går ut med «Publiser», med
+// kursets ene svar. Serveren eier reglene (bare egne, bare moduler kurset står på den nyeste linja av, alt eller ingenting) og
+// sammenligner settet skjemaet viste under låsen (`pending_versions_changed`).
 
-let pendingVersions = null; // siste svar fra /pending-versions for kurset som er åpent
+let courseNewVersions = null; // `newVersions` for kurset som er åpent, eller null (en annens kurs, eller en eldre tjener)
 
-async function loadPendingVersions(courseId) {
-  try {
-    return await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/pending-versions`, getHeaders);
-  } catch {
-    // Knappen er en snarvei; uten svar vises den ikke, og hver modul kan publiseres for seg som før.
-    return null;
-  }
+function courseNewVersionItems() {
+  return Array.isArray(courseNewVersions?.items) ? courseNewVersions.items : [];
 }
 
-function pendingPublishButtons() {
-  return {
-    confirm: document.getElementById("pendingPublishConfirmBtn"),
-    keep: document.getElementById("pendingPublishKeepBtn"),
-    supersede: document.getElementById("pendingPublishSupersedeBtn"),
-    cancel: document.getElementById("pendingPublishCancelBtn"),
-  };
+/** De nye versjonene slik dialogene viser dem: som lista fra kaskaden, merket «ny versjon» når elementet alt er ute. */
+function newVersionDialogItems(newVersions) {
+  return (Array.isArray(newVersions?.items) ? newVersions.items : []).map((item) => ({ ...item, newVersion: item.isNew !== true }));
 }
 
-let pendingPublishTarget = null; // { courseId, versionIds }
-
-/**
- * #934 skive 5b: ett valg per berørt kurs, når serveren lister kursene. `affectedCourses` finnes bare når bryteren er på. Med den av, og
- * mot en gammel server, er dialogen den samme som før.
- */
-function mountPendingCourses(host, target, affected, changed) {
-  host.innerHTML = `${changed ? `<p class="course-version-notice" role="alert">${escapeHtml(t("courses.version.changedNotice"))}</p>` : ""}
-    <p class="dialog-text"><strong>${escapeHtml(t("courses.version.pendingCoursesHeading"))}</strong><br>${escapeHtml(t("courses.version.pendingCoursesIntro"))}</p>
-    <div data-affected-courses></div>`;
-  target.affected = mountAffectedCourses(host.querySelector("[data-affected-courses]"), affected, {
-    prefix: "pendingCourseVersion",
-    currentCourseId: target.courseId,
-  });
-}
-
-async function openPendingPublishDialog(courseId, { changed = false } = {}) {
-  const dialog = document.getElementById("pendingPublishDialog");
-  if (!dialog || typeof dialog.showModal !== "function") return;
-  // Alltid ferskt: det forfatteren svarer på, skal være det som står i kurset nå.
-  const pending = await loadPendingVersions(courseId);
-  if (!pending) {
-    // Lesingen feilet mens dialogen står: knappene ble slått av ved sending, og skal virke igjen.
-    if (dialog.open) for (const button of Object.values(pendingPublishButtons())) if (button) button.disabled = false;
-    return;
-  }
-  pendingVersions = pending;
-  const items = pending.items ?? [];
-  const notOwned = pending.notOwnedItems ?? [];
-  if (items.length === 0) {
-    // #934 skive 5b: noen andre har publisert alt mens dialogen sto. Det er ingenting å svare på lenger.
-    if (dialog.open) {
-      pendingPublishTarget = null;
-      dialog.close();
-      await refreshCourseView(courseId);
-    }
-    return;
-  }
-
-  const blocked = !pending.publishable;
-  const versioned = Array.isArray(pending.affectedCourses);
-  // #934 skive 5b: med svar per kurs faller #997-spørsmålet bort.
-  const asksRevision = !versioned && !blocked && Number(pending.passedTotal) > 0;
-  pendingPublishTarget = { courseId, versionIds: items.map((item) => item.versionId), versioned };
-  dialog.classList.toggle("is-versioned", versioned);
-
-  document.getElementById("pendingPublishTitle").textContent = blocked
-    ? t("adminContent.courses.pendingPublish.blockedTitle")
-    : t("adminContent.courses.pendingPublish.title");
-  document.getElementById("pendingPublishText").textContent = blocked
-    ? t("adminContent.courses.pendingPublish.blockedText")
-    : tf("adminContent.courses.pendingPublish.text", { count: items.length });
-  document.getElementById("pendingPublishList").innerHTML = renderCascadeItemList(
-    items.map((item) => ({
-      ...item,
-      // Et element som aldri er publisert, merkes «ny» — resten er en nyere versjon av noe levende.
-      title: item.isNew ? `${localizedText(item.title) || item.id} (${t("adminContent.courses.pendingPublish.newLabel")})` : item.title,
-    })),
-    { showBlockers: blocked },
-  );
-  const notOwnedEl = document.getElementById("pendingPublishNotOwned");
-  notOwnedEl.textContent = notOwned.length > 0 ? tf("adminContent.courses.pendingPublish.notOwned", { count: notOwned.length }) : "";
-  setHidden(notOwnedEl, notOwned.length === 0);
-
-  // #934 skive 3: mindre eller hovedversjon for kurset — bare når noen har kursbevis (da har kurset vært ute).
-  const versionHost = document.getElementById("pendingPublishVersion");
-  const asksVersion = !versioned && !blocked && Number(pending.course?.certificateHolders) > 0;
-  pendingPublishTarget.asksVersion = asksVersion;
-  pendingPublishTarget.course = pending.course ?? null;
-  if (versioned) {
-    const showCourses = !blocked && pending.affectedCourses.length > 0;
-    setHidden(versionHost, !showCourses);
-    if (showCourses) mountPendingCourses(versionHost, pendingPublishTarget, pending.affectedCourses, changed);
-    else versionHost.innerHTML = "";
-  } else if (versionHost) {
-    setHidden(versionHost, !asksVersion);
-    if (asksVersion) {
-      mountCourseVersionChoice(versionHost, "pendingCourseVersion", pending.course);
-      const heading = document.createElement("p");
-      heading.className = "dialog-text";
-      heading.innerHTML = `<strong>${escapeHtml(t("courses.version.pendingHeading"))}</strong><br>${escapeHtml(courseVersionHoldersText(pending.course))}`;
-      versionHost.prepend(heading);
-    } else {
-      versionHost.innerHTML = "";
-    }
-  }
-
-  setHidden(document.getElementById("pendingPublishRevision"), !asksRevision);
-  if (asksRevision) {
-    document.getElementById("pendingPublishRevisionHeading").textContent = t("adminContent.courses.pendingPublish.revisionHeading");
-    document.getElementById("pendingPublishRevisionBody").textContent = tf("adminContent.courses.pendingPublish.revisionBody", {
-      people: pending.passedTotal,
-      modules: pending.modulesWithPasses,
-    });
-  }
-
-  const buttons = pendingPublishButtons();
-  buttons.confirm.textContent = t("adminContent.courses.pendingPublish.confirm");
-  buttons.keep.textContent = t("adminContent.courses.pendingPublish.keep");
-  buttons.supersede.textContent = tf("adminContent.courses.pendingPublish.supersede", { people: pending.passedTotal });
-  buttons.cancel.textContent = blocked ? t("adminContent.courses.pendingPublish.close") : t("adminContent.courses.pendingPublish.later");
-  // Har noen bestått, finnes det ingen nøytral «Publiser alle»: svaret er et valg, ikke en standard (#997).
-  setHidden(buttons.confirm, blocked || asksRevision);
-  setHidden(buttons.keep, !asksRevision);
-  setHidden(buttons.supersede, !asksRevision);
-  for (const button of [buttons.confirm, buttons.keep, buttons.supersede]) button.disabled = false;
-
-  if (!dialog.open) dialog.showModal();
-}
-
-// #934 skive 5b: svarene gjelder ikke lenger det som står på serveren. Ingenting er skrevet. Dialogen tegnes på nytt med ferske tall, og
-// forfatteren svarer igjen. 404 og `module_versioning_not_active` betyr at svar per kurs ikke gjelder her. Da gir den ferske lesingen den
-// gamle dialogen.
-const PENDING_ANSWERS_STALE = new Set([
-  "pending_versions_changed",
-  "affected_courses_changed",
-  "course_version_required",
-  "course_version_not_owner",
-  "major_email_confirm_required",
-  "module_versioning_not_active",
-]);
-
-function pendingAnswersAreStale(err) {
-  const status = apiErrorStatus(err);
-  return status === 404 || status === 422 || PENDING_ANSWERS_STALE.has(apiErrorCode(err));
-}
-
-async function commitPendingPublish(supersedesEarlierPasses) {
-  const target = pendingPublishTarget;
-  if (!target) return;
-  const dialog = document.getElementById("pendingPublishDialog");
-  const buttons = pendingPublishButtons();
-  // #934 skive 4b: over 200 mottakere uten det ekstra «ja»: dialogen står, og ingenting publiseres.
-  const versionAnswer = target.asksVersion
-    ? courseVersionAnswer(document.getElementById("pendingPublishVersion"), "pendingCourseVersion", target.course)
-    : undefined;
-  if (target.asksVersion && !versionAnswer) return;
-  // #934 skive 5b: det samme per kurs. Uten berørte kurs er det ingenting å lese, og settet er tomt.
-  const courseAnswers = target.versioned ? (target.affected ? target.affected.read() : { expectedCourseIds: [] }) : null;
-  if (target.versioned && !courseAnswers) return;
-  for (const button of [buttons.confirm, buttons.keep, buttons.supersede]) button.disabled = true;
-  try {
-    const result = await runWithWorkDialog(t("adminContent.work.publishing"), () => apiFetch(`/api/admin/content/courses/${encodeURIComponent(target.courseId)}/${target.versioned ? "publish-pending-versioned" : "publish-pending"}`, getHeaders, {
-      method: "POST",
-      body: JSON.stringify(target.versioned ? { versionIds: target.versionIds, ...courseAnswers } : {
-        versionIds: target.versionIds,
-        ...(supersedesEarlierPasses === undefined ? {} : { supersedesEarlierPasses }),
-        // #934 skive 3: svaret sendes bare når spørsmålet ble stilt; ellers bestemmer tjeneren (mindre).
-        ...versionRequestBody(versionAnswer, "courseVersion"),
-      }),
-    }));
-    pendingPublishTarget = null;
-    dialog?.close();
-    showToast(tf("adminContent.courses.pendingPublish.published", { count: result?.publishedItems?.length ?? 0 }), "success");
-    await refreshCourseView(target.courseId);
-  } catch (err) {
-    if (target.versioned) {
-      if (pendingAnswersAreStale(err)) {
-        showToast(t("adminContent.courses.pendingPublish.changed"), "warning");
-        await openPendingPublishDialog(target.courseId, { changed: true });
-        return;
-      }
-      apiErrorToast(err);
-      for (const button of [buttons.confirm, buttons.keep, buttons.supersede]) button.disabled = false;
-      return;
-    }
-    if (err?.status === 409 || err?.status === 422) {
-      // Noe er endret, eller noe stopper: vis lista slik den er nå, i stedet for en feil uten neste steg.
-      showToast(t("adminContent.courses.pendingPublish.changed"), "warning");
-      await openPendingPublishDialog(target.courseId);
-      return;
-    }
-    apiErrorToast(err);
-    for (const button of [buttons.confirm, buttons.keep, buttons.supersede]) button.disabled = false;
-  }
-}
-
-function initPendingPublishDialog() {
-  const buttons = pendingPublishButtons();
-  buttons.confirm?.addEventListener("click", () => commitPendingPublish(undefined));
-  buttons.keep?.addEventListener("click", () => commitPendingPublish(false));
-  buttons.supersede?.addEventListener("click", () => commitPendingPublish(true));
-  buttons.cancel?.addEventListener("click", () => {
-    pendingPublishTarget = null;
-    document.getElementById("pendingPublishDialog")?.close();
-  });
+/** «2 nye versjoner som andre eier, går ikke ut» — tom når det ikke er noen. */
+function newVersionsNotOwnedText(newVersions) {
+  const n = (Array.isArray(newVersions?.leftOut) ? newVersions.leftOut : []).filter((item) => item?.reason === "not_owned").length;
+  if (n === 0) return "";
+  return tf(n === 1 ? "courses.edition.notOwnedOne" : "courses.edition.notOwnedMany", { n });
 }
 
 // ---------------------------------------------------------------------------
@@ -966,16 +767,46 @@ function courseVersionChipHtml(course) {
   return versionChipHtml(courseVersionLabel(course), { className: "course-version-chip", title: t("courses.version.chipTitle") });
 }
 
-/** Kursets innhold er rekkefølgen av moduler og seksjoner (diskusjonsbryteren er ikke innhold). */
+/**
+ * Kursets innhold er rekkefølgen av moduler og seksjoner (diskusjonsbryteren er ikke innhold). #1140 etappe 3b: og hovedversjonen
+ * en modul er tatt i bruk på («Ta i bruk»), som `@3`. Da gir «Ta i bruk» alene «ulagrede endringer» og versjonsspørsmålet.
+ */
 function courseItemsKey(list) {
-  return (list ?? []).map((item) => `${item.type}:${item.refId}`).join("|");
+  return (list ?? []).map((item) => `${item.type}:${item.refId}${courseItemAdopted(item) ? `@${item.shownMajor}` : ""}`).join("|");
 }
 
-/** Hva lagringen endrer: lagt til, tatt ut, og flyttet (det som må flyttes for å gå fra før til nå). */
+/** #1140 etappe 3b: modulen er tatt i bruk på en nyere hovedversjon enn kurset viser nå. */
+function courseItemAdopted(item) {
+  return item?.type === "MODULE" && Number.isInteger(item.liveMajor) && Number.isInteger(item.shownMajor) && item.shownMajor > item.liveMajor;
+}
+
+/** #1140 etappe 3b: modulen har en nyere hovedversjon enn den kurset står på, og den er ikke tatt i bruk. */
+function courseItemNewerMajor(item) {
+  if (item?.type !== "MODULE" || courseItemAdopted(item) || !Number.isInteger(item.liveMajor) || !Number.isInteger(item.newestMajor)) return null;
+  return item.newestMajor > item.liveMajor ? item.newestMajor : null;
+}
+
+/** Hovedversjonene fra `GET …/items` og `GET …/draft` (`liveShownMajor`, `shownMajor`, `newestMajor`) på en rad i skjemaet. */
+function courseItemMajors(item) {
+  if (item?.type !== "MODULE") return {};
+  const num = (value) => (Number.isInteger(value) ? value : null);
+  return { liveMajor: num(item.liveShownMajor), shownMajor: num(item.shownMajor), newestMajor: num(item.newestMajor) };
+}
+
+/**
+ * Hva lagringen endrer: lagt til, tatt ut, flyttet (det som må flyttes for å gå fra før til nå), og (#1140 etappe 3b) moduler
+ * som får ny hovedversjon («Ta i bruk»).
+ */
 function courseItemChanges(beforeKey, afterList) {
   const afterKey = courseItemsKey(afterList);
-  const before = beforeKey ? beforeKey.split("|") : [];
-  const after = afterKey ? afterKey.split("|") : [];
+  const split = (key) => (key ? key.split("|") : []);
+  const base = (entry) => entry.split("@")[0];
+  const beforeEntries = split(beforeKey);
+  const afterEntries = split(afterKey);
+  const beforeMajor = new Map(beforeEntries.map((entry) => [base(entry), entry]));
+  const adopted = afterEntries.filter((entry) => entry.includes("@") && beforeMajor.has(base(entry)) && beforeMajor.get(base(entry)) !== entry).length;
+  const before = beforeEntries.map(base);
+  const after = afterEntries.map(base);
   const beforeSet = new Set(before);
   const afterSet = new Set(after);
   const a = before.filter((key) => afterSet.has(key));
@@ -991,6 +822,7 @@ function courseItemChanges(beforeKey, afterList) {
     added: after.filter((key) => !beforeSet.has(key)).length,
     removed: before.filter((key) => !afterSet.has(key)).length,
     moved: a.length - lcs[a.length][b.length],
+    adopted,
   };
 }
 
@@ -1000,8 +832,9 @@ function courseItemChanges(beforeKey, afterList) {
  * forfatteren avbryter (da lagres ingenting).
  *
  * #1140 etappe 2: «Publiser utkastet» bruker den samme dialogen, med knappen «Publiser som {x.y}» (`saveKey`).
+ * #1140 etappe 3b: kursets ene «Publiser» viser også de nye versjonene som går ut med kurset (`newVersions`).
  */
-function askCourseVersion(course, changes, { saveKey = "courses.version.save", audience = null } = {}) {
+function askCourseVersion(course, changes, { saveKey = "courses.version.save", audience = null, newVersions = null } = {}) {
   const dialog = document.getElementById("courseVersionDialog");
   const host = document.getElementById("courseVersionChoiceHost");
   const saveBtn = document.getElementById("courseVersionSaveBtn");
@@ -1012,12 +845,22 @@ function askCourseVersion(course, changes, { saveKey = "courses.version.save", a
   if (changes.added > 0) parts.push(tf("courses.version.added", { n: changes.added }));
   if (changes.removed > 0) parts.push(tf("courses.version.removed", { n: changes.removed }));
   if (changes.moved > 0) parts.push(tf("courses.version.moved", { n: changes.moved }));
+  if (changes.adopted > 0) parts.push(tf(changes.adopted === 1 ? "courses.version.adoptedOne" : "courses.version.adoptedMany", { n: changes.adopted }));
+  const newItems = newVersionDialogItems(newVersions);
+  if (newItems.length > 0) parts.push(tf(newItems.length === 1 ? "courses.version.newVersionsOne" : "courses.version.newVersionsMany", { n: newItems.length }));
   document.getElementById("courseVersionTitle").textContent = t("courses.version.dialogTitle");
   document.getElementById("courseVersionText").textContent = [
     tf("courses.version.intro", { title: localizedText(course.title) || course.id, version: courseVersionLabel(course).slice(1) }),
     courseVersionHoldersText(course),
     parts.length > 0 ? tf("courses.version.changes", { list: parts.join(", ") }) : "",
+    newVersionsNotOwnedText(newVersions),
   ].filter(Boolean).join(" ");
+  // #1140 etappe 3b: hvilke nye versjoner som går ut, som lista i publiseringsdialogen.
+  const listEl = document.getElementById("courseVersionList");
+  if (listEl) {
+    listEl.innerHTML = newItems.length > 0 ? renderCascadeItemList(newItems, { showBlockers: false }) : "";
+    setHidden(listEl, newItems.length === 0);
+  }
   // #1164: ved «Publiser utkastet» sier den samme dialogen hvem som ser kurset etterpå (to dialoger etter hverandre ville spurt
   // to ganger om én handling). Lagringen sender ingen `audience`, og da står avsnittet skjult.
   const audienceEl = document.getElementById("courseVersionAudience");
@@ -1179,7 +1022,7 @@ function getListPage() {
       const live = isLiveLifecycle(lifecycle);
       // #1169 skive 4: et publisert kurs med et utkast får «Publiser utkastet» her også. Lenka åpner kurset og kjører hodets knapp.
       const publishDraftLink = lifecycle === "published_with_draft"
-        ? `<a href="/admin-content/courses/${encodeURIComponent(course.courseId)}?publishDraft=1" class="row-action-btn" data-action-link="publish-draft">${escapeHtml(t("courses.draft.publishAction"))}</a>`
+        ? `<a href="/admin-content/courses/${encodeURIComponent(course.courseId)}?publishDraft=1" class="row-action-btn" data-action-link="publish-draft">${escapeHtml(t("courses.edition.publishAction"))}</a>`
         : "";
       // #1169 skive 4c: «Døp om» først i «Mer», som modul og seksjon. Ikke for et arkivert kurs.
       const renameBtn = lifecycle === "archived" ? "" : `<button class="row-action-btn" data-action="rename" data-course-id="${cid}">${escapeHtml(t("ui.action.rename"))}</button>`;
@@ -1339,17 +1182,20 @@ async function handleImportCoursePackageFile(event) {
         notPublishable > 0 ? tf("adminContent.courses.updatedKeptNotPublishable", { count: notPublishable }) : "",
         importCueDetail(updated),
       ].filter(Boolean);
+      // #1140 etappe 3b: de nye versjonene går ut med kursets «Publiser». Meldingen sier det når importen la nye versjoner klar;
+      // ingenting publiseres av seg selv. Meldingen er en advarsel bare når noe av det over står der, som før.
+      const tone = details.length > 0 ? "warning" : "success";
+      if ((s.updatedSections ?? 0) + (s.updatedModules ?? 0) > 0) details.push(t("courses.edition.importHint"));
       queueToast(
         tf("adminContent.courses.updated", {
           updated: (s.updatedSections ?? 0) + (s.updatedModules ?? 0),
           created: (s.createdSections ?? 0) + (s.createdModules ?? 0),
           removed: (s.removedSections ?? 0) + (s.removedModules ?? 0),
         }),
-        details.length > 0 ? "warning" : "success",
+        tone,
         details.join(" "),
       );
-      // 2.101.0: kurssiden spør straks om de nye versjonene skal publiseres (samlet).
-      window.location.href = `/admin-content/courses/${encodeURIComponent(updated.courseId)}?publishPending=1`;
+      window.location.href = `/admin-content/courses/${encodeURIComponent(updated.courseId)}`;
       return;
     }
     const result = await runWithWorkDialog(t("adminContent.work.importCourse"), () => apiFetch("/api/admin/content/courses/import", getHeaders, {
@@ -1495,10 +1341,6 @@ function handleListTableClick(event, btn = event.target.closest("[data-action]")
   }
   if (btn.dataset.action === "duplicate") {
     duplicateCourseInAdmin(btn.dataset.courseId, btn.dataset.courseTitle, btn);
-    return;
-  }
-  if (btn.dataset.action === "publish-pending") {
-    openPendingPublishDialog(btn.dataset.courseId);
     return;
   }
   if (btn.dataset.action === "unpublish") {
@@ -2272,7 +2114,7 @@ async function renderDetailView(courseId) {
       const itemsData = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/items`, getHeaders);
       publishedItems = (itemsData.items ?? [])
         .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map(it => ({ type: it.type, refId: it.type === "MODULE" ? it.moduleId : it.sectionId, title: localizedText(it.title) || it.moduleId || it.sectionId, discussionsEnabled: it.discussionsEnabled !== false }));
+        .map(it => ({ type: it.type, refId: it.type === "MODULE" ? it.moduleId : it.sectionId, title: localizedText(it.title) || it.moduleId || it.sectionId, discussionsEnabled: it.discussionsEnabled !== false, ...courseItemMajors(it) }));
     } catch {
       publishedItems = null;
     }
@@ -2345,8 +2187,9 @@ async function renderDetailView(courseId) {
     moduleCount: courseModules.filter(it => it.type === "MODULE").length,
   });
 
-  // #1165: «Publiser nye versjoner» er eiernes; ruta er vaktet, og en annens kurs spør ikke.
-  pendingVersions = course && course.canManage !== false ? await loadPendingVersions(courseId) : null;
+  // #1140 etappe 3b: de nye versjonene som går ut med «Publiser». Fra utkastet når det finnes (lista der avgjør), ellers fra
+  // kursdetaljen. Tjeneren sender dem bare til den som kan endre kurset (#1165).
+  courseNewVersions = (draft ? draft.newVersions : course?.newVersions) ?? null;
   // 2.102.0: temaene kurset kan velge blant. Kom ikke lista, vises ikke valget — og da sendes
   // heller ingen themeIds ved lagring, så kursets temaer ikke viskes ut av en feil.
   const availableThemes = await loadAvailableThemes();
@@ -2358,15 +2201,13 @@ async function renderDetailView(courseId) {
   page.markClean();
   if (!courseId) document.getElementById("title-nb")?.focus();
 
-  // 2.101.0: kom forfatteren hit fra «Oppdater dette kurset», stilles spørsmålet med en gang. Flagget
-  // fjernes fra adressen, så en omlasting ikke spør på nytt.
   const params = new URLSearchParams(window.location.search);
+  // #1140 etappe 3b: «?publishPending=1» (importen før 3b) åpner ikke noe lenger. Flagget tas bort fra adressen; «Publiser» står i
+  // handlingsraden. #1170: `history.state` står (merkene i return-to.js kan ligge der).
   if (courseId && params.has("publishPending")) {
     params.delete("publishPending");
     const query = params.toString();
-    // #1170: `history.state` står (merkene i return-to.js kan ligge der).
     window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
-    if ((pendingVersions?.items?.length ?? 0) > 0) await openPendingPublishDialog(courseId);
   }
   // #1169 skive 4: «Publiser utkastet» i kurslista åpner kurset med `?publishDraft=1`, og hodets knapp kjøres — med versjonsspørsmålet
   // og porten der. Bare når knappen faktisk står (et publisert kurs med et lesbart utkast). Flagget fjernes, som over.
@@ -2647,7 +2488,6 @@ function courseDetailActions() {
   const cid = escapeHtml(c.id);
   const ctitle = escapeHtml(localizedText(c.title) || c.id);
   const moduleCount = courseModules.filter(it => it.type === "MODULE").length;
-  const pendingCount = lifecycle === "archived" ? 0 : (pendingVersions?.items?.length ?? 0);
   // #1140 etappe 2: rett etter Lagre og Avbryt, og bare når kurset har et lagret utkast. «Publiser utkastet» bare for et
   // publisert kurs (serveren avviser ellers); «Forkast utkast» alltid, så et utkast aldri står uten en vei ut.
   const draftLoaded = courseDraft != null && courseHasDraft(c);
@@ -2659,20 +2499,17 @@ function courseDetailActions() {
   if (courseIsReadOnly()) return { more: [duplicateBtn, exportBtn] };
   const live = isLiveLifecycle(lifecycle);
   // #1169 skive 2 (doc/DECISIONS.md 28.11.2026): hovedhandlingen for tilstanden som fylt knapp, resten under «Mer» i fast
-  // rekkefølge (Eksporter · Forkast utkast · Avpubliser · Arkiver / Slett). «Publiser nye versjoner (n)» fører også arbeidet
-  // videre og står ved hovedhandlingen, uten fyll når kurset har et utkast å publisere.
-  const publishDraft = draftLoaded && live && !courseDraft.unreadable;
+  // rekkefølge (Eksporter · Forkast utkast · Avpubliser · Arkiver / Slett).
+  // #1140 etappe 3b: ÉN «Publiser» for et publisert kurs, når det har et utkast eller nye versjoner (id-en er den fra etappe 2).
+  const publishDraft = live && !archived && ((draftLoaded && !courseDraft.unreadable) || (!courseHasDraft(c) && courseNewVersionItems().length > 0));
   const primary = archived
     ? [`<button type="button" class="row-action-btn is-primary" data-action="restore" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.restore"))}</button>`]
     : [
       publishDraft
-        ? `<button type="button" id="publishCourseDraftBtn" class="row-action-btn is-primary" data-action="publish-draft" data-course-id="${cid}">${escapeHtml(t("courses.draft.publishAction"))}</button>`
+        ? `<button type="button" id="publishCourseDraftBtn" class="row-action-btn is-primary" data-action="publish-draft" data-course-id="${cid}">${escapeHtml(t("courses.edition.publishAction"))}</button>`
         : "",
       !live && moduleCount > 0
         ? `<button type="button" id="publishCourseBtn" class="row-action-btn is-primary" data-action="publish" data-course-id="${cid}">${escapeHtml(t("ui.action.publish"))}</button>`
-        : "",
-      pendingCount > 0
-        ? `<button type="button" class="row-action-btn${publishDraft || (!live && moduleCount > 0) ? "" : " is-primary"}" data-action="publish-pending" data-course-id="${cid}">${escapeHtml(tf("adminContent.courses.pendingPublish.action", { count: pendingCount }))}</button>`
         : "",
     ];
   const more = [
@@ -2782,6 +2619,7 @@ function courseDraftItemToFormItem(item) {
     discussionsEnabled: item.discussionsEnabled !== false,
     problem: courseDraftItemProblem(item),
     note: courseDraftItemNote(item),
+    ...courseItemMajors(item),
   };
 }
 
@@ -2830,19 +2668,25 @@ function showCourseDraftError(err) {
 }
 
 /**
- * «Publiser utkastet». Ulagrede endringer lagres først (feiler det, publiseres ingenting). Er lista endret mot den publiserte og
- * noen har kursbevis, kommer «Hva slags endring er dette?» med knappen «Publiser som {x.y}»; ellers publiseres det direkte.
- * Ingen visning av hva som endres (produkteier 2026-11-12).
+ * #1140 etappe 3b: kursets ene «Publiser» (var «Publiser utkastet»). Utkastet og forfatterens nye versjoner i kurset går ut
+ * sammen, med ett svar. Ulagrede endringer lagres først (feiler det, publiseres ingenting). De nye versjonene leses på nytt (fra
+ * utkastet, eller fra kursdetaljen uten utkast), så dialogen viser det som går ut nå. Kan noe av det ikke publiseres, sier
+ * dialogen hvorfor, og ingenting går ut. Er innholdet endret (lista, «Ta i bruk» eller en ny versjon) og noen har kursbevis,
+ * kommer «Hva slags endring er dette?» med knappen «Publiser som {x.y}»; ellers den enkle dialogen. Ingen visning av hva som
+ * endres i lista (produkteier 2026-11-12).
  */
 async function publishCourseDraftFromForm() {
   const courseId = courseDetail?.courseId ?? null;
   const course = courseDetail?.course ?? null;
-  if (courseDraftActionRunning || !courseId || !course || !courseDraft || courseDraft.unreadable) return;
+  if (courseDraftActionRunning || !courseId || !course) return;
+  if (courseDraft?.unreadable) return;
+  if (!courseDraft && courseNewVersionItems().length === 0) return;
   const page = getCourseFormPage();
-  // En lagring som pågår («Lagre» rett før «Publiser utkastet»), må bli ferdig først: ellers sendes to lagringer med samme
-  // teller, og den ene får «noen andre har endret utkastet».
+  // En lagring som pågår («Lagre» rett før «Publiser»), må bli ferdig først: ellers sendes to lagringer med samme teller, og den
+  // ene får «noen andre har endret utkastet».
   if (page.state.saving) return;
   courseDraftActionRunning = true;
+  const trigger = () => document.getElementById("publishCourseDraftBtn");
   try {
     if (page.state.dirty) {
       page.setBusy(true);
@@ -2855,45 +2699,84 @@ async function publishCourseDraftFromForm() {
       if (!saved) return;
       page.markClean();
     }
-    // Lista i utkastet (skjemaet er lagret nå) mot den publiserte. Kom ikke den publiserte lista, vet vi det ikke: da avgjør
-    // serveren, og svarer `course_version_required` hvis spørsmålet trengs.
-    const changes = publishedCourseItemsKey === null ? null : courseItemChanges(publishedCourseItemsKey, courseModules);
-    const listChanged = publishedCourseItemsKey !== null && courseItemsKey(courseModules) !== publishedCourseItemsKey;
-    // #1164: hvem som ser kurset etter publiseringen, med synligheten i utkastet. Kom ikke svaret, publiseres ingenting.
-    let audience;
+    // De nye versjonene slik de står nå. Med utkast (også et som nettopp ble lagret) fra utkastet, ellers fra kursdetaljen.
+    let newVersions;
+    let freshCourse = course;
     try {
-      audience = await loadPublishAudience(courseId, { fromDraft: true });
+      if (courseDraft) {
+        const view = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/draft`, getHeaders);
+        newVersions = view?.draft?.newVersions ?? null;
+      } else {
+        freshCourse = (await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}`, getHeaders))?.course ?? course;
+        newVersions = freshCourse?.newVersions ?? null;
+      }
     } catch (err) {
       showCourseDraftError(err);
       return;
     }
+    courseNewVersions = newVersions;
+    const dialogItems = newVersionDialogItems(newVersions);
+    if (newVersions && newVersions.publishable === false) {
+      await openCoursePublishDialog({ mode: "blocked", items: dialogItems });
+      return returnFocusTo(trigger());
+    }
+    if (!courseDraft && dialogItems.length === 0) {
+      // Noen andre publiserte dem mens skjemaet sto: det er ingenting å publisere lenger.
+      showToast(t("courses.draft.publishNothing"), "info");
+      await renderDetailView(courseId);
+      return;
+    }
+    // Lista i utkastet (skjemaet er lagret nå) mot den publiserte. Kom ikke den publiserte lista, vet vi det ikke: da avgjør
+    // serveren, og svarer `course_version_required` hvis spørsmålet trengs.
+    const changes = !courseDraft ? { added: 0, removed: 0, moved: 0, adopted: 0 } : publishedCourseItemsKey === null ? null : courseItemChanges(publishedCourseItemsKey, courseModules);
+    const listChanged = Boolean(courseDraft) && publishedCourseItemsKey !== null && courseItemsKey(courseModules) !== publishedCourseItemsKey;
+    const contentChanged = listChanged || dialogItems.length > 0;
+    // #1164: hvem som ser kurset etter publiseringen, med synligheten i utkastet. Kom ikke svaret, publiseres ingenting.
+    let audience;
+    try {
+      audience = await loadPublishAudience(courseId, { fromDraft: Boolean(courseDraft) });
+    } catch (err) {
+      showCourseDraftError(err);
+      return;
+    }
+    const target = { courseId, course: freshCourse, versionIds: (newVersions?.items ?? []).map((item) => item.versionId), newVersions, changes, audience };
     let answer;
-    if (listChanged && Number(course.certificateHolders) > 0) {
-      // Spørsmålet om versjon og hvem som ser kurset, i én dialog.
-      answer = await askCourseVersion(course, changes, { saveKey: "courses.draft.publishAs", audience });
-      if (answer === null) return returnFocusTo(document.getElementById("publishCourseDraftBtn"));
+    if (contentChanged && Number(freshCourse.certificateHolders) > 0) {
+      // Spørsmålet om versjon, hva som går ut og hvem som ser kurset, i én dialog.
+      answer = await askCourseVersion(freshCourse, changes ?? { added: 0, removed: 0, moved: 0, adopted: 0 }, { saveKey: "courses.draft.publishAs", audience, newVersions });
+      if (answer === null) return returnFocusTo(trigger());
     } else {
       const confirmed = await openCoursePublishDialog({
         mode: "plain",
+        items: dialogItems,
         audience,
         title: t("courses.publishDialog.draftTitle"),
-        confirmLabel: t("courses.draft.publishAction"),
+        text: [dialogItems.length > 0 ? t("courses.edition.goesOut") : "", newVersionsNotOwnedText(newVersions)].filter(Boolean).join(" "),
+        confirmLabel: t("courses.edition.publishAction"),
       });
-      if (!confirmed) return returnFocusTo(document.getElementById("publishCourseDraftBtn"));
+      if (!confirmed) return returnFocusTo(trigger());
     }
-    await commitCourseDraftPublish(courseId, course, answer, changes, false, audience);
+    await commitCourseDraftPublish(target, answer);
   } finally {
     courseDraftActionRunning = false;
   }
 }
 
-async function commitCourseDraftPublish(courseId, course, answer, changes, retried = false, audience = null) {
+/** Feilene som betyr at det skjemaet viste, ikke lenger er det som står: ingenting er publisert, og sida lastes på nytt. */
+const COURSE_EDITION_STALE = new Set(["pending_versions_changed", "course_nothing_to_publish", "course_pending_blocked"]);
+
+async function commitCourseDraftPublish(target, answer, retried = false) {
+  const { courseId, course, versionIds, newVersions, changes, audience } = target;
   const draft = courseDraft;
+  // Utkastet fana lastet, eller (uten utkast) kursets teller. `versionIds` er settet dialogen viste; tjeneren sammenligner.
+  const loaded = draft
+    ? { draftId: draft.draftId, revision: draft.revision }
+    : { expectedRevision: Number.isInteger(course?.contentRevision) ? course.contentRevision : 0 };
   try {
-    const result = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/draft/publish`, getHeaders, {
+    const result = await runWithWorkDialog(t("adminContent.work.publishing"), () => apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/draft/publish`, getHeaders, {
       method: "POST",
-      body: JSON.stringify({ loaded: { draftId: draft.draftId, revision: draft.revision }, ...versionRequestBody(answer, "version") }),
-    });
+      body: JSON.stringify({ loaded, versionIds, ...versionRequestBody(answer, "version") }),
+    }));
     showToast(t("courses.draft.published"), "success", tf("courses.draft.publishedDetail", { version: courseVersionNumber(result?.course ?? course) }));
     await renderDetailView(courseId);
   } catch (err) {
@@ -2901,16 +2784,23 @@ async function commitCourseDraftPublish(courseId, course, answer, changes, retri
     if (!retried && answer === undefined && apiErrorCode(err) === "course_version_required") {
       const holders = Number(apiErrorBody(err)?.details?.certificateHolders);
       const asked = { ...course, certificateHolders: Number.isFinite(holders) && holders > 0 ? holders : course.certificateHolders };
-      const again = await askCourseVersion(asked, changes ?? { added: 0, removed: 0, moved: 0 }, { saveKey: "courses.draft.publishAs", audience });
+      const again = await askCourseVersion(asked, changes ?? { added: 0, removed: 0, moved: 0, adopted: 0 }, { saveKey: "courses.draft.publishAs", audience, newVersions });
       if (again === null) return;
-      await commitCourseDraftPublish(courseId, asked, again, changes, true, audience);
+      await commitCourseDraftPublish({ ...target, course: asked }, again, true);
+      return;
+    }
+    // #1140 etappe 3b: de nye versjonene er endret, er borte, eller kan ikke publiseres lenger. Ingenting er publisert; sida viser
+    // det som står nå, og forfatteren trykker «Publiser» på nytt.
+    if (COURSE_EDITION_STALE.has(apiErrorCode(err))) {
+      showToast(t("courses.edition.changed"), "warning");
+      await renderDetailView(courseId);
       return;
     }
     // #1178 skive 2: navnet eller beskrivelsen i det som skulle ut, mangler et språk. Utkastet står (transaksjonen er rullet
     // tilbake), og «Fyll inn det som mangler» fyller hullene i skjemaet, lagrer utkastet og publiserer det på nytt.
     const gateIssues = courseTextGateIssuesFrom(err);
     if (gateIssues) {
-      showCourseTextGateToast(gateIssues, () => fillCourseDraftTextThenPublish({ courseId, course, issues: gateIssues, answer, changes, audience }));
+      showCourseTextGateToast(gateIssues, () => fillCourseDraftTextThenPublish({ target, issues: gateIssues, answer }));
       return;
     }
     showCourseDraftError(err);
@@ -2923,7 +2813,8 @@ async function commitCourseDraftPublish(courseId, course, answer, changes, retri
  * lagres uten ny oversetting (ellers ville de utfylte språkene sett «endret» ut og blitt oversatt videre), og publiseres på nytt
  * med de samme svarene. Utkastets id og teller følger lagringen: har noen andre lagret det siden, avviser tjeneren (409).
  */
-async function fillCourseDraftTextThenPublish({ courseId, course, issues, answer, changes, audience }) {
+async function fillCourseDraftTextThenPublish({ target, issues, answer }) {
+  const { courseId } = target;
   const page = getCourseFormPage();
   if (courseDraftActionRunning || page.state.saving || courseDetail?.courseId !== courseId) return;
   courseDraftActionRunning = true;
@@ -2944,7 +2835,8 @@ async function fillCourseDraftTextThenPublish({ courseId, course, issues, answer
       reportCourseTextFill(outcome);
       return;
     }
-    await commitCourseDraftPublish(courseId, course, answer, changes, false, audience);
+    // Lagringen lagde et utkast om kurset ikke hadde ett: publiseringen sender det (`courseDraft` er satt av lagringen).
+    await commitCourseDraftPublish(target, answer);
   } finally {
     courseDraftActionRunning = false;
   }
@@ -3009,13 +2901,23 @@ function renderModuleList() {
       // grunnen. Publiseringen avvises av serveren til det er tatt ut.
       // #1192 punkt 4: en upublisert seksjon får en merknad som ikke stopper publiseringen.
       const note = courseItemNote(m);
+      // #1140 etappe 3b (punkt 3): en nyere hovedversjon av modulen, og «Ta i bruk». Tatt i bruk: hvilken, og «Avbryt». Det er en
+      // vanlig endring i skjemaet; den går ut med «Publiser» (eller med Lagre, for et kurs som aldri er publisert). Ikke i et
+      // kurs som ikke kan endres.
+      const newerMajor = courseIsLocked() ? null : courseItemNewerMajor(m);
+      const adopted = !courseIsLocked() && courseItemAdopted(m);
+      const majorNote = newerMajor
+        ? `<span class="form-row-note" data-item-newer-major="${newerMajor}">${escapeHtml(tf("courses.adopt.available", { n: newerMajor }))} <button type="button" class="row-action-btn" data-adopt="${i}">${escapeHtml(t("courses.adopt.action"))}</button></span>`
+        : adopted
+          ? `<span class="form-row-note" data-item-adopted="${m.shownMajor}">${escapeHtml(tf("courses.adopt.adopted", { n: m.shownMajor, from: m.liveMajor }))} <button type="button" class="row-action-btn" data-adopt-cancel="${i}">${escapeHtml(t("courses.adopt.cancel"))}</button></span>`
+          : "";
       const problemNote = m.problem
         ? `<span class="form-row-note" data-item-problem="${escapeHtml(m.problem)}">${escapeHtml(t(`courses.draft.item.${m.problem}`))}</span>`
         : note
           ? `<span class="form-row-note" data-item-note="${escapeHtml(note)}">${escapeHtml(t(`courses.draft.item.${note}`))}</span>`
           : "";
       return `
-      <li class="form-row${m.problem ? " is-blocked" : note ? " has-note" : ""}" data-item-type="${m.type}" data-ref-id="${escapeHtml(m.refId)}">
+      <li class="form-row${m.problem ? " is-blocked" : note || majorNote ? " has-note" : ""}" data-item-type="${m.type}" data-ref-id="${escapeHtml(m.refId)}">
         <span class="form-row-order">${i + 1}.</span>
         <span class="form-row-badge">${courseItemTypeBadge(m.type)}</span>
         <span class="form-row-title">${escapeHtml(m.title)}</span>
@@ -3026,6 +2928,7 @@ function renderModuleList() {
           <button type="button" class="row-action-btn destructive" data-remove="${i}" aria-label="${escapeHtml(t("courses.removeModule"))}">${escapeHtml(t("ui.action.remove"))}</button>
         </div>
         ${problemNote}
+        ${majorNote}
       </li>`;
     }).join("")}
   </ul>`;
@@ -3042,6 +2945,28 @@ function handleModuleListClick(e) {
   const openLink = e.target.closest("[data-open-item]");
   if (openLink) {
     openCourseItem(e, courseModules[Number.parseInt(openLink.dataset.openItem, 10)]);
+    return;
+  }
+  // #1140 etappe 3b: «Ta i bruk» setter den nyeste hovedversjonen på raden; «Avbryt» setter tilbake den kurset står på.
+  const adoptBtn = e.target.closest("[data-adopt]");
+  if (adoptBtn) {
+    const item = courseModules[Number.parseInt(adoptBtn.dataset.adopt, 10)];
+    const major = courseItemNewerMajor(item);
+    if (major) {
+      item.shownMajor = major;
+      renderModuleList();
+      document.querySelector(`#moduleList [data-adopt-cancel="${adoptBtn.dataset.adopt}"]`)?.focus();
+    }
+    return;
+  }
+  const cancelAdoptBtn = e.target.closest("[data-adopt-cancel]");
+  if (cancelAdoptBtn) {
+    const item = courseModules[Number.parseInt(cancelAdoptBtn.dataset.adoptCancel, 10)];
+    if (item) {
+      item.shownMajor = item.liveMajor;
+      renderModuleList();
+      document.querySelector(`#moduleList [data-adopt="${cancelAdoptBtn.dataset.adoptCancel}"]`)?.focus();
+    }
     return;
   }
   const moveBtn = e.target.closest("[data-move]");
@@ -3600,7 +3525,8 @@ async function saveCourse(courseId, { beforePublish = false, skipTranslation = f
   const items = courseModules.map(m =>
     m.type === "SECTION"
       ? { type: "SECTION", sectionId: m.refId, discussionsEnabled: m.discussionsEnabled !== false }
-      : { type: "MODULE", moduleId: m.refId, discussionsEnabled: m.discussionsEnabled !== false },
+      // #1140 etappe 3b: «Ta i bruk» sendes som `shownMajor`; uten den står modulen på hovedversjonen kurset viser.
+      : { type: "MODULE", moduleId: m.refId, discussionsEnabled: m.discussionsEnabled !== false, ...(courseItemAdopted(m) ? { shownMajor: m.shownMajor } : {}) },
   );
   // Et NYTT kurs har aldri vært ute: elementene lagres etter at kurset er opprettet, uten teller (#934 skive 4a).
   const saveNewCourseItems = (id) => apiFetch(`/api/admin/content/courses/${encodeURIComponent(id)}/items`, getHeaders, {
@@ -3851,7 +3777,6 @@ async function init() {
   }
 
   initDeleteDialog();
-  initPendingPublishDialog();
   initCascadeDeleteDialog();
   initCourseArchiveDialog();
   initCourseRestoreDialog();

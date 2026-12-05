@@ -640,8 +640,8 @@ describe("#1150 2a-2: et gjenopprettet kurs publiseres uten ny hovedversjon, og 
     expect(await moduleRow(module.id)).toMatchObject({ activeVersionId: moduleVersion, archivedAt: null });
     expect(await sectionRow(section)).toMatchObject({ activeVersionId: sectionVersion, archivedAt: null });
 
-    // «Publiser kurs» uten noe svar om versjon: ingenting er upublisert, så ingen kaskade og ingen
-    // `course_publish_has_republished_modules`.
+    // «Publiser kurs» uten noe svar om versjon: ingenting er upublisert og ingen nye versjoner ligger klar, så ingen kaskade.
+    // (Stoppen `course_publish_has_republished_modules` er borte fra #1140 etappe 3b.)
     const preview = await get(coursePath(course.id, "/publish-preview"));
     expect(preview.body.unpublishedItems, show(preview)).toEqual([]);
     const published = await post(coursePath(course.id, "/publish"));

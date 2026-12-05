@@ -10,6 +10,15 @@ import { publishModuleVersion } from "../src/modules/adminContent/adminContentCo
 import { readSection } from "./support/participantFlow.js";
 import { recordFixturePass } from "./support/modulePassFixture.js";
 
+/**
+ * #1140 etappe 3b: kursets ene «Publiser», uten utkast (var «Publiser nye versjoner», `publish-pending`). `versionIds` er de nye
+ * versjonene skjemaet viste, og `version` kursets svar; telleren er den kurset har nå.
+ */
+async function publishEdition(courseId: string, body: Record<string, unknown>) {
+  return request(app).post(`/api/admin/content/courses/${courseId}/draft/publish`).set(admin())
+    .send({ loaded: { expectedRevision: await courseRevision(courseId) }, ...body });
+}
+
 // #934 skive 1: kurs har hovedversjon og mindre versjon, og et kursbevis gjelder sin hovedversjon
 // (produkteier 2026-11-01, doc/DESIGN_934.md). Ingen flate setter versjonen ennå — testen gjør det
 // direkte i databasen, slik skive 3 vil gjøre det gjennom forfatterdialogen (skive 2 lærer først leserne
@@ -216,7 +225,7 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
       data: { sectionId: seksjon.id, versionNo: 2, bodyMarkdown: JSON.stringify(L("Rettet.")) },
       select: { id: true },
     });
-    expect((await request(app).post(`/api/admin/content/courses/${course.id}/publish-pending`).set(admin()).send({ versionIds: [v2.id], courseVersion: "minor" })).status).toBe(200);
+    expect((await publishEdition(course.id, { versionIds: [v2.id], version: "minor" })).status).toBe(200);
     expect(await version(course.id)).toEqual({ versionMajor: 2, versionMinor: 1 });
 
     // Versjon 3: bare en modul til. Seksjonen er ikke endret siden versjon 2 — slutten av 2 er sammenligningen.
@@ -423,7 +432,7 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
     expect(await version(course.id)).toEqual({ versionMajor: 1, versionMinor: 5 });
   });
 
-  it("to samtidige «Publiser nye versjoner» publiserer én gang: den andre får 409, og versjonen øker én gang", async () => {
+  it("to samtidige «Publiser» publiserer én gang: den andre får 409, og versjonen øker én gang", async () => {
     const { participant, course, headers } = await courseWithOnePassedModule("s3-tofaner");
     const seksjon = await createPublishedSection("s3-tofaner");
     await prisma.courseItem.create({ data: { courseId: course.id, itemType: "SECTION", sectionId: seksjon.id, sortOrder: 2 } });
@@ -433,7 +442,7 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
       data: { sectionId: seksjon.id, versionNo: 2, bodyMarkdown: JSON.stringify(L("Ny tekst.")) },
       select: { id: true },
     });
-    const send = () => request(app).post(`/api/admin/content/courses/${course.id}/publish-pending`).set(admin()).send({ versionIds: [v2.id], courseVersion: "minor" });
+    const send = () => publishEdition(course.id, { versionIds: [v2.id], version: "minor" });
     const [a, b] = await Promise.all([send(), send()]);
     expect([a.status, b.status].sort()).toEqual([200, 409]);
     expect(await version(course.id)).toEqual({ versionMajor: 1, versionMinor: 1 });
@@ -478,7 +487,7 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
     expect(body.course.items.find((i: { type: string }) => i.type === "SECTION")).toMatchObject({ sectionId: kopi.id, read: true });
   });
 
-  it("«Publiser nye versjoner» som HOVEDVERSJON: den endrede seksjonen leses på nytt, den uendrede teller", async () => {
+  it("«Publiser» med nye versjoner som HOVEDVERSJON: den endrede seksjonen leses på nytt, den uendrede teller", async () => {
     const { participant, course, headers } = await courseWithOnePassedModule("s3-pending");
     const uendret = await createPublishedSection("s3-uendret");
     const endres = await createPublishedSection("s3-endres");
@@ -506,9 +515,9 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
     expect(klar.body.course).toEqual({ published: true, versionMajor: 1, versionMinor: 0, certificateHolders: 1, majorEmailRecipients: 1 });
     expect(klar.body.items.map((i: { versionId: string }) => i.versionId)).toEqual([v2.id]);
 
-    const publisert = await request(app).post(`/api/admin/content/courses/${course.id}/publish-pending`).set(admin()).send({
+    const publisert = await publishEdition(course.id, {
       versionIds: [v2.id],
-      courseVersion: "major",
+      version: "major",
     });
     expect(publisert.status, JSON.stringify(publisert.body)).toBe(200);
     expect(publisert.body.version).toMatchObject({ kind: "major", to: { major: 2, minor: 0 } });
@@ -550,7 +559,7 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
     ]);
   });
 
-  it("«Publiser nye versjoner» er alt eller ingenting: feiler versjonen, er heller ingen seksjon publisert", async () => {
+  it("«Publiser» med nye versjoner er alt eller ingenting: feiler versjonen, er heller ingen seksjon publisert", async () => {
     const { participant, course, headers } = await courseWithOnePassedModule("s3-atom");
     const seksjon = await createPublishedSection("s3-atom");
     await prisma.courseItem.create({ data: { courseId: course.id, itemType: "SECTION", sectionId: seksjon.id, sortOrder: 2 } });
@@ -563,9 +572,9 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
     // En rad for versjon 2 finnes allerede: økningen til 2.0 kan ikke skrive sin — den siste skrivingen feiler.
     await prisma.courseVersion.create({ data: { courseId: course.id, versionMajor: 2, publishedAt: new Date(), sectionVersionsJson: "{}" } });
 
-    const svar = await request(app).post(`/api/admin/content/courses/${course.id}/publish-pending`).set(admin()).send({ versionIds: [v2.id], courseVersion: "major" });
+    const svar = await publishEdition(course.id, { versionIds: [v2.id], version: "major" });
+    // #1140 etappe 3b: kursets «Publiser» gir en vanlig 500; hele transaksjonen er rullet tilbake.
     expect(svar.status).toBe(500);
-    expect(svar.body.error).toBe("course_pending_failed");
     // Ingenting står levende uten versjon: seksjonen har fortsatt den gamle teksten, og kurset er 1.0.
     expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: seksjon.id } })).activeVersionId).toBe(seksjon.versionId);
     expect(await version(course.id)).toEqual({ versionMajor: 1, versionMinor: 0 });
@@ -574,7 +583,7 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
     expect(igjen.body.items.map((i: { versionId: string }) => i.versionId)).toEqual([v2.id]);
   });
 
-  it("«Publiser nye versjoner» som mindre: lesingen står (#1095), og versjonen blir 1.1", async () => {
+  it("«Publiser» med nye versjoner som mindre: lesingen står (#1095), og versjonen blir 1.1", async () => {
     const { participant, course, headers } = await courseWithOnePassedModule("s3-pmindre");
     const seksjon = await createPublishedSection("s3-pmindre");
     await prisma.courseItem.create({ data: { courseId: course.id, itemType: "SECTION", sectionId: seksjon.id, sortOrder: 2 } });
@@ -585,11 +594,11 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
       select: { id: true },
     });
     // Uten svar, når noen har kursbevis: avvist, og ingenting publisert.
-    const uten = await request(app).post(`/api/admin/content/courses/${course.id}/publish-pending`).set(admin()).send({ versionIds: [v2.id] });
+    const uten = await publishEdition(course.id, { versionIds: [v2.id] });
     expect(uten.status).toBe(400);
     expect(uten.body.error).toBe("course_version_required");
     expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: seksjon.id } })).activeVersionId).toBe(seksjon.versionId);
-    const publisert = await request(app).post(`/api/admin/content/courses/${course.id}/publish-pending`).set(admin()).send({ versionIds: [v2.id], courseVersion: "minor" });
+    const publisert = await publishEdition(course.id, { versionIds: [v2.id], version: "minor" });
     expect(publisert.status, JSON.stringify(publisert.body)).toBe(200);
     expect(publisert.body.version).toMatchObject({ kind: "minor", to: { major: 1, minor: 1 } });
     expect(await prisma.courseVersion.count({ where: { courseId: course.id } })).toBe(0);
@@ -721,7 +730,7 @@ describe("#934 skive 3 — QA-runde 5: delte elementer, lesing under versjonsend
     return fixture;
   }
 
-  it("«Publiser nye versjoner» i ett kurs gir ANDRE kurs med samme seksjon en mindre versjon", async () => {
+  it("«Publiser» i ett kurs gir ANDRE kurs med samme seksjon en mindre versjon", async () => {
     const a = await courseWithOnePassedModule("delt-a");
     const b = await courseWithOnePassedModule("delt-b");
     const seksjon = await createPublishedSection("delt");
@@ -732,7 +741,7 @@ describe("#934 skive 3 — QA-runde 5: delte elementer, lesing under versjonsend
       ],
     });
     const v2 = await prisma.courseSectionVersion.create({ data: { sectionId: seksjon.id, versionNo: 2, bodyMarkdown: JSON.stringify(L("Ny tekst.")) }, select: { id: true } });
-    const svar = await request(app).post(`/api/admin/content/courses/${a.course.id}/publish-pending`).set(admin()).send({ versionIds: [v2.id], courseVersion: "minor" });
+    const svar = await publishEdition(a.course.id, { versionIds: [v2.id], version: "minor" });
     expect(svar.status, JSON.stringify(svar.body).slice(0, 300)).toBe(200);
     expect(await version(a.course.id)).toEqual({ versionMajor: 1, versionMinor: 1 });
     expect(await version(b.course.id)).toEqual({ versionMajor: 1, versionMinor: 1 });

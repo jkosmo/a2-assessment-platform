@@ -518,7 +518,7 @@ describe("#934 skive 5a-2: nummeret, kravet og beståtten skrives ett sted", () 
     expect(seen("courseModuleRequirement")).toContain("modules/adminContent/moduleVersioning.ts:syncModuleRequirements");
     expect(seen("courseModuleRequirement")).toContain("modules/adminContent/moduleVersioning.ts:raiseModuleRequirementInCourse");
     expect(seen("modulePass")).toContain("modules/certification/modulePass.ts:recordModulePassFromDecision");
-    expect(seen("courseItem")).toContain("modules/course/courseCommands.ts:writeCourseItems");
+    expect(seen("courseItem")).toContain("modules/course/courseCommands.ts:writeCourseItemRows");
     expect(seen("courseItem")).toContain("modules/course/courseCommands.ts:setCourseModules");
   });
 

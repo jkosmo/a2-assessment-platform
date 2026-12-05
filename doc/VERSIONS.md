@@ -2,6 +2,126 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.208.0 - 2026-12-05
+
+**#1140 etappe 3b: «Ta i bruk» og den ene «Publiser».** Plan: `doc/design/PLAN_1140_E3.md`, punkt 3 og 4. Det deltakerne ser i
+et kurs, endres bare når noen publiserer kurset.
+
+> ⚠️ **Ikke til prod uten 3c.** Dialogen på modulsida sier at eierne av kursene «får beskjed». Det kommer i 3c; på stage får ingen
+> beskjed ennå. Før prod gjelder også det 2.207.0 lister (tellingene på stage-kopien), og stage-testen med ekte data i planen
+> (modul v2, kurs A tar den i bruk, kurs B ikke, deltakeren får v2 i A og v1 i B).
+
+- **«Ta i bruk» på modulens rad i kursbyggeren.** Har modulen en nyere hovedversjon enn kurset står på, sier raden «Ny
+  hovedversjon tilgjengelig (v2)» med knappen «Ta i bruk». Etter et trykk står det «Bytter til v2 når kurset publiseres (nå v1)»
+  og «Avbryt».
+  - Det er en vanlig endring i skjemaet. På et publisert kurs går den til utkastet og ut med «Publiser». På et kurs som aldri er
+    publisert, lagres den rett i kurset, uten versjonsspørsmål.
+  - Elementlista har `shownMajor` på moduler, fra alle tre veier inn: `PUT …/content`, `PUT …/draft` og `PUT …/items`. Regelen
+    ligger der lista skrives (`writeCourseItemRows` → `adoptModuleMajorsInCourse`): bare opp, og ikke over den nyeste publiserte
+    (`400 course_item_major_invalid`, med navn). Lagringen av utkastet sjekker det samme, så feilen kommer ved lagring.
+  - Det er endret innhold: versjonsspørsmålet stilles når noen har kursbevis, og øyeblikksbildet tas før. Med **hoved** heves
+    kravet bare for modulene som ble tatt i bruk. Med **mindre** står kravet, og nye deltakere får den nye versjonen.
+  - `GET …/items` og `GET …/draft` gir hver modul `liveShownMajor`, `shownMajor` og `newestMajor`.
+- **Den ene «Publiser»** (`publishCourseEdition`, ny fil `courseEditionPublish.ts`). Utkastet og forfatterens nye versjoner i
+  kurset går ut i ÉN transaksjon, med ett svar og én økning. Funksjonen eier rekkefølgen: sjekk av utkast og sett,
+  øyeblikksbildet, de nye versjonene, utkastets felt og liste, én versjonsendring, så slettes utkastet og de andre kursene på
+  linja får mindre versjon.
+  - Ruta er `POST …/draft/publish`, også uten utkast (da med kursets teller, `{ expectedRevision }`). `versionIds` er de nye
+    versjonene skjemaet viste. Kursdetaljen og utkastet har `newVersions`.
+  - Settet tas fra lista som publiseres, ikke den publiserte. En modul som er tatt ut i utkastet, publiseres ikke. Står kurset på
+    en eldre hovedversjon av en modul, tas modulens nye versjon ikke med før den nyeste er tatt i bruk (MÅ 3, `leftOut` med
+    `older_line`).
+  - Knappen heter «Publiser» (var «Publiser utkastet») og står når kurset har et utkast eller nye versjoner. Dialogen lister det
+    som går ut, og sier hvor mange nye versjoner andre eier.
+- **«Publiser kurs» (kaskaden)** stopper ikke lenger på moduler som har vært publisert før
+  (`course_publish_has_republished_modules` er borte). Forhåndsvisningen lister forfatterens nye versjoner, merket
+  «ny versjon», og de går ut med kurset.
+- **Fjernet:** «Publiser nye versjoner (N)», `#pendingPublishDialog`, valget per kurs og `?publishPending=1` fra importen.
+  Importen sier nå at de nye versjonene går ut med «Publiser». `publish-pending` og `publish-pending-versioned` svarer
+  `409 client_outdated` i én utrulling og slettes i 3d. `GET …/pending-versions` står til 3d. Mangel 63 i `DESIGN_934.md` er
+  løst.
+- **Kjente mangler fra 3a som er lukket:** «Publiser nye versjoner» uten linjefilter (ruta er borte), MÅ 3, og dialogen på
+  modulsida som lovet «Ta i bruk».
+- **Valg planen ikke avgjorde** (prinsippet over):
+  - Et kurs som svarer **mindre**, blir stående på den eldre linja. Før fikk det en mindre versjon av den nye.
+  - Uten utkast brukes samme rute med kursets teller. Ingenting å publisere gir `409 course_nothing_to_publish`.
+  - «Ta i bruk» på et publisert kurs uten utkast krever Lagre først (det lager utkastet), som for moduler. Knappen «Publiser»
+    står bare når det finnes et utkast eller nye versjoner.
+  - «Avbryt» på raden setter tilbake hovedversjonen kurset står på (lista sendes uten `shownMajor`).
+  - Alt eller ingenting beholdes: kan én ny versjon ikke publiseres, publiseres ingenting (`422 course_pending_blocked`).
+  - En modul blir hovedversjon bare når kurset blir det, versjonen ikke har nummer, og mer enn tittel eller beskrivelse er
+    endret.
+  - `course_pending_failed` er borte; en feil er en vanlig 500, og hele transaksjonen er rullet tilbake.
+  - Kursets knapp har egen tekstnøkkel (`courses.edition.publishAction`). Modulens «Publiser utkastet» er uendret.
+  - `mountAffectedCourses` og tekstnøklene for valget per kurs står ubrukt til 3d.
+- **Tester:**
+  - Ny: `test/m2-course-edition-1140-e3b.test.ts` (9) prøver dette gjennom rutene, med en kontroll i hver blokk:
+    - «Ta i bruk» fra alle tre veier inn, avvisning av ned og for høyt;
+    - svaret mindre (kravet står, ny tekst etter publisering) og hoved (kravet heves bare for modulen som ble tatt i bruk);
+    - «Avbryt» som angrer, og et kurs som aldri er publisert (ingen spørsmål);
+    - utkast og nye versjoner i ÉN økning med øyeblikksbildet tatt før, publisering uten utkast, en modul tatt ut i utkastet,
+      og en modul på en eldre linje (`older_line`).
+  - Ny: e2e `admin-content-course-adopt-1140-e3b.spec.ts` (11): raden, «Ta i bruk», «Avbryt», fokus, tre språk, 390/360 px,
+    «Publiser» med og uten spørsmålet, Avbryt i dialogen, «ny versjon» i kaskaden og 409 som gir melding og ny lasting.
+  - Skrevet om: `m2-module-pass-per-course-934-5a3` (52, fra svar per kurs til den ene «Publiser»),
+    `m2-course-publish-pending-versions` (5), `m2-course-versions-934`, `m2-course-major-email-934-4b`,
+    `m2-module-publish-turn-1140-e3`, `m2-course-cascade-publish`, `m2-archived-readonly-1151`, `m2-archived-readonly-lock-1151`,
+    vaktene `course-draft-guard`, `archived-is-readonly-guard`, `content-lock-write-guard`, `course-assignment-ways-in-guard`,
+    `participant-module-version-guard` og `unit/module-pass-switch-934-5a3`. E2e: `course-major-email-934-4b` (over 200 via
+    «Publiser»), `course-version-934`, `course-draft-1140`, `course-publish-dialog-1164`, `header-duplicate-archive-1169`.
+  - Slettet: e2e `admin-content-course-publish-pending.spec.ts` og `admin-content-course-pending-934-5b.spec.ts` (dialogen er
+    borte).
+  - Ikke oppdatert: stage-testene `release-2-101-publiser-alle`, `manuell-934-versjonsvalg-ui`, `release-2-157-kursutkast` og
+    `release-2-193-hoder-og-rader` bruker de gamle knappene.
+  - Kjørt lokalt: build og lint grønne; enhet 293 filer / 3626 tester; DOM 15 / 108; integrasjon (parallell, nullstilt base)
+    200 filer / 1649 tester; admin-content e2e 1435 av 1436. Den ene røde er `course-draft-1140` linje 612 (velgeren lukkes
+    før klikket). Den er ustabil også på 2.207.0: med 30 gjentakelser og 8 arbeidere feilet den 5 ganger på 2.207.0 og 6 med
+    3b. Alene går den 5 av 5.
+- **Mutasjoner** (elleve, alle drept; hver fil gjenopprettet fra en kopi og sjekket mot den med hash):
+  1. Øyeblikksbildet tatt etter publiseringen: drept av `e3b` linje 337 (radene i bildet).
+  2. «Ta i bruk» uten versjonsspørsmål ved publisering: drept av linje 244 (mindre) og hoved-testen (versjonen ble null).
+  3. «Ta i bruk» uten spørsmål i elementlista: drept av linje 306 (kontrollen fikk 204, ikke 400).
+  4. Kravet hevet for alle modulene: drept av linje 267.
+  5. Settet ikke sjekket: drept av linje 378, «eldre linje» og `publish-pending-versions` («et annet sett»).
+  6. Modul på en eldre linje tatt med: drept av linje 403.
+  7. For høy hovedversjon tillatt: drept av linje 200. 8. Utkastet ikke sjekket ved lagring: drept av linje 202.
+  9. Den publiserte lista brukt i stedet for utkastets: drept av linje 244, hoved-testen, «modul tatt ut» og «eldre linje».
+  10. Klienten: nøkkelen ser bort fra «Ta i bruk», Lagre dropper `shownMajor`, knappen ser bort fra nye versjoner,
+      `versionIds` sendes ikke, «Avbryt» beholder valget. Alle fem drept av e2e `adopt-1140-e3b` (linje 187, 241, 264, 289,
+      302, 323 og 372).
+- **Rotårsak etter første e2e-runde:** omtrent 40 røde e2e-tester. Jeg endret teksten i `courses.draft.publishAction` til
+  «Publiser», men modulhodet og modulbiblioteket leser samme nøkkel. Jeg søkte ikke etter leserne av nøkkelen (punkt 1 og 2 i
+  oppslagene). Kurset har nå egen nøkkel (`courses.edition.publishAction`). Én fikstur i den nye integrasjonstesten la en ny
+  versjon klar før «Publiser kurs» og fikk `course_has_unpublished_items`. Det er riktig etter 3b (kaskaden lister nye
+  versjoner); fiksturen legger den nå klar etter publiseringen.
+- **Kjente mangler:**
+  - Teksten «Eierne av N kurs får beskjed» på modulsida er ikke sann før 3c.
+  - Kurslista har ikke lenken «Publiser» for et publisert kurs som bare har nye versjoner (uten utkast). Knappen står i
+    kursets hode. Merket i lista kommer i 3c.
+  - Kursdetaljen regner nå ut `newVersions` (vurderer hvert element). Mål svartiden for store kurs på stage.
+  - «Ta i bruk» med svaret hoved lager varsler som før «Publiser nye versjoner» (ACS-kvoten er 10 i timen).
+  - Eksport og import kjenner ikke den eldre linja (etappe 4).
+  - Under utrullingen: en gammel fane som kaller `publish-pending` får `409 client_outdated`; en ny side mot en gammel server får
+    400 på `versionIds`. Begge løses med ny lasting.
+  - Til 3d: rutene `publish-pending*`, `GET …/pending-versions`, `mountAffectedCourses`, tekstnøklene for valget per kurs og
+    toleransen for `shownMajor` som mangler.
+  - QA-porten (2026-12-05, GO for stage), åpne spørsmål til produkteier før prod:
+    - En administrator regnes som eier av alt, så kursets «Publiser» og «Publiser kurs» tar med andre forfatteres modulutkast,
+      og som mindre versjon går de videre til andre kurs på linja.
+    - Et eget utkast som ikke kan publiseres, stopper hele kurspubliseringen (`422 course_pending_blocked`), også en ren
+      navneendring. Før 3b var slike utkast ikke med.
+  - Kursdialogen sier ikke at nye versjoner også går til andre kurs på linja, og nevner ikke utkast på en eldre linje.
+  - Planens punkt 4 (en ny, upublisert egen modul publiseres som 1.0 med kurset) er ikke bygget: utkastet stopper den
+    (`course_draft_item_unusable`), mens `newVersions` lister den.
+  - Ingen e2e for det sperrede utfallet av kursets «Publiser»; klienten viser `course_pending_blocked` som «kurset er
+    endret». Klienten spør om hoved eller mindre også når tjeneren gjør endringen til mindre (bare tekst).
+  - En modul som tas ut og legges inn igjen over to publiseringer, får modulens nyeste hovedversjon (fra før).
+  - Kommentarer omtaler fortsatt «Publiser nye versjoner» som en levende vei (ryddes i 3d).
+- **Tilbakerulling:** koden til 2.207.0. Ingen migrering. `shownModuleMajor` som «Ta i bruk» har hevet, står; det er det
+  2.207.0 ville skrevet med «Publiser nye versjoner» og svaret hoved. Et kursutkast med «Ta i bruk» som ikke er publisert,
+  mister valget uten varsel (2.207.0 kjenner ikke `shownMajor` og fjerner feltet). Det samme skjer når en gammel fane lagrer
+  utkastet under utrullingen.
+
 ## 2.207.0 - 2026-12-04
 
 **#1140 etappe 3a: vendingen. En ny versjon av en modul endrer ikke lenger kurs av seg selv.** Plan:

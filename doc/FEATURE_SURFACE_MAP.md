@@ -168,7 +168,8 @@ changes, calls ONE function — `applyCourseVersionChange` (or `applyMinorVersio
 calls it) — that owns the holder check, the `course_version_required` rule, the row lock, the snapshot and
 the bump (product owner 2026-11-02: shared code, not duplicated logic). `test/course-version-write-guard.test.js`
 fails if anything else writes `Course.versionMajor/versionMinor` or `CourseVersion` rows. The three dialogs
-(form, «Publiser nye versjoner», «Publiser kurs») share one client helper, `mountCourseVersionChoice`.
+(form, the course's «Publiser», «Publiser kurs») share one client helper, `mountCourseVersionChoice`. #1140 etappe 3b
+(2.208.0): «Publiser nye versjoner» is no longer a step of its own; the new versions go out with the course's «Publiser».
 
 **Ways in:**
 
@@ -176,7 +177,7 @@ fails if anything else writes `Course.versionMajor/versionMinor` or `CourseVersi
 |---|---|---|
 | Course form, content changed (added / taken out / moved) | `admin-content-courses.js` `saveCourse` → `askCourseVersion` (`#courseVersionDialog`) → `PUT /courses/:id/content` `{ …, items, version }` → `updateCourse` → `setCourseItems` (one transaction) | The author's answer. Asked only when `certificateHolders > 0`; default minor; Cancel/Esc saves nothing. Title and content in ONE call to a separate endpoint (an old server answers 404 during a rollout). #934 (2.131.0): an existing course is ALWAYS saved in that one call, also with unchanged content, with `expectedRevision` (the detail's `contentRevision`); `409 course_changed` keeps the form as written. If `GET …/items` fails the form shows `courses.itemsLoadError` and does not save (no module-only fallback). A new course: `POST` then `PUT …/items` (never been out, no counter needed) |
 | Course form, only title/description | The same `PUT /courses/:id/content` call as above (since 2.131.0) | Minor, no question (compared as content, `sameLocalizedText`) |
-| «Publiser nye versjoner» | `#pendingPublishDialog` (`#pendingPublishVersion`) → `publishCoursePendingVersions` | The author's answer, one for the course; items + version in ONE transaction (all or nothing) |
+| The course's «Publiser» (#1140 etappe 3b, 2.208.0; was «Publiser utkastet» and «Publiser nye versjoner») | `publishCourseDraftFromForm` → `askCourseVersion` (`#courseVersionDialog`, the new versions listed in `#courseVersionList`) → `POST …/draft/publish` `{ loaded, versionIds, version }` → `publishCourseEdition` (`courseEditionPublish.ts`) | The author's answer, one for the course. Draft, new versions and ONE version change in ONE transaction (all or nothing); the snapshot is taken before anything is written. «Ta i bruk» alone is changed content |
 | Legacy `PUT …/modules` | `setCourseModules` | Minor |
 | Import `updateExisting` | `contentImportService.ts` | Minor — an update never adds required content to a published course (new modules become drafts outside it, new versions are laid ready and asked about when published). Title/description changed counts too; one bump per import |
 | Import `replaceExisting` | `importCourseFromEnvelope` (`version`) → `setCourseItems`/`setCourseModules` | With certificate holders: `version` required, else `400 course_version_required` before anything is written (product owner 2026-11-02). Without: minor, as before |
@@ -191,7 +192,7 @@ A major version with nobody holding a certificate for the current major version 
 
 **E-mail on a new major version (#934 slice 4b, 2.132.0).** A major version creates one `CourseVersionNotice` row
 per recipient inside `applyCourseVersionChange` (so every way in above that can give a major version — the form,
-`PUT …/items`, «Publiser nye versjoner», «Publiser kurs», import `replaceExisting` — creates them; the guard test
+`PUT …/items`, the course's «Publiser», «Publiser kurs», import `replaceExisting` — creates them; the guard test
 forbids creating them anywhere else). Recipients: `findMajorVersionRecipients` (certificate for the course, active,
 not anonymized, one per person; #1196: the job and the outbox handler also require that the person still sees the course,
 with `findLearnersSeeingCourses` — otherwise `skipped`/`not_visible`, so the dialog count can exceed the e-mails sent); the three dialogs show the same count as `majorEmailRecipients` and, over 200,
@@ -254,8 +255,8 @@ module_version_number_fixed` and `409 module_version_outdated`: texts in `partic
 | Way in | Switch on | Switch off / old server |
 |---|---|---|
 | Module page, «Publiser» (`admin-content-publish.js` `publishLatestDraftInBackground`) | `GET …/publish-preview-versioned` → `#modulePublishDialog` → `POST …/publish-versioned`. A version with a number, or the first publish: no question, sent as minor. **From 2.207.0 (#1140 stage 3a) no course list:** only minor/major for the module and one sentence on the consequence (`#modulePublishConsequence`, from `coursesOnLine`/`coursesWithModule`); always asked when the module is in a course. Guard: `test/e2e/admin-content-module-publish-934-5b.spec.ts` | The preview answers `409 module_versioning_not_active` or 404 → `passed-count` → #997 question → `POST …/publish` |
-| Course, «Publiser nye versjoner» (`admin-content-courses.js` `openPendingPublishDialog`) | `affectedCourses` in `pending-versions` → one choice per course → `POST …/publish-pending-versioned` | No `affectedCourses` → old dialog → `POST …/publish-pending` |
-| Course, «Publiser kurs» (`commitCoursePublish`) | `409 course_publish_has_republished_modules` → explained, with the modules, and the dialog above opens | Never answered with the switch off |
+| Course, «Publiser» (#1140 etappe 3b, 2.208.0; `openPendingPublishDialog` and the choice per course are gone) | `newVersions` in the detail (no draft) or the draft → `askCourseVersion` → `POST …/draft/publish` | `publish-pending` and `-versioned` answer `409 client_outdated` until 3d |
+| Course, «Publiser kurs» (`commitCoursePublish`) | #1140 etappe 3b (2.208.0): the stop `course_publish_has_republished_modules` is gone. The author's new versions of live items are in the preview (`newVersion: true`) and go out with the cascade | — |
 
 A rejection at sending: `409 module_versioning_not_active` or 404 → the old way. `400 course_version_required`, `403 course_version_not_owner`, `409 affected_courses_changed`, `409 major_email_confirm_required` (and `pending_versions_changed` for the course) → the dialog again with fresh numbers and a notice, every course back on minor. Any other error is shown; nothing is published. The numbers (`certificateHolders`, `majorEmailRecipients`, `published`) come from the server. A course with no certificate holders has no buttons: it gets a minor version whatever is answered, and an answer for it is not sent, so one that gains a holder after the dialog opened is rejected and asked about.
 
@@ -691,7 +692,7 @@ rette på én liste og glemme på de andre:
 | **Hodets faste plasser** (#1169 skive 2, 2.188.0) | `slotActionsHtml` i `row-actions.js`; `form-page.js` tar `{ primary, tools, more }` og legger `tools` under «Mer» under 700 px | Kurs `courseDetailActions`, modul `moduleHeaderSlots`, seksjon `sectionActions`, klasse (`actions` i `admin-content-classes.js`). Hovedknappen har `is-primary`. Rekkefølgen i «Mer» er sidens: Eksporter · Erstatt fra fil · Forkast utkast · Avpubliser · Arkiver / Slett. Guard: `test/e2e/header-slots-1169.spec.ts` |
 | **Radenes faste plasser** (#1169 skive 3, 2.189.0) | `slotActionsHtml` (`after` = «Kun for eier»); `list-page.js` tar `{ primary, more, after }` | Kurs, modul, seksjon, klasse (`actions` i hver side). Åpne · hovedhandlingen (uten fyll) · «Mer» (Døp om · Dupliser · Eksporter · Avpubliser · Arkiver / Slett). En annens klasse har ingen «Mer». Fokus etter en dialog går til «Mer» når knappen ligger i menyen (`returnFocusTo` i kurset, `focusBack` i module-lifecycle-dialogs.js). Guard: `test/e2e/row-slots-1169.spec.ts` |
 | **Dupliser modul/seksjon — én kopi** (#1169 skive 4a, 2.190.0) | `public/static/content-duplicate.js` (`duplicateModuleCopy`, `duplicateSectionCopy`: eksportpakken med « (kopi)», importert som nytt) | Modullista (`duplicateModule`), modulens hode (`duplicateModuleFromHeader`, åpner kopien), seksjonslista og seksjonens hode (`duplicateSection(…, { openCopy })`). Ikke for et arkivert element (#1151). Guard: `test/e2e/header-duplicate-archive-1169.spec.ts` |
-| **Publiser fra lista = hodets publisering** (#1169 skive 4a) | Lenke med flagg: modul `?publish=1` (`admin-content-shell.js` init), kurs `?publishDraft=1` (`loadCourseDetail`, som `?publishPending=1`). Flagget fjernes med `replaceState` | Modullista (`unpublished_draft` → Publiser, `published_with_draft` → Publiser utkastet), kurslista (`published_with_draft`). Guard: `header-duplicate-archive-1169.spec.ts`, `admin-content-course-draft-1140.spec.ts` (publishDraft) |
+| **Publiser fra lista = hodets publisering** (#1169 skive 4a) | Lenke med flagg: modul `?publish=1` (`admin-content-shell.js` init), kurs `?publishDraft=1` (`loadCourseDetail`; `?publishPending=1` fra importen før 3b fjernes fra adressen og åpner ingenting). Flagget fjernes med `replaceState` | Modullista (`unpublished_draft` → Publiser, `published_with_draft` → Publiser utkastet), kurslista (`published_with_draft`). Guard: `header-duplicate-archive-1169.spec.ts`, `admin-content-course-draft-1140.spec.ts` (publishDraft) |
 
 **Guards:** `test/e2e/list-mobile-labels-1080.spec.ts` (modullista for `col-name`, kurslista for
 `col-title`, omdøpingsfeltet på 390 px, kontroll for skrivebord) og
@@ -1094,7 +1095,7 @@ har tekst (et kart med bare blanke verdier er tomt). Plan og veiene: `doc/design
 | Dør | Hvor | Hva porten gjør |
 |-----|------|-----------------|
 | «Publiser» og kaskaden | `publishCourse` (courseCommands.ts), kalt til slutt i kaskadens transaksjon | `422 course_translation_incomplete` med `details.issues`; i kaskaden rulles elementene tilbake |
-| «Publiser utkastet» | `POST …/draft/publish` (adminCourses.ts), etter `updateCourse` i samme transaksjon | `422`; utkastet og kurset står som før |
+| Kursets «Publiser» (utkastet og nye versjoner, #1140 etappe 3b) | `POST …/draft/publish` (adminCourses.ts) → `publishCourseEdition`, til slutt i samme transaksjon | `422`; utkastet, kurset og versjonene står som før |
 | Import av et publisert kurs | `contentImportService.ts`, før `publishCourse` | Holder tilbake: kurset importeres upublisert, `heldBackByTranslationGate: true` |
 | Import som oppdaterer (`updatePlan`) | rører ikke publiseringen | **Ikke vaktet (kjent mangel):** skriver navnet rett i et publisert kurs |
 | Direkte lagring av et publisert kurs (`PUT /courses/:id`, `…/content`, gammel fane) | lagring, ikke publisering | **Ikke vaktet (kjent mangel)** |
@@ -1495,7 +1496,8 @@ versjon. Forfatter- og administratorlesing (`adminFacing`), biblioteket, publise
 |---|---|---|
 | Kursbyggeren legger til en modul | `PUT /api/admin/content/courses/:id/items` → `syncModuleRequirements` | modulens nyeste hovedversjon |
 | «Dupliser kurs» | `syncModuleRequirements` med `requirementsFrom` | kildekursets lås (ingen lås der: nyeste), aldri under kravet |
-| «Publiser nye versjoner» med hoved | `applyCourseVersionChange` → `raiseModuleRequirementInCourse` | den nye hovedversjonen, i samme skriving som kravet (heves aldri ned) |
+| Kursets «Publiser» med hoved (modulene tatt i bruk, og moduler som ble hovedversjon) | `applyCourseVersionChange` → `raiseModuleRequirementInCourse` | den nye hovedversjonen, i samme skriving som kravet (heves aldri ned) |
+| «Ta i bruk» (#1140 etappe 3b): `shownMajor` i lista fra `PUT …/content`, `…/items` og publiseringen av utkastet | `writeCourseItemRows` → `adoptModuleMajorsInCourse` | hovedversjonen lista ber om: bare opp, ikke over den nyeste publiserte (`400 course_item_major_invalid`). `PUT …/draft` sjekker det samme ved lagring (`assertCourseItemMajorsAllowed`) |
 | Migreringen `20261204120000_course_module_shown_major_fill` | én gang, idempotent | den aktive versjonens hovedversjon, ellers den høyeste publiserte, aldri under kravet |
 
 Lesere utenom deltakerregelen: `filterCoursesOnModuleLine` (hvilke kurs en mindre versjon går til) og arven ved «Dupliser kurs».
@@ -1527,9 +1529,11 @@ eksport eller e-post leser det. Relasjonen fra kurset heter `courseDraft`, så v
 `published_with_draft`, samme ord som en modul med en nyere versjon. Klienten viser «Publisert» + «Nyere utkast» og
 behandler tilstanden som publisert i knappene (`content-status-badge.js`, kurslista og kursets handlingsrad).
 
-**Publiserer utkastet:** `publishCourseDraft` (courseDraft.ts) sjekker at utkastet er det fana lastet, og at kurset er
-publisert. Så skriver ruta utkastet med `updateCourse` (samme vei som `PUT …/content`: versjon, krav og e-post avgjøres
-der), og raden slettes, alt i én transaksjon. Et element som er arkivert eller slettet siden utkastet ble lagret, og en
+**Publiserer utkastet** (fra #1140 etappe 3b, 2.208.0, kursets ene «Publiser»): `publishCourseEdition`
+(`courseEditionPublish.ts`) eier rekkefølgen. `claimCourseEditionForPublish` (courseDraft.ts) sjekker at utkastet er det fana
+lastet (eller, uten utkast, kursets teller), og at kurset er publisert. Så tas øyeblikksbildet, de nye versjonene publiseres,
+utkastet skrives med `writeCourseEditionFields` uten å røre versjonen, kursets versjon endres én gang, og raden slettes
+(`deletePublishedCourseDraft`), alt i én transaksjon. Et element som er arkivert eller slettet siden utkastet ble lagret, og en
 modul som er ny i utkastet og ikke publisert, stopper publiseringen med navn. En upublisert seksjon stopper den ikke fra
 2.181.5 (#1192 punkt 4): den kommer inn skjult for deltakerne, og kursbyggeren merker den. Unntaket fra låsen (`publishingDraft: true`) gis ett sted, i den ruta.
 
@@ -1557,8 +1561,8 @@ sletting av et tema (`courseThemeService.ts`: kurset mister temaet) og vedlikeho
 lagring stoppes av låsen til utkastet er forkastet, eller kurset er publisert igjen og utkastet publisert.
 
 **Vakter:** `test/course-draft-guard.test.js` (ordet `courseDraft` brukes bare i fila; den importeres bare av rutene og
-låsesjekken; låsen står før telleren; unntaket `publishingDraft: true` gis ett sted, inne i `publishCourseDraft`, som
-sletter raden etterpå). Skrivingen holder innholdslåsen: `test/content-lock-write-guard.test.js`. Gjennom rutene:
+låsesjekken; låsen står før telleren; unntaket `publishingDraft: true` gis ett sted, i `publishCourseEdition`, som
+sletter raden etterpå, og ruta kaller den én gang). Skrivingen holder innholdslåsen: `test/content-lock-write-guard.test.js`. Gjennom rutene:
 `test/m2-course-draft-1140-e2.test.ts`. Kursbyggeren: `test/e2e/admin-content-course-draft-1140.spec.ts`.
 
 **Kursbyggeren (`public/static/admin-content-courses.js`):**
@@ -1567,7 +1571,8 @@ sletter raden etterpå). Skrivingen holder innholdslåsen: `test/content-lock-wr
 |---|---|
 | Åpne kurset: skjemaet fylles fra utkastet når det finnes | `renderDetailView` (henter `GET …/draft`, husker id og teller i `courseDraft`) |
 | «Lagre» på et publisert kurs går til utkastet | `saveCourse` (`savesToDraft`); et kurs som ikke er publisert, lagres direkte |
-| «Publiser utkastet», med versjonsspørsmålet når lista er endret og noen har kursbevis | `publishCourseDraftFromForm`, `commitCourseDraftPublish`, `askCourseVersion` |
+| «Publiser» (#1140 etappe 3b; var «Publiser utkastet»): når kurset har utkast eller nye versjoner. Versjonsspørsmålet når innholdet er endret og noen har kursbevis; dialogen lister de nye versjonene og andres som står igjen | `publishCourseDraftFromForm`, `commitCourseDraftPublish`, `askCourseVersion`, `courseNewVersionItems` |
+| Radens merknad «Ny hovedversjon tilgjengelig», «Ta i bruk» og «Avbryt» (#1140 etappe 3b) | `courseItemNewerMajor`, `courseItemAdopted`, `courseItemMajors`; knappene `data-adopt` / `data-adopt-cancel`, delegert fra lista |
 | «Forkast utkast» | `discardCourseDraftFromForm` |
 | Merket, linja «Utkast lagret av …» og merknaden for et avpublisert kurs | `lifecycleBadge` (felles), `courseDraftStateHtml` |
 | Knappene som spør «er kurset ute?» | `isLiveLifecycle`, brukt i kurslista og i `courseDetailActions` |
@@ -1821,7 +1826,7 @@ Regelen (`doc/design/CONTENT_LIFECYCLE.md`, G5 og G4) bor i ÉN vakt, `assertNot
 
 | Type | Veier inn (ruter) | Vakta står i |
 |---|---|---|
-| Kurs | `PUT …/courses/:id`, `…/content`, `…/items` (også agent-tokenet), `…/modules`, `…/draft`, `POST …/draft/publish`, `…/publish` (vanlig og kaskade), `…/publish-pending`, `…/publish-pending-versioned`, `…/unpublish`, kursimport `replaceExisting`/`updateExisting` | `claimCourseRevision` og `claimRevisionForItemWrite` (felt og liste), `publishCourse` (stopper også kaskaden), `publishCoursePendingVersions`, `publishCoursePendingVersioned`, `unpublishCourse`, `saveCourseDraft`, `publishCourseDraft`, `importCourseFromEnvelope` (rett etter låsen) |
+| Kurs | `PUT …/courses/:id`, `…/content`, `…/items` (også agent-tokenet), `…/modules`, `…/draft`, `POST …/draft/publish`, `…/publish` (vanlig og kaskade), `…/unpublish`, kursimport `replaceExisting`/`updateExisting` (`…/publish-pending` og `…/publish-pending-versioned` svarer `409 client_outdated` fra 2.208.0) | `claimCourseRevision` og `claimRevisionForItemWrite` (felt og liste), `publishCourse` (stopper også kaskaden), `unpublishCourse`, `saveCourseDraft`, `claimCourseEditionForPublish` (kursets «Publiser»), `importCourseFromEnvelope` (rett etter låsen) |
 | Modul | tittel, `/versions`, `/module-versions`, kriterier (`/rubric-versions`, `/ensure`, `/sync-blueprint`), ledetekst, flervalgssett, eksempelsvar, hent fram eldre versjon, `/mcq-questions` (agent), publisering (begge), `/unpublish`, kalibreringens terskler, modulimport `replaceExisting` | kommandoene i `adminContentCommands.ts`: tittel, `prepareComponentWrite` (komponentene), `createModuleVersionLocked` (hver ny modulversjon), `syncActiveRubricBlueprintHash`, eksempelsvar, publisering, avpublisering, hent fram, `/mcq-questions`, tersklene; og `publishModuleVersioned`. (Vakta sto først også i `composeModuleVersion`, `importModulePayload` og `publishCourseCascade`; den ble fjernet der etter mutasjonstesting, fordi stedene over stopper dem.) **Ikke** i skriveren (`adminContentRepository.ts`): den er felles for alle som skriver modulen, også gjenopprettingen, så vakta står i kommandoene. Gjenopprettingen med kurset nullstiller `archivedAt` før den publiserer |
 | Seksjon | tittel, innhold, bilder, figuroversetting, publiser, avpubliser, seksjonsimport `replaceExisting`, kursets «Oppdater» på seksjonen | `loadSectionForDraft` (lagringen og «Døp om», også figurene lagringen oversatte), `publishSectionLocked`, `unpublishSection`, `createSectionAsset`, `appendInactiveSectionVersion` |
 

@@ -988,15 +988,6 @@ export const publishModuleVersionedBodySchema = z
   })
   .strict();
 
-export const publishPendingVersionedBodySchema = z
-  .object({
-    versionIds: z.array(z.string().min(1)).max(1000),
-    courseVersions: courseVersionsSchema.optional(),
-    expectedCourseIds: expectedCourseIdsSchema,
-    confirmEmailRecipients: emailConfirmationsSchema.optional(),
-  })
-  .strict();
-
 export function parseRequest<T>(schema: z.ZodType<T>, body: unknown): { data: T; error?: never } | { data?: never; error: z.ZodIssue[] } {
   const parsed = schema.safeParse(body);
   if (!parsed.success) {

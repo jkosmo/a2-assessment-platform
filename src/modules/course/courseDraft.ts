@@ -369,42 +369,55 @@ export async function discardCourseDraftOnArchive(tx: ContentWriteTx, courseId: 
 }
 
 /**
- * Publiserer utkastet: `apply` skriver det til kurset (ruta leser `payloadText` gjennom skjemaet og kaller `updateCourse`
- * med `publishingDraft`, det ene unntaket fra låsen), og raden slettes i SAMME transaksjon. Feiler noe, står både kurset
- * og utkastet som før. Krever et publisert kurs og utkastet fana lastet.
+ * #1140 etappe 3b: steg 1 i kursets «Publiser» (`publishCourseEdition`, courseEditionPublish.ts), under innholdslåsen som kalleren
+ * holder. Kurset må være publisert og ikke arkivert, og det fana lastet, må være det som ligger: utkastet (id og teller), eller
+ * kursets teller uten utkast. Svarer med utkastet, eller `null` når kurset ikke har noe (da publiseres bare nye versjoner).
+ * Feil: `409 course_draft_changed` (noen andre har lagret, publisert eller forkastet), `409 course_changed` (kurset uten utkast er
+ * lagret siden), `409 course_draft_requires_published`.
  */
-export async function publishCourseDraft<T>(input: {
-  courseId: string;
-  loaded: LoadedCourseDraft;
-  actorId?: string;
-  apply: (tx: ContentWriteTx, draft: CourseDraftRow) => Promise<T>;
-}): Promise<T> {
-  return runContentWrite(async (tx) => {
-    const course = await tx.course.findUnique({ where: { id: input.courseId }, select: { publishedAt: true } });
-    if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
-    // #1151: som ved lagring. (Arkiveringen forkaster utkastet, så dette gjelder bare et utkast fra før 2.159.0.)
-    await assertNotArchived(tx, { type: "COURSE", id: input.courseId });
-    const existing = await findCourseDraft(tx, input.courseId);
-    assertIsLoadedDraft(input.courseId, existing, input.loaded);
-    if (course.publishedAt == null) {
+export async function claimCourseEditionForPublish(tx: ContentWriteTx, courseId: string, loaded: LoadedCourseEdition): Promise<CourseDraftRow | null> {
+  const course = await tx.course.findUnique({ where: { id: courseId }, select: { publishedAt: true, contentRevision: true } });
+  if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
+  // #1151: som ved lagring. (Arkiveringen forkaster utkastet, så dette gjelder bare et utkast fra før 2.159.0.)
+  await assertNotArchived(tx, { type: "COURSE", id: courseId });
+  const existing = await findCourseDraft(tx, courseId);
+  if ("draftId" in loaded) {
+    assertIsLoadedDraft(courseId, existing, loaded);
+  } else {
+    // Skjemaet så ingen utkast. Finnes det ett nå, har noen andre laget det: det skal ikke publiseres usett.
+    if (existing) throw draftChangedError(courseId, { loadedDraftId: null, currentRevision: existing.revision });
+    if (course.contentRevision !== loaded.expectedRevision) {
       throw new ConflictError(
-        "course_draft_requires_published",
-        "The course is not published. Publish the course again, or discard the draft; nothing was published.",
-        { courseId: input.courseId },
+        "course_changed",
+        "Someone else saved this course after you opened it. Reload the page to see their changes; nothing was published.",
+        { expectedRevision: loaded.expectedRevision, currentRevision: course.contentRevision },
       );
     }
-    const result = await input.apply(tx, existing);
-    await tx.courseDraft.delete({ where: { id: existing.id } });
-    await recordAuditEvent(
-      {
-        entityType: auditEntityTypes.course,
-        entityId: input.courseId,
-        action: auditActions.course.draftPublished,
-        actorId: input.actorId,
-        metadata: { courseId: input.courseId, draftId: existing.id, revision: existing.revision },
-      },
-      tx,
+  }
+  if (course.publishedAt == null) {
+    throw new ConflictError(
+      "course_draft_requires_published",
+      "The course is not published. Publish the course again, or discard the draft; nothing was published.",
+      { courseId },
     );
-    return result;
-  });
+  }
+  return existing;
+}
+
+/**
+ * #1140 etappe 3b: siste steg i kursets «Publiser»: utkastet som nettopp er skrevet til kurset, slettes i SAMME transaksjon. Feiler
+ * noe før, står både kurset og utkastet som før. Bare `publishCourseEdition` kaller denne (test/course-draft-guard.test.js).
+ */
+export async function deletePublishedCourseDraft(tx: ContentWriteTx, draft: CourseDraftRow, actorId?: string): Promise<void> {
+  await tx.courseDraft.delete({ where: { id: draft.id } });
+  await recordAuditEvent(
+    {
+      entityType: auditEntityTypes.course,
+      entityId: draft.courseId,
+      action: auditActions.course.draftPublished,
+      actorId,
+      metadata: { courseId: draft.courseId, draftId: draft.id, revision: draft.revision },
+    },
+    tx,
+  );
 }

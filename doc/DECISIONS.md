@@ -2661,7 +2661,8 @@ Plan: `doc/design/PLAN_1140_E3.md` (planlest av en Claude-agent; tre MÅ tatt in
 Valgt i planen, ikke spurt: samme «Ta i bruk» for kurs som aldri er publisert (ingen regel som skifter ved første publisering);
 et kurs kan bare gå opp, ikke tilbake til en eldre hovedversjon.
 
-**Sak:** #1140 · **Dato:** 2026-11-30 · **Status:** avgjort av produkteier (1–5); ikke bygget
+**Sak:** #1140 · **Dato:** 2026-11-30 · **Status:** avgjort av produkteier (1–5); 1, 3 og 5 bygget i 3b (2.208.0), 2 og 4 i 3a
+(2.207.0); ikke på stage. Valg i byggingen som planen ikke avgjorde: `doc/VERSIONS.md`, 2.207.0 og 2.208.0.
 
 ## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
 

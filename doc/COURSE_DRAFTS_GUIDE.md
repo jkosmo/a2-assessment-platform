@@ -1,11 +1,12 @@
 # Utkast for kurs — veiledning for forfattere
 
-Gjelder fra 2.157.0 (#1140). For deg som redigerer kurs i innholdsforvaltningen.
+Gjelder fra 2.157.0 (#1140). For deg som redigerer kurs i innholdsforvaltningen. Fra 2.208.0 heter knappen **«Publiser»**
+(før: «Publiser utkastet»), og den tar også med nye versjoner av innholdet ditt i kurset.
 
 ## Det viktigste
 
 Når du lagrer et kurs som er publisert, lagrer du et **utkast**. Deltakerne ser ingenting av det før du trykker
-**«Publiser utkastet»**. Slik virker moduler også.
+**«Publiser»**. Slik virker moduler også.
 
 Et kurs som ikke er publisert, lagres som før: det du lagrer, er kurset.
 
@@ -18,7 +19,7 @@ Et kurs som ikke er publisert, lagres som før: det du lagrer, er kurset.
 ## To ting som er lette å overse
 
 - **Innstillingene er også med i utkastet.** Synlighet, plassering i «Mine kurs», tema og diskusjon endres for deltakerne
-  først når utkastet er publisert. Vil du for eksempel begrense synligheten raskt, lagrer du og trykker «Publiser utkastet».
+  først når utkastet er publisert. Vil du for eksempel begrense synligheten raskt, lagrer du og trykker «Publiser».
 - **«Eksporter» gir det publiserte kurset, ikke utkastet.** Skal du justere kurset i en fil, publiserer du utkastet først
   og eksporterer etterpå. Ellers bygger fila på den forrige utgaven.
 
@@ -28,12 +29,12 @@ Et kurs som ikke er publisert, lagres som før: det du lagrer, er kurset.
 |---|---|
 | **Lagre** | Lagrer det du har skrevet, til utkastet. Ingenting endres for deltakerne. |
 | **Avbryt** | Tar bort det du har skrevet siden sist du lagret. Utkastet står. |
-| **Publiser utkastet** | Sender utkastet ut til deltakerne. Har du ulagrede endringer, lagres de først. |
+| **Publiser** | Sender utkastet ut til deltakerne, sammen med nye versjoner av ditt eget innhold i kurset. Har du ulagrede endringer, lagres de først. Knappen står der når kurset har et utkast eller nye versjoner. |
 | **Forkast utkast** | Sletter hele utkastet, etter at du har bekreftet. Kurset deltakerne ser, endres ikke. |
 
-Har du lagt til, tatt ut eller flyttet innhold, og noen har kursbevis, spør «Publiser utkastet» om det er en mindre versjon
-eller en hovedversjon. Det er samme spørsmål som før, bare flyttet fra «Lagre» til publiseringen. Ellers publiseres utkastet
-med en gang.
+Har du lagt til, tatt ut eller flyttet innhold, tatt i bruk en ny hovedversjon av en modul, eller går det ut nye versjoner,
+og noen har kursbevis, spør «Publiser» om det er en mindre versjon eller en hovedversjon. Det er ett spørsmål for alt som går
+ut, og kurset får ett nytt versjonsnummer. Ellers publiseres det med en gang.
 
 ## Navn og beskrivelse på tre språk
 
@@ -48,7 +49,8 @@ Fra 2.182.0 (#1178) oversettes kursets navn og beskrivelse slik seksjonene gjør
 - Det finnes ingen egen «Oversett»-knapp. Se over de andre språkene etter lagring.
 
 **Ved publisering** (fra 2.183.0): kurset publiseres ikke før navnet finnes på bokmål, nynorsk og engelsk. Det samme gjelder
-beskrivelsen hvis den har tekst; en tom beskrivelse er i orden. Det gjelder både «Publiser» og «Publiser utkastet». Mangler noe,
+beskrivelsen hvis den har tekst; en tom beskrivelse er i orden. Det gjelder både «Publiser» på et kurs som ikke er ute, og
+«Publiser» på et publisert kurs. Mangler noe,
 sier meldingen hva, og har knappen **«Fyll inn det som mangler»**. Den oversetter bare det som mangler, fra bokmål, lagrer og
 publiserer på nytt. Tekst du har skrevet på et språk, blir stående. Har noen andre lagret kurset i mellomtiden, publiseres
 ingenting; last siden på nytt.
@@ -74,9 +76,33 @@ etterpå, så får du tilbud om å fylle inn.
 
 ## Nye versjoner av moduler og seksjoner
 
-«Publiser nye versjoner» er fortsatt en egen knapp. Har kurset både et utkast og nye versjoner av innholdet, er det to
-steg. De blir slått sammen til én publisering i en senere utgave.
+Fra 2.208.0 er det ett steg. Har du laget nye versjoner av seksjoner eller moduler i kurset (for eksempel med en kursfil),
+går de ut når du trykker **«Publiser»** i kurset, sammen med utkastet. Dialogen lister dem. Nye versjoner av innhold som andre
+eier, går ikke ut herfra; dialogen sier hvor mange det er. Knappen «Publiser nye versjoner» finnes ikke lenger.
+
+- Har du tatt en modul ut av kurset i utkastet, går ikke den nye versjonen av modulen ut.
+- Får kurset en hovedversjon, blir en ny modulversjon også en hovedversjon. Er bare tittelen eller beskrivelsen endret, blir
+  både modulen og kurset en mindre versjon.
+- Lister dialogen noe annet enn det som ligger der når du trykker, publiseres ingenting. Se over og trykk «Publiser» igjen.
+
+## Ny hovedversjon av en modul: «Ta i bruk»
+
+Publiserer noen en ny hovedversjon av en modul fra modulsida, blir kurset stående på den versjonen det har. Deltakerne merker
+ingenting. Raden for modulen i kursbyggeren sier da **«Ny hovedversjon tilgjengelig (v2)»** med knappen **«Ta i bruk»**.
+
+- «Ta i bruk» er en vanlig endring i skjemaet. På et publisert kurs lagres den i utkastet og går ut med «Publiser». På et kurs
+  som ikke er publisert, lagres den rett i kurset.
+- Raden sier «Bytter til v2 når kurset publiseres». **«Avbryt»** på raden angrer.
+- Svarer du **hovedversjon** når du publiserer, må deltakerne som har bestått den gamle versjonen, ta modulen på nytt for å
+  få kursbevis. Det gjelder bare modulene du har tatt i bruk. Svarer du **mindre**, teller de gamle beståtte, og nye deltakere
+  får den nye versjonen. Har ingen kursbevis, blir det alltid mindre.
+- Et kurs kan ikke gå tilbake til en eldre hovedversjon.
+- Ligger det en ny versjon av en modul som kurset står på en eldre hovedversjon av, går den ikke ut med kurset før du har tatt
+  den nyeste hovedversjonen i bruk.
+
+Beskjed til kurseierne når en modul får en ny hovedversjon, kommer i en senere utgave (#1140 etappe 3c).
 
 ## For administratorer og utviklere
 
-API og regler: `doc/API_REFERENCE.md` (rutene `…/draft`), `doc/FEATURE_SURFACE_MAP.md` §32 og `doc/design/PLAN_1140_E2.md`.
+API og regler: `doc/API_REFERENCE.md` (rutene `…/draft`), `doc/FEATURE_SURFACE_MAP.md` §32, `doc/design/PLAN_1140_E2.md` og
+`doc/design/PLAN_1140_E3.md` (punkt 3 og 4).

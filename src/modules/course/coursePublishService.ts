@@ -9,21 +9,22 @@ import { evaluateModulePublishGate, flattenStoredLocalized } from "../adminConte
 import { listManageableContentIds } from "../content/contentOwnershipService.js";
 import { countCurrentModulePasses } from "./moduleCredit.js";
 import type { DbTransactionClient } from "../../db/transaction.js";
-import { runContentWrite } from "../../db/contentLock.js";
-import { assertNotArchived, assertNotArchivedBeforeLock } from "../content/archivedGuard.js";
+import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import {
   applyCourseVersionChange,
   applyMinorVersionToCoursesContaining,
   countCertificateHolders,
   countMajorVersionRecipients,
   findAffectedCourses,
+  isCourseEverPublished,
+  resolveCourseVersionKind,
   withVersionChoiceRights,
   type AffectedCourse,
   type CourseVersionBump,
   type CourseVersionChoice,
 } from "./courseVersioning.js";
-import { findModulesPublishedBefore } from "../adminContent/moduleVersioning.js";
-import { clientOutdatedForVersionChoice } from "./modulePassSwitch.js";
+import { findCourseModuleMajors, type ModuleVersionKind } from "../adminContent/moduleVersioning.js";
+import { isTextOnlyChange } from "../adminContent/moduleTextOnlyChange.js";
 import { moduleVersionText } from "../content/moduleTitle.js";
 
 // #934 skive 4a (kjent hull 2 etter 2.129.0): oppslagene tar klienten som parameter. Inne i en publisering
@@ -78,6 +79,8 @@ export type CourseUnpublishedItem = {
   publishable: boolean;
   /** Reasons the item cannot be published, when `publishable` is false. */
   blockers: PublishBlocker[];
+  /** #1140 etappe 3b: en ny versjon av noe som er levende (forfatterens eget), som går ut med kurset. Utelatt: ikke publisert. */
+  newVersion?: true;
 };
 
 export type CoursePublishPreview = {
@@ -388,7 +391,10 @@ async function evaluateSection(sectionId: string, reader: PublishReader): Promis
 
 // (a) Inspect a course's items and report which modules/sections are unpublished and whether each is
 // currently publishable. Only unpublished items are returned; already-live items are omitted.
-export async function getCoursePublishPreview(courseId: string, reader: PublishReader = prisma): Promise<CoursePublishPreview> {
+// #1140 etappe 3b: med `actor` er også forfatterens nye versjoner av levende innhold med (`newVersion: true`), etter samme regel
+// som kursets «Publiser» (`findCourseEditionVersions`): de går ut med kurset. Stoppen for moduler som har vært ute
+// (`course_publish_has_republished_modules`) er borte; den fantes bare fordi det måtte spørres per kurs.
+export async function getCoursePublishPreview(courseId: string, reader: PublishReader = prisma, actor?: PendingVersionsActor): Promise<CoursePublishPreview> {
   const courseRepository = createCourseRepository(reader);
   const course = await reader.course.findUnique({ where: { id: courseId }, select: { id: true } });
   if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
@@ -428,6 +434,14 @@ export async function getCoursePublishPreview(courseId: string, reader: PublishR
     }
   }
 
+  if (actor) {
+    const listed = new Set(unpublishedItems.map((item) => item.id));
+    const versions = await findCourseEditionVersions(reader, courseId, courseItemInputsOf(items), actor, { skipIds: listed });
+    for (const item of versions.items) {
+      unpublishedItems.push({ type: item.type, id: item.id, title: item.title, versionId: item.versionId, publishable: item.publishable, blockers: item.blockers, newVersion: true });
+    }
+  }
+
   const versionRow = await reader.course.findUniqueOrThrow({
     where: { id: courseId },
     select: { id: true, publishedAt: true, versionMajor: true, versionMinor: true },
@@ -447,9 +461,10 @@ export async function getCoursePublishPreview(courseId: string, reader: PublishR
  * det ville stått levende med noe deltakeren ikke kan åpne (I1). Samme svar som ruta gir når det er upubliserte
  * elementer: `409 course_has_unpublished_items` med forhåndsvisningen, så dialogen kan spørre.
  */
-export async function publishCourseChecked(courseId: string, actorId?: string) {
+export async function publishCourseChecked(courseId: string, actor: PendingVersionsActor) {
+  const actorId = actor.userId || undefined;
   return runContentWrite(async (tx) => {
-    const fresh = await getCoursePublishPreview(courseId, tx);
+    const fresh = await getCoursePublishPreview(courseId, tx, actor);
     if (!fresh.allPublished) {
       throw new ConflictError(
         "course_has_unpublished_items",
@@ -472,18 +487,21 @@ export async function publishCourseChecked(courseId: string, actorId?: string) {
 // #934 skive 3: `courseVersion` er forfatterens svar når kurset har vært ute og noen har kursbevis — nytt
 // innhold går live, og det er samme spørsmål som i skjemaet (produkteier 2026-11-02).
 // #934 skive 4b: `options.confirmEmailRecipients` — tallet dialogen viste da forfatteren sa ja til e-post til mange.
+// #1140 etappe 3b: `actor` (id og roller) avgjør hvilke nye versjoner av levende innhold som går ut med kurset (forfatterens egne,
+// `findCourseEditionVersions`). En modul blir hovedversjon når kurset blir det, og kurset tar den da i bruk (kravet heves).
 export async function publishCourseCascade(
   courseId: string,
-  actorId?: string,
+  actor: PendingVersionsActor,
   courseVersion?: CourseVersionChoice,
   options?: { confirmEmailRecipients?: number },
 ): Promise<CoursePublishResult> {
-  const preview = await getCoursePublishPreview(courseId);
+  const actorId = actor.userId || undefined;
+  const preview = await getCoursePublishPreview(courseId, prisma, actor);
 
   if (preview.allPublished) {
     // Nothing to cascade — plain publish (still enforces G1: at least one module). #934 skive 4a: sjekket på nytt
     // etter låsen.
-    const course = await publishCourseChecked(courseId, actorId);
+    const course = await publishCourseChecked(courseId, actor);
     return { course, publishedItems: [] };
   }
 
@@ -534,25 +552,15 @@ export async function publishCourseCascade(
       // elementene som alt er publisert i transaksjonen, rulles tilbake.
       // To samtidige «Publiser kurs» kan begge ha sett forhåndsvisningen. Den andre venter på låsen; så leses det
       // upubliserte på nytt, og har den første publisert det, er svaret gitt på noe annet (409).
-      const fresh = await getCoursePublishPreview(courseId, tx);
+      const fresh = await getCoursePublishPreview(courseId, tx, actor);
       const freshIds = fresh.unpublishedItems.map((item) => `${item.type}:${item.id}:${item.versionId ?? "-"}`).sort();
       if (freshIds.length !== planIds.length || freshIds.some((id, index) => id !== planIds[index])) {
         throw new AppError("course_publish_items_changed", 409, "The course changed since publishing was requested. Reload and try again.");
       }
       if (!fresh.publishable) throw blockedByItems(fresh.unpublishedItems);
-      // #934 skive 5a-3 (Codex runde 2 nr. 11): «upublisert» betyr bare at modulen ikke har en aktiv versjon nå. En modul som har
-      // vært ute før, kan ha beståtte, og her ville den gått live uten at noen ble spurt per kurs. Moduler som aldri har vært
-      // ute, og seksjoner, går som før. Lest etter låsen, i denne transaksjonen.
-      const moduleItems = fresh.unpublishedItems.filter((item) => item.type === "MODULE");
-      const publishedBefore = await findModulesPublishedBefore(tx, moduleItems.map((item) => item.id));
-      const republished = moduleItems.filter((item) => publishedBefore.has(item.id));
-      if (republished.length > 0) {
-        throw new ConflictError(
-          "course_publish_has_republished_modules",
-          'These modules have been published before. Use "Publish new versions", which asks per course. Nothing was published.',
-          { modules: republished.map((item) => ({ moduleId: item.id, title: item.title })) },
-        );
-      }
+      // #1140 etappe 3b: stoppen for moduler som har vært ute (`course_publish_has_republished_modules`, #934 5a-3) er borte. Den
+      // fantes fordi en slik modul kunne ha beståtte i andre kurs, og det måtte spørres per kurs. Etter vendingen endrer en ny
+      // hovedversjon ingen andre kurs, så kursets eget svar er nok.
       const plan: Array<{ type: "SECTION"; id: string } | { type: "MODULE"; id: string; versionId: string }> = [];
       for (const item of fresh.unpublishedItems) {
         if (item.type === "SECTION") {
@@ -565,25 +573,25 @@ export async function publishCourseCascade(
         }
         plan.push({ type: "MODULE", id: item.id, versionId: item.versionId });
       }
+      // Kursets versjon avgjøres med samme regel som `applyCourseVersionChange` under, før modulene publiseres: en modul blir
+      // hovedversjon bare når kurset blir det. Ingen endrer kursbevis mens vi holder den eksklusive låsen.
+      const courseRow = await tx.course.findUniqueOrThrow({ where: { id: courseId }, select: { versionMajor: true } });
+      const everPublished = await isCourseEverPublished(tx, courseId);
+      const courseKind: CourseVersionChoice = everPublished
+        ? resolveCourseVersionKind(courseVersion, await countCertificateHolders(tx, courseId, courseRow.versionMajor))
+        : "minor";
       const repo = createCourseRepository(tx);
       const snapshot = await repo.snapshotContent(courseId);
-      const publishedItems: PublishedItemRef[] = [];
-      for (const item of plan) {
-        if (item.type === "SECTION") {
-          await publishSection(item.id, actorId, tx, { courseVersionHandledByCaller: true });
-        } else {
-          await publishModuleVersion(item.id, item.versionId, actorId, tx, { courseVersionHandledByCaller: true });
-        }
-        publishedItems.push({ type: item.type, id: item.id });
-      }
-      await applyMinorVersionToCoursesContaining(tx, itemRefs(publishedItems), actorId, { exceptCourseId: courseId });
+      const published = await publishEditionItems(tx, plan, actorId, courseKind);
+      await applyMinorVersionToCoursesContaining(tx, itemRefs(published.minorItems), actorId, { exceptCourseId: courseId });
       const version = await applyCourseVersionChange(
         tx,
         courseId,
-        { kind: "question", answer: courseVersion, confirmEmailRecipients: options?.confirmEmailRecipients },
+        { kind: "question", answer: courseVersion, confirmEmailRecipients: options?.confirmEmailRecipients, raiseModules: published.madeMajor },
         snapshot,
         actorId,
       );
+      const publishedItems = published.publishedItems;
       const course = await publishCourse(courseId, actorId, tx);
       return { course, publishedItems, version };
     }, { timeout: PENDING_PUBLISH_TX_TIMEOUT_MS });
@@ -720,93 +728,185 @@ export async function getCoursePendingVersions(courseId: string, actor: PendingV
   };
 }
 
-export async function publishCoursePendingVersions(
+// ---------------------------------------------------------------------------
+// #1140 etappe 3b (doc/design/PLAN_1140_E3.md, punkt 4): nye versjoner går ut med kurset.
+//
+// «Publiser nye versjoner» som eget steg er borte (`publishCoursePendingVersions` og `publishCoursePendingVersioned` er fjernet;
+// rutene svarer `409 client_outdated` til 3d). Nye versjoner av eget innhold går ut med kursets «Publiser» (`publishCourseEdition`)
+// og med «Publiser kurs» (kaskaden). Settet regnes ut her, ETT sted, av forhåndsvisningene og av publiseringen under låsen.
+// ---------------------------------------------------------------------------
+
+/** Et element med en ny versjon som IKKE går ut med kurset, og hvorfor. */
+export type CourseEditionLeftOut = {
+  type: "MODULE" | "SECTION";
+  id: string;
+  title: string | null;
+  /** `not_owned`: en annen eier publiserer den. `older_line`: kurset står på en eldre hovedversjon av modulen («Ta i bruk» først). */
+  reason: "not_owned" | "older_line";
+  /** For `older_line`: hovedversjonen kurset står på, og den nyeste. */
+  shownMajor?: number;
+  newestMajor?: number;
+};
+
+/** Nye versjoner som går ut med kurset, og de som står igjen. Samme form fra kursdetaljen, utkastet og forhåndsvisningen. */
+export type CourseEditionVersions = {
+  items: CoursePendingItem[];
+  leftOut: CourseEditionLeftOut[];
+  publishable: boolean;
+};
+
+/**
+ * #1140 etappe 3b: de nye versjonene av forfatterens eget innhold i lista `items` (utkastets, eller kursets egen), som går ut når
+ * kurset publiseres (produkteier 2026-11-30, svar 3). Reglene (planen, punkt 4):
+ *   - fra lista som publiseres, ikke den publiserte: et element som er tatt ut, publiseres ikke;
+ *   - bare forfatterens egne (`listManageableContentIds`); andres står igjen (`not_owned`);
+ *   - bare moduler kurset står på den nyeste hovedversjonen av, etter «Ta i bruk» i samme liste (MÅ 3). Står kurset på en eldre,
+ *     står modulens nye versjon igjen (`older_line`): den ville blitt en versjon kurset ikke viser;
+ *   - et eget element uten aktiv versjon (aldri publisert, eller avpublisert) er med uten linjesjekk: det er ikke levende noe sted.
+ *     Kaskaden har dem alt i sin liste over upubliserte (`skipIds`), uansett eier (I1).
+ * Hva som kan publiseres, avgjøres av de samme portene som kaskaden (`evaluateModule`, `evaluateSection`).
+ */
+export async function findCourseEditionVersions(
+  reader: PublishReader,
   courseId: string,
+  items: ReadonlyArray<{ type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string }>,
   actor: PendingVersionsActor,
-  // #934 skive 3: `courseVersion` er forfatterens svar for kurset — ett svar, som for modulene. Utelatt = mindre.
-  // #934 skive 4b: `confirmEmailRecipients` — tallet dialogen viste da forfatteren sa ja til e-post til mange.
-  input: { versionIds: string[]; supersedesEarlierPasses?: boolean; courseVersion?: CourseVersionChoice; confirmEmailRecipients?: number },
-): Promise<{ publishedItems: PublishedItemRef[]; version: CourseVersionBump | null }> {
-  // #1151: forhåndssjekk, så et arkivert kurs svarer «arkivert» også når ingenting ligger klar. Sjekken som gjelder, står etter låsen.
-  await assertNotArchivedBeforeLock({ type: "COURSE", id: courseId });
-  const pending = await getCoursePendingVersions(courseId, actor);
-
-  // Det forfatteren så, er det som publiseres. Et annet sett (noen lagret en ny versjon, eller
-  // publiserte én, etter at dialogen ble åpnet) betyr at svaret ble gitt på noe annet.
-  const current = pending.items.map((item) => item.versionId ?? "").sort();
-  const seen = [...new Set(input.versionIds)].sort();
-  if (current.length !== seen.length || current.some((id, index) => id !== seen[index])) {
-    throw new AppError("pending_versions_changed", 409, "The versions ready to publish changed since they were shown. Reload and try again.");
-  }
-  if (pending.items.length === 0) return { publishedItems: [], version: null };
-
-  if (!pending.publishable) {
-    throw new AppError(
-      "course_pending_blocked",
-      422,
-      "One or more new versions cannot be published. Fix them before publishing.",
-      { items: pending.items },
-    );
-  }
-
-  // #934 skive 3: alt i ÉN transaksjon — elementene, kursets versjon og øyeblikksbildet. Stopper noe, er
-  // ingenting publisert: en ny tekst skal aldri stå levende uten versjonen som hører til, og et nytt forsøk
-  // ser det samme settet som det første. Seksjonsversjonene RETT FØR leses først i transaksjonen.
-  try {
-    return await runContentWrite(async (tx) => {
-      // #1151: «Publiser nye versjoner» virker ikke på et arkivert kurs. Gjenopprett det først.
-      await assertNotArchived(tx, { type: "COURSE", id: courseId });
-      // To samtidige «Publiser» kan begge ha passert sjekken over. Låsen gjør at den andre venter; så leses
-      // settet på nytt, og har den første publisert det, er svaret gitt på noe annet (409) — ikke en ny økning.
-      // #934 skive 4a: også det andre sjekkene over avgjorde, sjekkes på nytt etter låsen.
-      const fresh = await getCoursePendingVersions(courseId, actor, tx);
-      const now = fresh.items.map((item) => item.versionId ?? "").sort();
-      if (now.length !== seen.length || now.some((id, index) => id !== seen[index])) {
-        throw new AppError("pending_versions_changed", 409, "The versions ready to publish changed since they were shown. Reload and try again.");
+  options: { skipIds?: ReadonlySet<string> } = {},
+): Promise<CourseEditionVersions> {
+  const moduleIds = items.flatMap((item) => (item.type === "MODULE" ? [item.moduleId] : []));
+  const sectionIds = items.flatMap((item) => (item.type === "SECTION" ? [item.sectionId] : []));
+  const [ownedModules, ownedSections, majors] = await Promise.all([
+    listManageableContentIds({ contentType: "MODULE", contentIds: moduleIds, actorUserId: actor.userId, roles: actor.roles, reader }),
+    listManageableContentIds({ contentType: "SECTION", contentIds: sectionIds, actorUserId: actor.userId, roles: actor.roles, reader }),
+    findCourseModuleMajors(reader, courseId, moduleIds),
+  ]);
+  const out: CourseEditionVersions = { items: [], leftOut: [], publishable: true };
+  for (const item of items) {
+    const id = item.type === "MODULE" ? item.moduleId : item.sectionId;
+    if (options.skipIds?.has(id)) continue;
+    if (item.type === "MODULE") {
+      const evaluation = await evaluateModule(id, reader);
+      if (!evaluation.pending) continue;
+      if (!ownedModules.has(id)) {
+        out.leftOut.push({ type: "MODULE", id, title: evaluation.title, reason: "not_owned" });
+        continue;
       }
-      if (!fresh.publishable) {
-        throw new AppError(
-          "course_pending_blocked",
-          422,
-          "One or more new versions cannot be published. Fix them before publishing.",
-          { items: fresh.items },
-        );
+      // Linja: den nyeste hovedversjonen modulen har (en ny versjon får nummer der), mot det kurset står på etter «Ta i bruk».
+      // Uten lås, eller ny i lista, følger kurset nyeste.
+      const known = majors.get(id);
+      const newest = known?.newestMajor ?? null;
+      const shown = Math.max(known?.shownMajor ?? newest ?? 1, item.shownMajor ?? 0);
+      if (!evaluation.unpublished && newest !== null && shown < newest) {
+        out.leftOut.push({ type: "MODULE", id, title: evaluation.title, reason: "older_line", shownMajor: shown, newestMajor: newest });
+        continue;
       }
-      // #934 skive 5a-3: avkrysningen sier ingenting om kursene. Berører publiseringen andre kurs med kursbevis, er det et
-      // spørsmål denne kontrakten ikke kan stille. Det samme gjelder hovedversjon av kurset med en ny modul: den skulle bety «må
-      // bestå på nytt», men denne kontrakten kan ikke heve kravet per kurs, og valget skal ikke forsvinne uten at noen sier fra.
-      // Ellers publiseres det med `courseVersion` for dette kurset, og modulene blir mindre. (#997-spørsmålet, `revision_answer_required`,
-      // gjaldt bare med bryteren av, og er fjernet 2026-11-08.)
-      if (input.supersedesEarlierPasses === true) throw clientOutdatedForVersionChoice({ courseId });
-      if (input.courseVersion === "major" && fresh.items.some((item) => item.type === "MODULE")) throw clientOutdatedForVersionChoice({ courseId });
-      const others = (await findAffectedCourses(tx, itemRefs(fresh.items))).filter((course) => course.courseId !== courseId && course.certificateHolders > 0);
-      if (others.length > 0) throw clientOutdatedForVersionChoice({ courseId, courseIds: others.map((course) => course.courseId) });
-      const repo = createCourseRepository(tx);
-      const snapshot = await repo.snapshotContent(courseId);
-      const publishedItems: PublishedItemRef[] = [];
-      for (const item of fresh.items) {
-        if (item.type === "SECTION") {
-          await publishSection(item.id, actor.userId, tx, { courseVersionHandledByCaller: true });
-        } else {
-          await publishModuleVersion(item.id, item.versionId as string, actor.userId, tx, { courseVersionHandledByCaller: true });
-        }
-        publishedItems.push({ type: item.type, id: item.id });
+      out.items.push({
+        type: "MODULE",
+        id,
+        title: evaluation.title,
+        versionId: evaluation.latestVersionId,
+        isNew: evaluation.unpublished,
+        publishable: evaluation.publishable,
+        blockers: evaluation.blockers,
+        passedCount: 0,
+      });
+    } else {
+      const evaluation = await evaluateSection(id, reader);
+      if (!evaluation.pending) continue;
+      if (!ownedSections.has(id)) {
+        out.leftOut.push({ type: "SECTION", id, title: evaluation.title, reason: "not_owned" });
+        continue;
       }
-      await applyMinorVersionToCoursesContaining(tx, itemRefs(publishedItems), actor.userId || undefined, { exceptCourseId: courseId });
-      const version = await applyCourseVersionChange(
-        tx,
-        courseId,
-        { kind: "question", answer: input.courseVersion, confirmEmailRecipients: input.confirmEmailRecipients },
-        snapshot,
-        actor.userId || undefined,
-      );
-      return { publishedItems, version };
-    }, { timeout: PENDING_PUBLISH_TX_TIMEOUT_MS });
-  } catch (error) {
-    if (error instanceof AppError) throw error;
-    const message = error instanceof Error ? error.message : "Unknown error";
-    throw new AppError("course_pending_failed", 500, `Publishing new versions failed; nothing was published: ${message}`);
+      out.items.push({
+        type: "SECTION",
+        id,
+        title: evaluation.title,
+        versionId: evaluation.latestVersionId,
+        isNew: evaluation.unpublished,
+        publishable: evaluation.publishable,
+        blockers: evaluation.blockers,
+        passedCount: 0,
+      });
+    }
   }
+  out.publishable = out.items.every((item) => item.publishable);
+  return out;
+}
+
+/** Settet klienten sendte (`versionIds`) mot settet under låsen. Et annet sett: svaret er gitt på noe annet, og ingenting publiseres. */
+export function assertSameVersionSet(fresh: ReadonlyArray<{ versionId: string | null }>, seenIds: readonly string[]) {
+  const now = fresh.map((item) => item.versionId ?? "").sort();
+  const seen = [...new Set(seenIds)].sort();
+  if (now.length !== seen.length || now.some((id, index) => id !== seen[index])) {
+    throw new AppError("pending_versions_changed", 409, "The versions ready to publish changed since they were shown. Reload and try again.", {
+      currentVersionIds: now,
+    });
+  }
+}
+
+/** Alt eller ingenting (#734): kan én av de nye versjonene ikke publiseres, publiseres ingenting. */
+export function assertEditionPublishable(versions: CourseEditionVersions) {
+  if (!versions.publishable) {
+    throw new AppError("course_pending_blocked", 422, "One or more new versions cannot be published. Fix them before publishing.", { items: versions.items });
+  }
+}
+
+/**
+ * Hovedversjon eller mindre for en ny modulversjon som går ut med kurset (planen, punkt 4, «Modulens versjon»; svar 3): hoved når
+ * kurset får hovedversjon, ellers mindre. Bare tittel eller beskrivelse endret: alltid mindre (#1177). En versjon som alt har
+ * nummer (en modul som publiseres igjen), beholder det, og en modul som aldri har vært ute, blir 1.0 uansett.
+ */
+export async function editionModuleKind(tx: ContentWriteTx, moduleId: string, versionId: string, courseKind: CourseVersionChoice): Promise<ModuleVersionKind> {
+  if (courseKind !== "major") return "minor";
+  const own = await tx.moduleVersion.findUnique({ where: { id: versionId }, select: { versionMajor: true } });
+  if (own?.versionMajor != null) return "minor";
+  if (await isTextOnlyChange(tx, moduleId, versionId)) return "minor";
+  return "major";
+}
+
+/**
+ * #1140 etappe 3b: publiserer de nye versjonene som går ut med kurset, uten kursversjon (kalleren avgjør den én gang). Modulene blir
+ * hovedversjon når kurset blir det (`editionModuleKind`). Svarer med hva som ble publisert, modulene som ble hovedversjon (kurset tar
+ * dem i bruk: `raiseModules`), og det som gikk ut som mindre (de ANDRE kursene på linja får en mindre versjon av dem).
+ */
+export async function publishEditionItems(
+  tx: ContentWriteTx,
+  plan: ReadonlyArray<{ type: "SECTION"; id: string } | { type: "MODULE"; id: string; versionId: string }>,
+  actorId: string | undefined,
+  courseKind: CourseVersionChoice,
+): Promise<{ publishedItems: PublishedItemRef[]; madeMajor: Array<{ moduleId: string; major: number }>; minorItems: PublishedItemRef[] }> {
+  if (plan.length > 0 && !actorId) {
+    throw new AppError("internal_error", 500, "Publishing course items requires an actor; the caller passed none.");
+  }
+  const publishedItems: PublishedItemRef[] = [];
+  const madeMajor: Array<{ moduleId: string; major: number }> = [];
+  const minorItems: PublishedItemRef[] = [];
+  for (const item of plan) {
+    if (item.type === "SECTION") {
+      await publishSection(item.id, actorId as string, tx, { courseVersionHandledByCaller: true });
+      minorItems.push({ type: "SECTION", id: item.id });
+    } else {
+      const kind = await editionModuleKind(tx, item.id, item.versionId, courseKind);
+      const before = await tx.moduleVersion.aggregate({ where: { moduleId: item.id }, _max: { versionMajor: true } });
+      const result = await publishModuleVersion(item.id, item.versionId, actorId as string, tx, { courseVersionHandledByCaller: true, moduleVersionKind: kind });
+      const major = result.versionMajor ?? null;
+      if (kind === "major" && major !== null && major > (before._max.versionMajor ?? 0)) madeMajor.push({ moduleId: item.id, major });
+      else minorItems.push({ type: "MODULE", id: item.id });
+    }
+    publishedItems.push({ type: item.type, id: item.id });
+  }
+  return { publishedItems, madeMajor, minorItems };
+}
+
+function courseItemInputsOf(
+  rows: ReadonlyArray<{ itemType: string; moduleId: string | null; sectionId: string | null }>,
+): Array<{ type: "MODULE"; moduleId: string } | { type: "SECTION"; sectionId: string }> {
+  const out: Array<{ type: "MODULE"; moduleId: string } | { type: "SECTION"; sectionId: string }> = [];
+  for (const row of rows) {
+    if (row.itemType === "MODULE" && row.moduleId) out.push({ type: "MODULE", moduleId: row.moduleId });
+    else if (row.itemType === "SECTION" && row.sectionId) out.push({ type: "SECTION", sectionId: row.sectionId });
+  }
+  return out;
 }
 
 // Som importen (#796): mange elementer i én transaksjon kan ta lenger tid enn Prismas 5 sekunder.

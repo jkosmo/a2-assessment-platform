@@ -240,8 +240,8 @@ test.describe("#1164 «Publiser utkastet»", () => {
     const publish = page.locator('.form-page-actions [data-action="publish-draft"]');
     await publish.click();
     await expect(dialog(page)).toBeVisible();
-    await expect(page.locator("#cascadePublishTitle")).toHaveText("Publisere utkastet?");
-    await expect(page.locator("#cascadePublishConfirmBtn")).toHaveText("Publiser utkastet");
+    await expect(page.locator("#cascadePublishTitle")).toHaveText("Publisere endringene?");
+    await expect(page.locator("#cascadePublishConfirmBtn")).toHaveText("Publiser");
     await expect(dialog(page).locator("[data-publish-audience='open']")).toBeVisible();
     expect(calls.audience).toEqual(["?draft=1"]);
     await page.locator("#cascadePublishCancelBtn").click();

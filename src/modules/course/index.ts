@@ -11,8 +11,9 @@ export { getCourseReport, getCourseLearnerReport } from "./courseReport.js";
 export { courseItemInputsFromRows, createCourse, duplicateCourse, updateCourse, publishCourse, unpublishCourse, setCourseModules, setCourseItems, deleteCourse } from "./courseCommands.js";
 export { archiveCourse, restoreCourse } from "./courseArchive.js";
 export type { CourseItemInput } from "./courseCommands.js";
-export { courseFormOutdatedError, assertCourseItemsUsable } from "./courseCommands.js";
-export { getCoursePublishPreview, publishCourseCascade, publishCourseChecked, getCoursePendingVersions, publishCoursePendingVersions } from "./coursePublishService.js";
+export { courseFormOutdatedError, assertCourseItemsUsable, assertCourseItemMajorsAllowed } from "./courseCommands.js";
+export { getCoursePublishPreview, publishCourseCascade, publishCourseChecked, getCoursePendingVersions, findCourseEditionVersions } from "./coursePublishService.js";
+export type { CourseEditionVersions } from "./coursePublishService.js";
 export { getCourseCascadeDeletePreview, cascadeDeleteCourse } from "./courseCascadeDeleteService.js";
 export {
   listCourseThemes,
