@@ -122,9 +122,21 @@ function courseCard(page: Page, courseTitle: string) {
 async function openCourse(page: Page, courseTitle: string) {
   const course = courseCard(page, courseTitle);
   await expect(course).toBeAttached();
-  if (!(await course.isVisible())) await page.locator("#courseBackBtn").click();
-  if ((await course.locator(".course-module-row").count()) === 0) await course.locator(".course-accordion-header").click();
-  await expect(course.locator(".course-module-row").first()).toBeVisible();
+  // #1162 skive 5: en åpen modul står i lesemodus, som en seksjon. Da er resten av kurset og «← Tilbake til Mine kurs» borte,
+  // og veien ut er «← Tilbake til kurset» i modulens hode, som deltakeren bruker.
+  const openClose = page.locator(".course-item.open .course-inline-panel [data-role='close']");
+  const back = page.locator("#courseBackBtn");
+  // 29.11.2026 (flaky): siden kan tegnes på nytt MENS hjelperen leser den (språkbyttet gjør det, kanskje to ganger), og et blikk
+  // med `isVisible()` venter ikke. Tidligere valgte hjelperen da en knapp som var borte idet den skulle trykke, og ventet i 30 s.
+  // Nå prøver den igjen til kurset står åpent med modulene, og trykker bare på det som er synlig akkurat da.
+  await expect(async () => {
+    if (await openClose.first().isVisible()) await openClose.first().click({ timeout: 1000 });
+    if (!(await course.isVisible()) && (await back.isVisible())) await back.click({ timeout: 1000 });
+    if ((await course.isVisible()) && (await course.locator(".course-module-row").count()) === 0) {
+      await course.locator(".course-accordion-header").click({ timeout: 1000 });
+    }
+    await expect(course.locator(".course-module-row").first()).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15000 });
   return course;
 }
 
@@ -238,6 +250,10 @@ test.describe("#1140 etappe 1: hentingen feiler, eller to klikk krysser hverandr
     // Språkbyttet henter lista på nytt for kurset som gjelder (Karis), og svaret lar vente på seg.
     await page.locator("#localeSelect").selectOption("nn");
     await expect.poll(() => calls.lists.filter((id) => id === "c2").length).toBe(2);
+    // Språkbyttet tegner siden på nytt, og i en ramme (under 80 ms, målt 29.11.2026) står kurset uten den åpne modulen og med
+    // «← Tilbake til Mine kurs». Leste hjelperen siden akkurat da, valgte den den knappen, som var borte da den skulle trykke: 30 s og
+    // rød (flaky i den fulle kjøringen, 2–11 av 12–32 med fire arbeidere). Vent til modulen står åpen igjen, som den alltid ender.
+    await expect(page.locator(".course-item.open .course-inline-panel [data-role='close']")).toBeVisible();
     await openModuleFromCourse(page, "Pers kurs");
     await expect(page.getByText("Oppgaven slik den var i versjon 1")).toBeVisible();
 

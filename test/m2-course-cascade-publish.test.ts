@@ -234,7 +234,7 @@ describe("Course cascade publish (#734)", () => {
       { type: "MODULE", id: moduleId },
     ]);
 
-    await expect(publishCourseCascade(courseId)).rejects.toMatchObject({ httpStatus: 500 });
+    await expect(publishCourseCascade(courseId, { userId: "", roles: [] })).rejects.toMatchObject({ httpStatus: 500 });
 
     const course = await prisma.course.findUnique({ where: { id: courseId }, select: { publishedAt: true } });
     const section = await prisma.courseSection.findUnique({ where: { id: sectionId }, select: { activeVersionId: true } });

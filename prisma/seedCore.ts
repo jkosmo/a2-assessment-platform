@@ -266,6 +266,9 @@ async function createSeedModuleBundle(prisma: any, adminId: string, now: Date, i
     data: {
       moduleId: module.id,
       versionNo: 1,
+      // #1177: teksten hører til versjonen.
+      title: module.title,
+      description: module.description,
       taskText: input.taskText,
       assessorExpectedContent: input.assessorExpectedContent,
       rubricVersionId: rubric.id,

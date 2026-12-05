@@ -19,8 +19,10 @@ describe("appeal repository", () => {
       },
       include: {
         module: {
-          select: { title: true },
+          select: { title: true, description: true },
         },
+        // #1177 skive 2: e-posten bruker tittelen i versjonen deltakeren leverte på.
+        moduleVersion: { select: { title: true, description: true } },
         decisions: {
           orderBy: { finalisedAt: "desc" },
           take: 1,

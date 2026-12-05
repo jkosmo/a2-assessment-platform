@@ -9,6 +9,9 @@ import { createRetentionContext, evaluateArchivedItems, type ArchivedRetention }
 import { decodeLocalizedText, safeParseJson, mapMcqSetVersion } from "./adminContentProjections.js";
 import { DomainRuleError, ValidationError } from "../../errors/AppError.js";
 import { getAssessmentRules } from "../../config/assessmentRules.js";
+import { copyLinksFor } from "../content/copiedFrom.js";
+import { moduleVersionText } from "../content/moduleTitle.js";
+import { discardableDraft, discardableForClient, discardableForList } from "../content/draftDiscard.js";
 
 // v1.2.20 (#460): "published_with_draft" skiller mellom (a) modul som aldri har vært
 // publisert (unpublished_draft) og (b) modul som er live med eldre publisert versjon
@@ -55,17 +58,26 @@ export async function listLibraryModules(
     ? await evaluateArchivedItems(await createRetentionContext(), "MODULE", archivedIds)
     : new Map<string, ArchivedRetention>();
 
+  // #1153: originalen og antallet kopier, fra radene over (også de arkiverte), uten nye spørringer.
+  const copies = copyLinksFor(modules, (module) => localizeContentText(locale, module.title) ?? module.title);
+
   return modules.map((module) => ({
     id: module.id,
     title: localizeContentText(locale, module.title) ?? module.title,
+    copiedFrom: copies.get(module.id)?.copiedFrom ?? null,
+    copyCount: copies.get(module.id)?.copyCount ?? 0,
     // #894: hvilke språk tittelen finnes på. Lista viser «nn mangler» av dette — og en ren
     // streng gir [], altså «skrevet på ett språk, ikke oversatt».
     titleLocales: localesPresent(module.title),
+    // #1177 skive 3: arbeidstittelen slik den er lagret (rå tekst), som «Døp om» sender med som `expectedTitle`.
+    storedTitle: module.title,
     certificationLevel: localizeContentText(locale, module.certificationLevel) ?? module.certificationLevel ?? null,
     status: deriveLibraryStatus(module),
     // #1046 steg B: samme tilstandsord som kurs og seksjoner. `status` (fem verdier) står til
     // klientene har gått over; da fjernes den.
     lifecycle: deriveContentLifecycle({ archivedAt: module.archivedAt, activeVersionId: module.activeVersionId, latestVersionId: module.versions[0]?.id ?? null }),
+    // #1179: hva «Forkast utkast» sletter (`null`: knappen vises ikke). Lista har bare den nyeste versjonen; forkastingen sjekker alle.
+    discardable: discardableForList(discardableDraft(module.activeVersion, module.versions, module.archivedAt !== null)),
     archivedAt: module.archivedAt?.toISOString() ?? null,
     updatedAt: module.updatedAt.toISOString(),
     activeVersionId: module.activeVersionId,
@@ -119,9 +131,14 @@ export async function getModuleContentBundle(moduleId: string) {
     throw new Error("Module not found.");
   }
 
-  const moduleVersions = module.versions.map((version) => ({
+  const moduleVersions = module.versions.map((version) => {
+    // #1177 skive 2: teksten velges RÅ (`title === null` er merket på en rad gammel kode laget), og dekodes etterpå.
+    const text = moduleVersionText(version, module);
+    return {
     id: version.id,
     versionNo: version.versionNo,
+    title: decodeLocalizedText(text.title) ?? text.title,
+    description: text.description === null ? null : (decodeLocalizedText(text.description) ?? text.description),
     // #934 skive 5b: det forfatteren ser, «v2.1». `null` for en versjon som aldri er publisert.
     versionMajor: version.versionMajor,
     versionMinor: version.versionMinor,
@@ -141,7 +158,8 @@ export async function getModuleContentBundle(moduleId: string) {
     publishedAt: version.publishedAt,
     createdAt: version.createdAt,
     updatedAt: version.updatedAt,
-  }));
+    };
+  });
 
   const rubricVersions = module.rubricVersions.map((version) => ({
     id: version.id,
@@ -190,6 +208,14 @@ export async function getModuleContentBundle(moduleId: string) {
     module: {
       id: module.id,
       title: decodeLocalizedText(module.title) ?? module.title,
+      // #1177 skive 3: arbeidstittelen slik den er lagret (rå tekst), som redigereren sender med som `expectedTitle`.
+      storedTitle: module.title,
+      // #1179: hva «Forkast utkast» sletter, og versjonen som står igjen (`null`: knappen vises ikke).
+      discardable: discardableForClient(discardableDraft(
+        module.versions.find((version) => version.id === module.activeVersionId) ?? null,
+        module.versions,
+        Boolean(module.archivedAt),
+      )),
       description: decodeLocalizedText(module.description) ?? module.description,
       certificationLevel: decodeLocalizedText(module.certificationLevel) ?? module.certificationLevel,
       validFrom: module.validFrom,
@@ -437,6 +463,8 @@ export async function buildSectionExportEnvelope(
     exportedAt: new Date().toISOString(),
     exportedBy: exportedBy.userId ?? null,
     exportedByEmail: exportedBy.email ?? null,
+    // #1153: opphavet, så en import på denne installasjonen (også «Dupliser») kobler kopien til seksjonen.
+    origin: { sectionId },
     scope: "section",
     section,
   };
@@ -511,11 +539,14 @@ export async function buildModuleExportEnvelope(
     exportedAt: new Date().toISOString(),
     exportedBy: exportedBy.userId ?? null,
     exportedByEmail: exportedBy.email ?? null,
+    // #1153: opphavet, så en import på denne installasjonen (også «Dupliser») kobler kopien til modulen.
+    origin: { moduleId },
     scope: "module",
     module: {
       module: {
-        title: bundle.module.title as never,
-        description: (bundle.module.description ?? null) as never,
+        // #1177 skive 2: tittelen og beskrivelsen i den EKSPORTERTE versjonen (før: arbeidstittelen over versjonens innhold).
+        title: moduleVersion.title as never,
+        description: (moduleVersion.description ?? null) as never,
         certificationLevel: bundle.module.certificationLevel as never,
       },
       activeVersion: {

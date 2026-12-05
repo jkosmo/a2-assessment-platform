@@ -5,7 +5,9 @@ import { deriveContentLifecycle } from "../modules/content/lifecycle.js";
 import { assertContentOwnership, listManageableContentIds } from "../modules/content/contentOwnershipService.js";
 import { z } from "zod";
 import {
+  courseItemInputsFromRows,
   createCourse,
+  duplicateCourse,
   updateCourse,
   unpublishCourse,
   archiveCourse,
@@ -24,7 +26,8 @@ import {
   courseFormOutdatedError,
   assertCourseItemsUsable,
   getCoursePendingVersions,
-  publishCoursePendingVersions,
+  findCourseEditionVersions,
+  assertCourseItemMajorsAllowed,
   getCourseCascadeDeletePreview,
   cascadeDeleteCourse,
   findThemeIdsForCourse,
@@ -32,8 +35,10 @@ import {
   assertCourseThemesExist,
   findExistingThemeIds,
 } from "../modules/course/index.js";
-import { generationLocaleSchema, importBodySchema, normalizeImportPayload, localizedTextPatchSchema, parseRequest, clientRefSchema, agentRunIdSchema, publishPendingVersionedBodySchema } from "../modules/adminContent/adminContentSchemas.js";
-import { publishCoursePendingVersioned } from "../modules/course/versionedPublishService.js";
+import { generationLocaleSchema, importBodySchema, normalizeImportPayload, localizedTextPatchSchema, parseRequest, clientRefSchema, agentRunIdSchema } from "../modules/adminContent/adminContentSchemas.js";
+import { publishCourseEdition } from "../modules/course/courseEditionPublish.js";
+import { clientOutdatedForVersionChoice } from "../modules/course/modulePassSwitch.js";
+import { findCourseModuleMajors } from "../modules/adminContent/moduleVersioning.js";
 import { courseAdminLinks } from "../modules/adminContent/adminUiLinks.js";
 import type { AppRole as AppRoleType } from "@prisma/client";
 import { hasAnyRole, ADMIN_ONLY } from "../auth/roleSets.js";
@@ -41,6 +46,7 @@ import { buildCourseExportEnvelope } from "../modules/adminContent/index.js";
 import { importCourseFromEnvelope } from "../modules/adminContent/contentImportService.js";
 import { localizedTextCodec } from "../codecs/localizedTextCodec.js";
 import { localizeContentText } from "../i18n/content.js";
+import { copyLinksFor, findCopyDetail } from "../modules/content/copiedFrom.js";
 import { localizeCourseCopy } from "../modules/adminContent/llmContentGenerationService.js";
 import { NotFoundError, AppError, ConflictError, DomainRuleError } from "../errors/AppError.js";
 import type { AdminCourseListItem, AdminCourseDetail } from "../modules/course/index.js";
@@ -50,15 +56,17 @@ import {
   courseDraftPayloadSchema,
   discardCourseDraft,
   findCourseDraft,
+  findCourseDraftTitles,
   findCourseIdsWithDraft,
-  publishCourseDraft,
   readCourseDraftPayload,
+  renameCourse,
   saveCourseDraft,
   type CourseDraftPayload,
   type CourseDraftRow,
 } from "../modules/course/courseDraft.js";
 import { courseBodySchema, courseItemListSchema } from "../modules/course/courseSchemas.js";
 import { getCoursePublishAudience } from "../modules/course/coursePublishAudience.js";
+import { assertCourseTextComplete } from "../modules/course/courseTextGate.js";
 import { analyzeCourseArchive, analyzeCourseRestore } from "../modules/course/courseArchivePreview.js";
 import { prisma } from "../db/prisma.js";
 import { generateLimiter } from "../middleware/rateLimiting.js";
@@ -71,6 +79,30 @@ import { assertNotArchivedBeforeLock } from "../modules/content/archivedGuard.js
 import { createRetentionContext, evaluateArchivedCourse, retentionRequested, type ArchivedRetention } from "../modules/content/archivedRetention.js";
 
 const adminCoursesRouter = Router();
+
+/** Den som spør, slik publiseringen og «nye versjoner» trenger den (eierskapet avgjør hvilke nye versjoner som er hens). */
+function actorOf(request: { context?: { userId?: string; roles?: AppRoleType[] } }) {
+  return { userId: request.context?.userId ?? "", roles: request.context?.roles ?? [] };
+}
+
+/**
+ * #1140 etappe 3b: de nye versjonene som går ut med kursets «Publiser» (`findCourseEditionVersions`), slik skjemaet viser dem:
+ * titlene på leserens språk. `versionIds` sendes tilbake ved publisering, og settet sammenlignes under låsen.
+ */
+async function newVersionsView(
+  courseId: string,
+  items: ReadonlyArray<{ type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string }>,
+  request: Parameters<typeof actorOf>[0] & Parameters<typeof requestLocale>[0],
+) {
+  const versions = await findCourseEditionVersions(prisma, courseId, items, actorOf(request));
+  const locale = requestLocale(request);
+  const title = (stored: string | null) => (stored ? (localizeContentText(locale, stored) ?? stored) : null);
+  return {
+    items: versions.items.map((item) => ({ ...item, title: title(item.title) })),
+    leftOut: versions.leftOut.map((item) => ({ ...item, title: title(item.title) })),
+    publishable: versions.publishable,
+  };
+}
 
 // #1150 skive 2a-1: kursets felt og elementliste står i modules/course/courseSchemas.ts, fordi utkastet til et kurs leses
 // gjennom dem både her og i regelen «brukes andre steder» (courseDraft.ts). Uendret.
@@ -169,6 +201,25 @@ adminCoursesRouter.post("/", idempotency("courses.create"), async (request, resp
   }
 });
 
+// #1169 skive 4b (doc/design/PLAN_1169_4B_DUPLISER_KURS.md): «Dupliser kurs». Et nytt kurs med de samme modulene og seksjonene, eid
+// av den som kopierer. Ingen eierskapsvakt: å lese kilden er åpent for alle produsenter (#1165), og kopien er et nytt element — som
+// «Dupliser» for modul og seksjon. Idempotensnøkkelen har kildens id: kroppen er tom, så samme nøkkel for to kilder ville ellers gitt
+// den første kopien igjen (#906). Feil: 404 course_not_found, 400 course_archived (kilden) og course_item_archived /
+// course_duplicate_item (et element); da er ingenting laget.
+adminCoursesRouter.post("/:courseId/duplicate", idempotency((req) => `courses.duplicate:${req.params.courseId}`), async (request, response, next) => {
+  const actorId = request.context?.userId;
+  if (!actorId) {
+    response.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  try {
+    const course = await duplicateCourse(String(request.params.courseId), actorId);
+    response.status(201).json({ course, links: courseAdminLinks(course.id) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 adminCoursesRouter.post("/localize-copy", generateLimiter, async (request, response, next) => {
   const parsed = courseLocalizationBodySchema.safeParse(request.body);
   if (!parsed.success) {
@@ -226,9 +277,16 @@ adminCoursesRouter.get("/", async (request, response, next) => {
     const themesByCourse = await findLocalizedThemesForCourses(courses.map((c) => c.id), locale);
     // #1140 etappe 2: et publisert kurs med et lagret utkast står som «Publisert» med «Nyere utkast», som en modul.
     const withDraft = await findCourseIdsWithDraft(prisma, courses.map((c) => c.id));
+    // #1169 skive 4c: «Døp om» i lista starter fra navnet som blir publisert (utkastets tittel når et utkast har en).
+    const draftTitles = withDraft.size > 0 ? await findCourseDraftTitles(prisma, [...withDraft]) : new Map<string, string>();
+    // #1153: originalen og antallet kopier, fra radene over (også de arkiverte).
+    const copies = copyLinksFor(courses, (c) => localizeContentText(locale, c.title) ?? c.title);
     const items: AdminCourseListItem[] = courses.map((c, i) => ({
       id: c.id,
       title: c.title,
+      copiedFrom: copies.get(c.id)?.copiedFrom ?? null,
+      copyCount: copies.get(c.id)?.copyCount ?? 0,
+      ...(draftTitles.has(c.id) ? { draftTitle: draftTitles.get(c.id) } : {}),
       displayTitle: localizeContentText(locale, c.title) ?? c.title,
       description: c.description,
       certificationLevel: c.certificationLevel,
@@ -471,8 +529,15 @@ adminCoursesRouter.get("/:courseId", async (request, response, next) => {
         moduleTitle: cm.module.title,
         moduleArchivedAt: cm.module.archivedAt?.toISOString() ?? null,
       })),
+      // #1153: opphavet og kopiene, for kursets hode.
+      ...(await findCopyDetail(prisma, "COURSE", course.id, (stored) => localizeContentText(requestLocale(request), stored) ?? stored)),
     };
-    response.json({ course: detail });
+    // #1140 etappe 3b: nye versjoner av eget innhold som går ut med «Publiser» (fra kursets liste; med utkast gir `GET …/draft` dem
+    // fra utkastets). Bare for den som kan publisere kurset.
+    const newVersions = manageable.has(course.id)
+      ? await newVersionsView(course.id, courseItemInputsFromRows(await courseRepository.findAllCourseItems(course.id)), request)
+      : null;
+    response.json({ course: { ...detail, newVersions } });
   } catch (error) {
     next(error);
   }
@@ -498,6 +563,34 @@ function courseFieldsFromBody(body: Partial<z.infer<typeof courseBodySchema>>) {
 // #934 skive 4a: kursskjemaet bruker ikke lenger denne for et eksisterende kurs (alt går til `…/content`). En fane
 // fra før utrullingen gjør det, og den sender ikke telleren: `409 course_form_outdated` før noe skrives — ellers
 // ville navnet stått lagret mens elementene ble avvist i neste kall, eller skrevet over en annens endring.
+// #1169 skive 4c (doc/design/PLAN_1169_4B_DUPLISER_KURS.md, § 6): «Døp om» i kurslista. `title` er HELE språkkartet (lista slår
+// sammen); `expectedTitle` er den lagrede teksten raden viste (utkastets tittel når et utkast har en). Et publisert kurs får navnet
+// i utkastet, et upublisert rett i kurset (`renameCourse`, courseDraft.ts).
+const renameCourseBodySchema = z.object({ title: localizedTextPatchSchema, expectedTitle: z.string() }).strict();
+
+adminCoursesRouter.patch("/:courseId/title", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
+  const parsed = renameCourseBodySchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({ error: "validation_error", issues: parsed.error.issues });
+    return;
+  }
+  const courseId = request.params.courseId;
+  const actorId = request.context?.userId;
+  try {
+    const result = await renameCourse({
+      courseId,
+      title: parsed.data.title,
+      expectedTitle: parsed.data.expectedTitle,
+      actorId,
+      readItems: async (tx) => courseItemInputsFromRows(await createCourseRepository(tx).findAllCourseItems(courseId)),
+      writeCourse: (tx, title, expectedRevision) => updateCourse(courseId, { title }, actorId, { expectedRevision }, tx),
+    });
+    response.json(result);
+  } catch (error) {
+    next(error);
+  }
+});
+
 adminCoursesRouter.put("/:courseId", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
   const parsed = courseBodySchema.partial().extend({ expectedRevision: expectedRevisionSchema }).safeParse(request.body);
   if (!parsed.success) {
@@ -555,14 +648,18 @@ const loadedCourseEditionSchema = z.union([loadedCourseDraftSchema, z.object({ e
 
 const saveCourseDraftBodySchema = courseDraftPayloadSchema.extend({ loaded: loadedCourseEditionSchema });
 
+// #1140 etappe 3b: kursets ene «Publiser». `loaded` er utkastet fana lastet, eller (uten utkast) kursets teller. `versionIds` er de nye
+// versjonene skjemaet viste (`newVersions`); uten utkast kreves de. En fane fra før 3b sender dem ikke, og publiserer bare utkastet.
 const publishCourseDraftBodySchema = z
   .object({
-    loaded: loadedCourseDraftSchema,
-    // Forfatterens svar når lista er endret og noen har kursbevis, som i `PUT …/content`.
+    loaded: loadedCourseEditionSchema,
+    versionIds: z.array(z.string().min(1)).max(1000).optional(),
+    // Forfatterens svar når innholdet er endret og noen har kursbevis, som i `PUT …/content`.
     version: z.enum(["major", "minor"]).optional(),
     confirmEmailRecipients: confirmEmailRecipientsSchema,
   })
-  .strict();
+  .strict()
+  .refine((body) => "draftId" in body.loaded || body.versionIds !== undefined, { message: "Without a draft, send the new versions (versionIds).", path: ["versionIds"] });
 
 type DraftItemReader = Pick<typeof prisma, "module" | "courseSection">;
 
@@ -575,6 +672,8 @@ async function describeCourseDraftItems(
   client: DraftItemReader,
   items: CourseDraftPayload["items"],
   liveItems: ReadonlyArray<{ moduleId: string | null; sectionId: string | null }>,
+  // #1140 etappe 3b: hovedversjonen kurset står på av hver modul nå (publisert), og den nyeste. Utelatt: ikke med i svaret.
+  majors?: Map<string, { shownMajor: number | null; newestMajor: number | null }>,
 ) {
   const moduleIds = items.flatMap((item) => (item.type === "MODULE" ? [item.moduleId] : []));
   const sectionIds = items.flatMap((item) => (item.type === "SECTION" ? [item.sectionId] : []));
@@ -598,25 +697,43 @@ async function describeCourseDraftItems(
       archivedAt: row?.archivedAt?.toISOString() ?? null,
       // NYTT i utkastet og uten publisert versjon. Et element som bare står i utkastet, ses ikke av bruk-låsen (den leser
       // kursets liste), så det kan avpubliseres etter at utkastet ble lagret; og velgeren i kursbyggeren tilbyr seksjoner
-      // som aldri har vært publisert. I et levende kurs ville deltakerne da møtt noe NYTT som ikke kan åpnes.
+      // som aldri har vært publisert. I et levende kurs ville deltakerne da møtt noe NYTT som ikke kan åpnes. Bare en modul
+      // stopper publiseringen; en seksjon merkes, men er skjult for deltakerne til den er publisert (`draftItemProblem`).
       unpublished: row != null && row.activeVersionId == null && !alreadyInCourse.has(refId),
       missing: !row,
+      ...(majors && item.type === "MODULE" ? moduleMajorsView(majors.get(item.moduleId), item.shownMajor) : {}),
     };
   });
 }
 
-/** Hvorfor et element i utkastet ikke kan publiseres ut i kurset, eller `null` når det kan. */
-function draftItemProblem(item: { missing: boolean; archivedAt: string | null; unpublished: boolean }): "missing" | "archived" | "unpublished" | null {
+/**
+ * #1140 etappe 3b: hovedversjonene kursbyggerens rad trenger. `liveShownMajor`: det kurset står på nå (publisert). `shownMajor`: det
+ * lista står på («Ta i bruk» i utkastet, ellers som nå). `newestMajor`: den nyeste publiserte. `null`: ingen lås (følger nyeste),
+ * eller en modul som aldri har vært ute.
+ */
+function moduleMajorsView(known: { shownMajor: number | null; newestMajor: number | null } | undefined, asked?: number) {
+  const live = known?.shownMajor ?? null;
+  return { liveShownMajor: live, shownMajor: asked ?? live, newestMajor: known?.newestMajor ?? null };
+}
+
+/**
+ * Hvorfor et element i utkastet ikke kan publiseres ut i kurset, eller `null` når det kan.
+ *
+ * En upublisert SEKSJON stopper ikke publiseringen (produkteier 2026-11-24, #1192 punkt 4): den er skjult for deltakerne til den
+ * er publisert (`isSectionAvailableToParticipant`, DECISIONS 2026-08-23), som når den legges inn i kurset på andre måter. En
+ * upublisert MODUL stopper den fortsatt: en modul vises for deltakerne som en rad, også uten publisert versjon.
+ */
+function draftItemProblem(item: { type: "MODULE" | "SECTION"; missing: boolean; archivedAt: string | null; unpublished: boolean }): "missing" | "archived" | "unpublished" | null {
   if (item.missing) return "missing";
   if (item.archivedAt != null) return "archived";
-  return item.unpublished ? "unpublished" : null;
+  return item.unpublished && item.type === "MODULE" ? "unpublished" : null;
 }
 
 /**
  * Utkastet slik kursbyggeren skal vise det: det lagrede, flettet med den publiserte utgaven der et felt er utelatt («som
  * publisert»), og med titlene på elementene. Et element som er arkivert eller borte, merkes: det stopper publiseringen.
  */
-async function courseDraftView(courseId: string, draft: CourseDraftRow) {
+async function courseDraftView(courseId: string, draft: CourseDraftRow, request: Parameters<typeof newVersionsView>[2]) {
   const course = await courseRepository.findCourseById(courseId);
   if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
   const payload = readCourseDraftPayload(draft);
@@ -639,7 +756,16 @@ async function courseDraftView(courseId: string, draft: CourseDraftRow) {
       sortOrder: payload.sortOrder !== undefined ? payload.sortOrder : course.sortOrder ?? null,
       themeIds: payload.themeIds ?? (await findThemeIdsForCourse(courseId)),
     },
-    items: await describeCourseDraftItems(prisma, payload.items, await courseRepository.findAllCourseItems(courseId)),
+    items: await describeCourseDraftItems(
+      prisma,
+      payload.items,
+      await courseRepository.findAllCourseItems(courseId),
+      await findCourseModuleMajors(prisma, courseId, payload.items.flatMap((item) => (item.type === "MODULE" ? [item.moduleId] : []))),
+    ),
+    // #1140 etappe 3b: nye versjoner av eget innhold i utkastets liste, som går ut med «Publiser». Bare for den som kan publisere.
+    newVersions: (await listManageableContentIds({ contentType: "COURSE", contentIds: [courseId], actorUserId: actorOf(request).userId, roles: actorOf(request).roles })).has(courseId)
+      ? await newVersionsView(courseId, payload.items, request)
+      : null,
   };
 }
 
@@ -648,7 +774,7 @@ adminCoursesRouter.get("/:courseId/draft", async (request, response, next) => {
   try {
     const draft = await findCourseDraft(prisma, request.params.courseId);
     if (!draft) throw new NotFoundError("CourseDraft", "course_draft_not_found", "This course has no draft.");
-    response.json({ draft: await courseDraftView(request.params.courseId, draft) });
+    response.json({ draft: await courseDraftView(request.params.courseId, draft, request) });
   } catch (error) {
     next(error);
   }
@@ -671,10 +797,12 @@ adminCoursesRouter.put("/:courseId/draft", requireContentOwnership("COURSE", "co
       // kommer da ved lagring av utkastet, og ikke først når det publiseres.
       checkUsable: async (tx) => {
         await assertCourseItemsUsable(tx, payload.items);
+        // #1140 etappe 3b: «Ta i bruk» bare opp, og ikke høyere enn den nyeste publiserte (`400 course_item_major_invalid`).
+        await assertCourseItemMajorsAllowed(tx, request.params.courseId, payload.items);
         if (payload.themeIds) await assertCourseThemesExist(tx, payload.themeIds);
       },
     });
-    response.json({ draft: await courseDraftView(request.params.courseId, draft) });
+    response.json({ draft: await courseDraftView(request.params.courseId, draft, request) });
   } catch (error) {
     next(error);
   }
@@ -696,10 +824,11 @@ adminCoursesRouter.delete("/:courseId/draft", requireContentOwnership("COURSE", 
   }
 });
 
-// «Publiser utkastet»: skriver utkastet til kurset med den vanlige lagringen (`updateCourse`: felt, tema, liste, versjon og
-// e-post avgjøres som ved `PUT …/content`) og sletter utkastet, i ÉN transaksjon. Feiler noe, står begge som før.
-//   - Lista endret og noen har kursbevis: forfatterens svar kreves (`400 course_version_required`), som ved direkte lagring.
+// #1140 etappe 3b: kursets ene «Publiser» (`publishCourseEdition`): utkastet og forfatterens nye versjoner i kurset, i ÉN transaksjon,
+// med ett svar og én økning. Feiler noe, står kurset, utkastet og versjonene som før.
+//   - Innholdet endret og noen har kursbevis: forfatterens svar kreves (`400 course_version_required`).
 //   - Et element som er arkivert eller borte siden utkastet ble lagret: `400 course_draft_item_unusable`, med navnene.
+//   - De nye versjonene er ikke de skjemaet viste: `409 pending_versions_changed`. En kan ikke publiseres: `422 course_pending_blocked`.
 //   - Et tema som er slettet siden utkastet ble lagret, tas bort (det stopper ikke publiseringen).
 adminCoursesRouter.post("/:courseId/draft/publish", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
   const parsed = publishCourseDraftBodySchema.safeParse(request.body);
@@ -709,12 +838,14 @@ adminCoursesRouter.post("/:courseId/draft/publish", requireContentOwnership("COU
   }
   try {
     const courseId = request.params.courseId;
-    const actorId = request.context?.userId;
-    const course = await publishCourseDraft({
+    const result = await publishCourseEdition({
       courseId,
+      actor: actorOf(request),
       loaded: parsed.data.loaded,
-      actorId,
-      apply: async (tx, draft) => {
+      versionIds: parsed.data.versionIds,
+      version: parsed.data.version,
+      confirmEmailRecipients: parsed.data.confirmEmailRecipients,
+      prepareDraft: async (tx, draft) => {
         const payload = readCourseDraftPayload(draft);
         const liveItems = await createCourseRepository(tx).findAllCourseItems(courseId);
         const unusable = (await describeCourseDraftItems(tx, payload.items, liveItems)).flatMap((item) => {
@@ -729,17 +860,10 @@ adminCoursesRouter.post("/:courseId/draft/publish", requireContentOwnership("COU
           );
         }
         const themeIds = payload.themeIds ? await findExistingThemeIds(tx, payload.themeIds) : undefined;
-        // Ingen `expectedRevision`: mens utkastet finnes, stopper låsen alt annet som øker kursets teller, så kurset er
-        // som da utkastet ble laget.
-        return updateCourse(courseId, { ...courseFieldsFromBody(payload), themeIds }, actorId, {
-          items: payload.items,
-          version: parsed.data.version,
-          confirmEmailRecipients: parsed.data.confirmEmailRecipients,
-          publishingDraft: true,
-        }, tx);
+        return { fields: { ...courseFieldsFromBody(payload), themeIds }, items: payload.items };
       },
     });
-    response.json({ course });
+    response.json(result);
   } catch (error) {
     next(error);
   }
@@ -774,6 +898,8 @@ adminCoursesRouter.get("/:courseId/items", async (request, response, next) => {
     // flate (#992: kursbyggeren tilbyr arkiverte seksjoner backend avviser), men det er en
     // klientside-regel og hører ikke i denne aksessoren.
     const items = await courseRepository.findAllCourseItems(request.params.courseId);
+    // #1140 etappe 3b: for hver modul hovedversjonen kurset står på, og den nyeste (raden viser «Ta i bruk»).
+    const majors = await findCourseModuleMajors(prisma, request.params.courseId, items.flatMap((item) => (item.moduleId ? [item.moduleId] : [])));
     response.json({
       items: items.map((item) => ({
         id: item.id,
@@ -785,6 +911,7 @@ adminCoursesRouter.get("/:courseId/items", async (request, response, next) => {
         discussionsEnabled: item.discussionsEnabled,
         archivedAt:
           (item.module?.archivedAt ?? item.section?.archivedAt)?.toISOString() ?? null,
+        ...(item.itemType === "MODULE" && item.moduleId ? moduleMajorsView(majors.get(item.moduleId)) : {}),
       })),
     });
   } catch (error) {
@@ -833,7 +960,8 @@ adminCoursesRouter.put("/:courseId/items", requireContentOwnership("COURSE", "co
 // elementer i et fremmed kurs som ennå er UPUBLISERTE — altså hva eieren holder tilbake.
 adminCoursesRouter.get("/:courseId/publish-preview", async (request, response, next) => {
   try {
-    const preview = await getCoursePublishPreview(request.params.courseId);
+    // #1140 etappe 3b: med forfatterens nye versjoner av levende innhold, som går ut med kurset (`newVersion: true`).
+    const preview = await getCoursePublishPreview(request.params.courseId, prisma, actorOf(request));
     response.json(preview);
   } catch (error) {
     next(error);
@@ -889,7 +1017,7 @@ adminCoursesRouter.post("/:courseId/publish",requireContentOwnership("COURSE", "
     // #1151: forhåndssjekk, så et arkivert kurs svarer «arkivert» og ikke med elementene sine. Sjekken som gjelder, står etter
     // låsen (`publishCourse`, `publishCourseCascade`).
     await assertNotArchivedBeforeLock({ type: "COURSE", id: request.params.courseId });
-    const preview = await getCoursePublishPreview(request.params.courseId);
+    const preview = await getCoursePublishPreview(request.params.courseId, prisma, actorOf(request));
 
     const askForCascade = (unpublishedItems: unknown, publishable: boolean) => {
       response.status(409).json({
@@ -905,7 +1033,7 @@ adminCoursesRouter.post("/:courseId/publish",requireContentOwnership("COURSE", "
     // den; har noen lagt et upublisert element inn i mellomtiden, får forfatteren samme spørsmål som her under.
     if (preview.allPublished) {
       try {
-        const course = await publishCourseChecked(request.params.courseId, request.context?.userId);
+        const course = await publishCourseChecked(request.params.courseId, actorOf(request));
         response.json({ course, publishedItems: [] });
       } catch (error) {
         if (error instanceof AppError && error.code === "course_has_unpublished_items") {
@@ -926,7 +1054,7 @@ adminCoursesRouter.post("/:courseId/publish",requireContentOwnership("COURSE", "
 
     // Cascade requested: publish items then the course. publishCourseCascade throws a 422 AppError if
     // any item is un-publishable, and never publishes the course unless every item succeeded.
-    const result = await publishCourseCascade(request.params.courseId, request.context?.userId, parsed.data.courseVersion, {
+    const result = await publishCourseCascade(request.params.courseId, actorOf(request), parsed.data.courseVersion, {
       confirmEmailRecipients: parsed.data.confirmEmailRecipients,
     });
     response.json(result);
@@ -952,53 +1080,14 @@ adminCoursesRouter.get("/:courseId/pending-versions", requireContentOwnership("C
   }
 });
 
-// 2.101.0: publiser alle. `versionIds` er versjonene forfatteren så i dialogen; et annet sett gir
-// 409. `supersedesEarlierPasses` er ETT svar for alle modulene, og kreves når noen har bestått.
-const publishPendingBodySchema = z.object({
-  versionIds: z.array(z.string().min(1)).max(1000),
-  supersedesEarlierPasses: z.boolean().optional(),
-  // #934 skive 3: mindre eller hovedversjon for kurset. Utelatt = mindre (standarden).
-  courseVersion: z.enum(["major", "minor"]).optional(),
-  confirmEmailRecipients: confirmEmailRecipientsSchema,
-});
-
-adminCoursesRouter.post("/:courseId/publish-pending", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
-  const parsed = publishPendingBodySchema.safeParse(request.body ?? {});
-  if (!parsed.success) {
-    response.status(400).json({ error: "validation_error", issues: parsed.error.issues });
-    return;
-  }
-  try {
-    const result = await publishCoursePendingVersions(
-      request.params.courseId,
-      { userId: request.context?.userId ?? "", roles: request.context?.roles ?? [] },
-      parsed.data,
-    );
-    response.json(result);
-  } catch (error) {
-    next(error);
-  }
-});
-
-// #934 skive 5a-3: «Publiser nye versjoner» med svar per kurs. Svar for alle berørte kurs, listet i `affectedCourses` over.
-// Agent-tokenet slipper ikke til.
-adminCoursesRouter.post("/:courseId/publish-pending-versioned", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
-  const parsed = publishPendingVersionedBodySchema.safeParse(request.body ?? {});
-  if (!parsed.success) {
-    response.status(400).json({ error: "validation_error", issues: parsed.error.issues });
-    return;
-  }
-  try {
-    const result = await publishCoursePendingVersioned(
-      request.params.courseId,
-      { userId: request.context?.userId ?? "", roles: request.context?.roles ?? [] },
-      parsed.data,
-    );
-    response.json(result);
-  } catch (error) {
-    next(error);
-  }
-});
+// #1140 etappe 3b: «Publiser nye versjoner» som eget steg er borte. Nye versjoner går ut med kursets «Publiser» (`POST …/draft/publish`)
+// eller med «Publiser kurs». Bare en fane fra før 3b kaller disse to: `409 client_outdated`, og ingenting er skrevet. Rutene slettes i
+// 3d (planen, «Dette fjernes»). Vaktet som før, så en annens kurs svarer 403.
+for (const route of ["/:courseId/publish-pending", "/:courseId/publish-pending-versioned"]) {
+  adminCoursesRouter.post(route, requireContentOwnership("COURSE", "courseId"), (request, _response, next) => {
+    next(clientOutdatedForVersionChoice({ courseId: request.params.courseId }));
+  });
+}
 
 // #705: avpubliser et kurs (motstykke til publish). G3-vakt (påbegynt deltaker) i kommandolaget.
 adminCoursesRouter.post("/:courseId/unpublish", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {

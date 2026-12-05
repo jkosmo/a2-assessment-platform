@@ -1,4 +1,5 @@
 import { adminContentRepository, createAdminContentRepository, createAdminContentWriter } from "./adminContentRepository.js";
+import { resolveCopiedFrom } from "../content/copiedFrom.js";
 import { questionTypeOf, type McqQuestionType } from "../assessment/mcqQuestionTypes.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import { assertNotArchived, assertNotArchivedBeforeLock, deleteRequiresArchivedError } from "../content/archivedGuard.js";
@@ -32,7 +33,9 @@ import {
 import { hashBlueprint } from "./blueprintHash.js";
 import { applyMinorVersionToCoursesContaining } from "../course/courseVersioning.js";
 import { clientOutdatedForVersionChoice } from "../course/modulePassSwitch.js";
-import type { ModuleVersionKind } from "./moduleVersioning.js";
+import { assertNotOlderMinorOfLine, type ModuleVersionKind } from "./moduleVersioning.js";
+import { moduleVersionText, type ModuleText } from "../content/moduleTitle.js";
+import { discardableDraft } from "../content/draftDiscard.js";
 
 type CreateRubricVersionInput = {
   moduleId: string;
@@ -66,6 +69,11 @@ type CreateMcqSetVersionInput = {
 
 type CreateModuleVersionInput = {
   moduleId: string;
+  /**
+   * #1177: tittelen og beskrivelsen i den nye versjonen. Utelatt = modulens slik den står etter skrivingen (lagringen skriver
+   * navnet først i samme transaksjon, og `POST /modules/:id/versions` har ingen tekst).
+   */
+  text?: ModuleText;
   // #525: for MCQ_ONLY modules taskText/rubric/prompt are absent.
   assessmentMode?: AssessmentMode;
   taskText?: string | null;
@@ -92,6 +100,8 @@ type CreateModuleInput = {
   validFrom?: Date;
   validTo?: Date;
   actorId?: string;
+  /** #1153: modulen dette er en kopi av. Slås opp før raden lages (`resolveCopiedFrom`); finnes den ikke, ingen kobling. */
+  copiedFromId?: string | null;
 };
 
 type CreateBenchmarkExampleVersionInput = {
@@ -124,6 +134,7 @@ export async function createModule(input: CreateModuleInput, tx?: ContentWriteTx
 
   const run = async (client: ContentWriteTx) => {
     const repo = createAdminContentWriter(client);
+    const copiedFromId = await resolveCopiedFrom(client, "MODULE", input.copiedFromId);
     const created = await repo.createModule({
       title: input.title,
       description: input.description,
@@ -132,6 +143,7 @@ export async function createModule(input: CreateModuleInput, tx?: ContentWriteTx
       scopeMaxWords: input.scopeMaxWords,
       validFrom: input.validFrom,
       validTo: input.validTo,
+      ...(copiedFromId ? { copiedFromId } : {}),
     });
 
     await recordAuditEvent(
@@ -146,6 +158,7 @@ export async function createModule(input: CreateModuleInput, tx?: ContentWriteTx
           certificationLevel: created.certificationLevel ?? null,
           validFrom: created.validFrom?.toISOString() ?? null,
           validTo: created.validTo?.toISOString() ?? null,
+          ...(copiedFromId ? { copiedFromId } : {}),
         },
       },
       client,
@@ -204,10 +217,16 @@ function normalizeLocalizedTitlePatch(titlePatch: LocalizedTextObject): Localize
   return Object.fromEntries(normalizedEntries) as LocalizedTextObject;
 }
 
-function resolveNextModuleTitle(storedTitle: string, titlePatch: LocalizedText): string {
+function resolveNextModuleTitle(storedTitle: string, titlePatch: LocalizedText, replace = false): string {
   // A plain-string patch replaces outright: it says "the whole title is this, in one language".
   if (typeof titlePatch === "string") {
     return localizedTextCodec.serialize(titlePatch);
+  }
+  // #1177 skive 4 (spørsmål 5): redigereren sender hele kartet med `replaceText`. Et språk som ikke ble oversatt, står da tomt i
+  // stedet for å beholde den gamle oversettelsen. Et kart der alle språk er tomme, tømmer ikke tittelen.
+  if (replace) {
+    const whole = normalizeLocalizedTitlePatch(titlePatch);
+    return Object.keys(whole).length > 0 ? localizedTextCodec.serialize(whole) : storedTitle;
   }
 
   const merged = {
@@ -239,6 +258,34 @@ function resolveNextModuleTitle(storedTitle: string, titlePatch: LocalizedText):
  * #981: it merges onto the existing MAP — never onto an existing plain string, which carries no
  * locale to merge with. See `localizedTitleMergeBase`.
  */
+/** #1177 skive 3 (prinsipp 6): det fanen eller lista så. Er modulen lagret siden, avvises skrivingen (409 `module_changed`). */
+export type ModuleRevisionCheck = {
+  /** Nummeret på den nyeste versjonen (`latestVersionNo` i lista, den nyeste i redigererens bundel); 0 når ingen finnes. */
+  expectedVersionNo: number;
+  /** Arbeidstittelen slik tjeneren sendte den (rå tekst). Fanger en omdøping som ikke laget en ny versjon. */
+  expectedTitle?: string;
+};
+
+/**
+ * #1177 skive 3: leses inne i innholdslåsen. Uten `revision` (en fane fra før utrullingen) lagres det som før, uten sjekk, i én
+ * utrulling, som #1163 valgte: en 409 ville tatt lagringen fra den.
+ */
+export async function assertModuleRevision(tx: ContentWriteTx, moduleId: string, revision: ModuleRevisionCheck | undefined) {
+  if (!revision) return;
+  const current = await createAdminContentRepository(tx).findModuleTitle(moduleId);
+  if (!current) throw new NotFoundError("Module", "module_not_found", "Module not found.");
+  const newest = await tx.moduleVersion.findFirst({ where: { moduleId }, orderBy: { versionNo: "desc" }, select: { versionNo: true } });
+  const versionChanged = (newest?.versionNo ?? 0) !== revision.expectedVersionNo;
+  const titleChanged = revision.expectedTitle !== undefined && revision.expectedTitle !== current.title;
+  if (versionChanged || titleChanged) {
+    throw new ConflictError(
+      "module_changed",
+      "The module was saved somewhere else after you opened it. Nothing was saved; copy your text and reload the module.",
+      { moduleId, expectedVersionNo: revision.expectedVersionNo, currentVersionNo: newest?.versionNo ?? 0, titleChanged },
+    );
+  }
+}
+
 export async function updateModuleTitle(
   moduleId: string,
   titlePatch: LocalizedText,
@@ -246,6 +293,13 @@ export async function updateModuleTitle(
   // #906: when the caller is already composing a version, the rename has to land in the SAME
   // transaction — otherwise a failed version leaves the module renamed and nothing else changed.
   existingTx?: ContentWriteTx,
+  /**
+   * #1177 skive 3: `asDraft` — «Døp om» og «Oversett titlene som mangler» i lista. Navnet skrives i UTKASTET: i den nyeste versjonen
+   * når den er upublisert, ellers i en ny upublisert kopi av den nyeste (samme rubrikk, prompt og spørsmålssett, som
+   * gjenopprettingen). Det publiserte er urørt til noen publiserer. Lagringen (`composeModuleVersion`) lager selv versjonen med
+   * navnet, og sender ikke `asDraft`. `revision`: konfliktsjekken.
+   */
+  options: { asDraft?: boolean; revision?: ModuleRevisionCheck; replace?: boolean } = {},
 ) {
   // #934 skive 4a: den lagrede tittelen leses etter innholdslåsen — en sammenslåing med en tittel fra før en
   // samtidig endring ville skrevet over den.
@@ -256,22 +310,60 @@ export async function updateModuleTitle(
     }
     // #1151: en arkivert modul får ikke nytt navn (også omdøping i lista og lagringen i modulsida).
     await assertNotArchived(tx, { type: "MODULE", id: moduleId });
-    const title = resolveNextModuleTitle(existingModule.title, titlePatch);
+    await assertModuleRevision(tx, moduleId, options.revision);
+    const title = resolveNextModuleTitle(existingModule.title, titlePatch, options.replace === true);
     const repo = createAdminContentWriter(tx);
     const updated = await repo.updateModuleTitle(moduleId, title);
+    const draft = options.asDraft ? await writeTitleIntoDraft(tx, moduleId, title) : null;
     await recordAuditEvent(
       {
         entityType: auditEntityTypes.module,
         entityId: moduleId,
         action: auditActions.adminContent.moduleTitleUpdated,
         actorId,
-        metadata: { moduleId, title },
+        metadata: { moduleId, title, ...(draft ? { draft } : {}) },
       },
       tx,
     );
-    return updated;
+    return { ...updated, draft };
   };
   return existingTx ? applyIn(existingTx) : runContentWrite(applyIn);
+}
+
+/**
+ * #1177 skive 3: navnet i utkastet. «Utkastet» er en versjon med `publishedAt IS NULL`: en versjon som har vært publisert, kan ha
+ * innleveringer og beståtte og endres aldri. Svaret: `"updated"` (utkastet som lå der, fikk navnet), `"created"` (en ny upublisert
+ * kopi av den nyeste), eller `null` når modulen ingen versjoner har (bare arbeidstittelen finnes).
+ */
+async function writeTitleIntoDraft(tx: ContentWriteTx, moduleId: string, title: string): Promise<"updated" | "created" | null> {
+  const reader = createAdminContentRepository(tx);
+  const newest = await tx.moduleVersion.findFirst({ where: { moduleId }, orderBy: { versionNo: "desc" }, select: { id: true, publishedAt: true, title: true } });
+  if (!newest) return null;
+  const writer = createAdminContentWriter(tx);
+  // Et utkast gammel kode laget (`title = NULL`) leste beskrivelsen fra modulen: den følger med, så utkastet ikke mister den.
+  const legacyDescription = newest.title === null ? (await requireModuleText(reader, moduleId)).description : undefined;
+  if (newest.publishedAt === null && (await writer.updateDraftModuleVersionTitle(newest.id, title, legacyDescription)) === 1) return "updated";
+  const source = await reader.findActiveModuleVersionForClone(newest.id);
+  if (!source) throw new NotFoundError("ModuleVersion", "module_version_not_found", "Module version not found.");
+  const sourceText = moduleVersionText(source, await requireModuleText(reader, moduleId));
+  await writer.createModuleVersion({
+    moduleId,
+    versionNo: await getNextVersionNo("module", moduleId, reader),
+    title,
+    description: sourceText.description,
+    assessmentMode: source.assessmentMode,
+    taskText: source.taskText,
+    assessorExpectedContent: source.assessorExpectedContent ?? undefined,
+    modelAnswer: source.modelAnswer ?? undefined,
+    candidateTaskConstraints: source.candidateTaskConstraints ?? undefined,
+    assessmentBlueprint: source.assessmentBlueprint ?? undefined,
+    rubricVersionId: source.rubricVersionId,
+    promptTemplateVersionId: source.promptTemplateVersionId,
+    mcqSetVersionId: source.mcqSetVersionId,
+    submissionSchemaJson: source.submissionSchemaJson ?? undefined,
+    assessmentPolicyJson: source.assessmentPolicyJson ?? undefined,
+  });
+  return "created";
 }
 
 // v1.2.11: bulk-purge alle uplubliserte moduler (activeVersionId=null) som ikke er i kurs
@@ -561,7 +653,66 @@ async function getNextVersionNo(
   }
 
   const latest = await repo.findLatestModuleVersion(moduleId);
-  return (latest?.versionNo ?? 0) + 1;
+  // #1179: et nummer «Forkast utkast» har slettet, brukes aldri på nytt.
+  const discardedUpTo = await repo.findModuleDiscardedUpTo(moduleId);
+  return Math.max(latest?.versionNo ?? 0, discardedUpTo ?? 0) + 1;
+}
+
+/**
+ * #1179 (doc/design/PLAN_1179_FORKAST_UTKAST.md; produkteier 29.11.2026): «Forkast utkast». Sletter de upubliserte versjonene over den
+ * publiserte, og setter arbeidstittelen og -beskrivelsen tilbake til den publiserte versjonens. Deltakerne merker ingenting.
+ *
+ * Fanen skal ha sett det den forkaster (`revision` er påkrevd: 409 `module_changed`). Avvist: arkivert (#1151), ingen publisert
+ * versjon (`module_not_published`: bruk «Gjenopprett vN», arkiver eller slett), ingenting å forkaste eller en innlevering på en av
+ * versjonene (409). Kriteriene bare utkastet brukte, beholdes, men merkes som ikke aktive (spørsmål 1). Kursene får ingen ny versjon.
+ */
+export async function discardModuleDraft(input: { moduleId: string; actorId: string; revision: ModuleRevisionCheck }) {
+  return runContentWrite(async (tx) => {
+    const reader = createAdminContentRepository(tx);
+    await ensureModuleExists(input.moduleId, reader);
+    await assertNotArchived(tx, { type: "MODULE", id: input.moduleId });
+    await assertModuleRevision(tx, input.moduleId, input.revision);
+    const module = await reader.findModuleForDraftDiscard(input.moduleId);
+    if (!module) throw new NotFoundError("Module", "module_not_found", "Module not found.");
+    if (!module.activeVersion) {
+      throw new DomainRuleError("module_not_published", "The module has no published version to go back to. Restore a version, archive or delete it instead.");
+    }
+    const draft = discardableDraft(module.activeVersion, module.versions, module.archivedAt !== null);
+    const withSubmissions = draft
+      ? await tx.submission.count({ where: { moduleVersionId: { in: draft.versionIds } } })
+      : 0;
+    if (!draft || withSubmissions > 0) {
+      throw new ConflictError(
+        "module_changed",
+        "There is no unpublished draft to discard, or it has changed. Nothing was discarded; reload the module.",
+        { moduleId: input.moduleId },
+      );
+    }
+    const discardedIds = new Set(draft.versionIds);
+    const keptRubrics = new Set(module.versions.filter((version) => !discardedIds.has(version.id)).map((version) => version.rubricVersionId).filter(Boolean));
+    const inactiveRubricIds = [...new Set(module.versions
+      .filter((version) => discardedIds.has(version.id))
+      .map((version) => version.rubricVersionId)
+      .filter((id): id is string => typeof id === "string" && !keptRubrics.has(id)))];
+    const upToVersionNo = Math.max(module.discardedUpToVersionNo ?? 0, ...draft.versionNos);
+    const writer = createAdminContentWriter(tx);
+    await writer.discardModuleDraftVersions(input.moduleId, { versionIds: draft.versionIds, upToVersionNo, inactiveRubricIds });
+    // Arbeidstittelen og -beskrivelsen blir den publiserte versjonens.
+    const text = moduleVersionText(module.activeVersion, module);
+    await writer.updateModuleTitle(input.moduleId, text.title);
+    await writer.updateModuleDetails(input.moduleId, { description: text.description });
+    await recordAuditEvent(
+      {
+        entityType: auditEntityTypes.module,
+        entityId: input.moduleId,
+        action: auditActions.adminContent.moduleDraftDiscarded,
+        actorId: input.actorId,
+        metadata: { moduleId: input.moduleId, discardedVersionNos: draft.versionNos, keptVersionNo: draft.keepsVersionNo },
+      },
+      tx,
+    );
+    return { moduleId: input.moduleId, discardedVersionNos: draft.versionNos, keptVersionNo: draft.keepsVersionNo };
+  });
 }
 
 // #1151: kriterier, ledetekst og flervalgssett skrives under innholdslåsen, som resten av modulen. Før gikk de i en egen
@@ -862,6 +1013,14 @@ export async function createMcqSetVersion(input: CreateMcqSetVersionInput, tx?: 
   return tx ? run(tx) : runContentWrite(run);
 }
 
+async function requireModuleText(reader: ReturnType<typeof createAdminContentRepository>, moduleId: string) {
+  const module = await reader.findModuleText(moduleId);
+  if (!module) {
+    throw new NotFoundError("Module", "module_not_found", "Module not found.");
+  }
+  return module;
+}
+
 export async function createModuleVersion(input: CreateModuleVersionInput, tx?: ContentWriteTx) {
   // #934 skive 4a: sjekkene og versjonsnummeret etter innholdslåsen, i samme transaksjon som skrivingen — to
   // samtidige lagringer kan ellers få samme nummer.
@@ -911,9 +1070,16 @@ async function createModuleVersionLocked(input: CreateModuleVersionInput, client
     }
   }
 
+  const text = input.text ?? (await reader.findModuleText(input.moduleId));
+  if (!text) {
+    throw new NotFoundError("Module", "module_not_found", "Module not found.");
+  }
+
   return createAdminContentWriter(client).createModuleVersion({
       moduleId: input.moduleId,
       versionNo,
+      title: text.title,
+      description: text.description ?? null,
       assessmentMode: input.assessmentMode,
       taskText: isMcqOnly ? null : input.taskText,
       assessorExpectedContent: input.assessorExpectedContent,
@@ -1170,7 +1336,8 @@ export async function publishModuleVersion(
   // versjon selv. Alle andre (modulens egen side, modulimport) gir kursene modulen ligger i en mindre versjon;
   // modulens eget hoved/mindre-valg per kurs kommer i skive 5.
   // #934 skive 5a-3: `moduleVersionKind` brukes bare av de nye endepunktene (`versionedPublishService.ts`), som står for kursene
-  // selv: versjonen, kravet og e-posten per kurs.
+  // selv. #1140 etappe 3: modulsida (`publishModuleVersioned`) gir en mindre versjon til kursene på linja med samme funksjon
+  // (`applyMinorVersionToCoursesContaining`), og en hovedversjon endrer ingen kurs.
   options?: { supersedesEarlierPasses?: boolean; courseVersionHandledByCaller?: boolean; moduleVersionKind?: ModuleVersionKind },
 ) {
   const now = new Date();
@@ -1188,6 +1355,9 @@ export async function publishModuleVersion(
     // Her i kommandoen, ikke i skriveren: skriveren er felles (gjenopprettingen med kurset bruker den også, etter at den har
     // nullstilt `archivedAt`, `restoreModuleWithCourse`), og vakta hører til de veiene en forfatter starter.
     await assertNotArchived(client, { type: "MODULE", id: moduleId });
+    // #1140 etappe 3 (avgjørelse 2): en eldre versjon i samme hovedversjon settes ikke live igjen; den gjenopprettes som ny
+    // versjon. Her, ikke i skriveren, av samme grunn som vakta over. Et nytt forsøk på den aktive setter ingenting live.
+    if (module.activeVersionId !== moduleVersionId) await assertNotOlderMinorOfLine(client, moduleId, moduleVersionId);
     const result = await createAdminContentWriter(client).publishModuleVersion(
       moduleId,
       moduleVersionId,
@@ -1268,10 +1438,14 @@ export async function restoreModuleVersion(input: {
     }
 
     const versionNo = await getNextVersionNo("module", input.moduleId, reader);
+    // #1177 (produkteier 28.11, spørsmål 4): en gjenoppretting er hele versjonen, også tittelen og beskrivelsen.
+    const restoredText = moduleVersionText(sourceVersion, await requireModuleText(reader, input.moduleId));
     const repo = createAdminContentWriter(tx);
     const restored = await repo.createModuleVersion({
       moduleId: input.moduleId,
       versionNo,
+      title: restoredText.title,
+      description: restoredText.description,
       assessmentMode: sourceVersion.assessmentMode,
       taskText: sourceVersion.taskText,
       assessorExpectedContent: sourceVersion.assessorExpectedContent ?? undefined,
@@ -1284,6 +1458,9 @@ export async function restoreModuleVersion(input: {
       submissionSchemaJson: sourceVersion.submissionSchemaJson ?? undefined,
       assessmentPolicyJson: sourceVersion.assessmentPolicyJson ?? undefined,
     });
+    // #1177 skive 3 (spørsmål 4): arbeidstittelen og -beskrivelsen blir vN sine, så en lagring eller «Døp om» etterpå bygger på dem.
+    await repo.updateModuleTitle(input.moduleId, restoredText.title);
+    await repo.updateModuleDetails(input.moduleId, { description: restoredText.description });
 
     await recordAuditEvent(
       {
@@ -1353,9 +1530,16 @@ export async function appendMcqQuestions(input: {
       questions: [...existing, ...input.questions],
     }, tx);
     const versionNo = await getNextVersionNo("module", input.moduleId, createAdminContentRepository(tx));
+    // #1177: innholdet bygger på den aktive, men teksten er den NYESTE versjonens, så en omdøping i et utkast ikke forsvinner.
+    const newestText = await reader.findNewestModuleText(input.moduleId);
+    if (!newestText) {
+      throw new NotFoundError("Module", "module_not_found", "Module not found.");
+    }
     const version = await createAdminContentWriter(tx).createModuleVersion({
       moduleId: input.moduleId,
       versionNo,
+      title: newestText.title,
+      description: newestText.description,
       assessmentMode: sourceVersion.assessmentMode,
       taskText: sourceVersion.taskText,
       assessorExpectedContent: sourceVersion.assessorExpectedContent ?? undefined,
@@ -1443,10 +1627,14 @@ export async function publishModuleVersionWithThresholds(input: PublishThreshold
     const versionNo = await getNextVersionNo("module", input.moduleId, reader);
     const now = new Date();
 
+    // #1177: klonen av den aktive publiseres straks, så den har den aktives tekst (et nyere utkast blir liggende som før).
+    const activeText = moduleVersionText(sourceVersion, await requireModuleText(reader, input.moduleId));
     const repo = createAdminContentWriter(tx);
     const newVersion = await repo.createModuleVersion({
       moduleId: input.moduleId,
       versionNo,
+      title: activeText.title,
+      description: activeText.description,
       // #896 S5: carry the mode. Without it the clone fell back to the schema default and an
       // MCQ_ONLY module came back as FREETEXT_PLUS_MCQ after a threshold calibration.
       assessmentMode: sourceVersion.assessmentMode,

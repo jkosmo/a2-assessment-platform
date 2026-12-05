@@ -4,9 +4,13 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // #1140 etappe 1 (doc/design/PLAN_1140_E1.md): hvilken versjon av en modul en deltaker får, avgjøres ETT sted.
-//   - `CourseModuleRequirement.shownModuleMajor` leses bare av `findShownModuleMajors` (moduleVersioning.ts), og INGEN skriver
-//     feltet. Etappe 3 gir det sin ene skriver; da endres denne vakta med vilje.
-//   - `findShownModuleMajors` kalles bare fra participantModuleVersion.ts, der regelen bor.
+//   - #1140 etappe 3a (doc/design/PLAN_1140_E3.md, punkt 1): ÉN SKRIVER, ÉN LESER. `CourseModuleRequirement.shownModuleMajor`
+//     skrives bare av `setShownModuleMajor` og leses bare av `findShownModuleMajors`, begge i moduleVersioning.ts.
+//   - `findShownModuleMajors` kalles fra participantModuleVersion.ts (regelen) og, i moduleVersioning.ts, fra filteret for mindre
+//     versjoner (`filterCoursesOnModuleLine`), arven ved «Dupliser kurs» (`syncModuleRequirements`) og (3b) kursbyggerens
+//     oppslag av vist og nyeste hovedversjon (`findCourseModuleMajors`). `setShownModuleMajor` kalles fra
+//     `syncModuleRequirements`, `raiseModuleRequirementInCourse` og (3b) «Ta i bruk» (`adoptModuleMajorsInCourse`). Nye kallere
+//     står her med vilje.
 //   - Deltakerflyten henter modulens versjon bare gjennom to steder: moduleService.ts (lista og enkeltoppslaget, som sender
 //     svaret gjennom `withShownVersions`) og submissionService.ts (`versionToSubmitOn`). En ny kaller av de rå oppslagene
 //     ville gitt deltakeren modulens nyeste uansett hva kurset viser.
@@ -28,23 +32,55 @@ const filesWith = (pattern) => files.filter((f) => pattern.test(f.text)).map((f)
 const textOf = (rel) => files.find((f) => f.rel === rel).text;
 const count = (text, pattern) => [...text.matchAll(pattern)].length;
 
+/** Funksjonen `name` i teksten, fra `export async function name(` til neste `export`. */
+function fnText(text, name) {
+  const start = text.indexOf(`export async function ${name}(`);
+  if (start < 0) return "";
+  const next = text.indexOf("\nexport ", start + 1);
+  return text.slice(start, next < 0 ? undefined : next);
+}
+
+/** Funksjonene i fila som kaller `callee(`, utenom den selv. */
+function callersIn(text, callee) {
+  return [...text.matchAll(/export async function (\w+)\(/g)]
+    .map((match) => match[1])
+    .filter((name) => name !== callee && new RegExp(`\\b${callee}\\(`).test(fnText(text, name)))
+    .sort();
+}
+
 describe("#1140: vakt for hvilken modulversjon en deltaker får", () => {
-  it("bare moduleVersioning.ts leser feltet `shownModuleMajor`, og ingen skriver det", () => {
+  it("bare moduleVersioning.ts leser og skriver feltet `shownModuleMajor`: én skriver, én leser", () => {
     // participantModuleVersion.ts bruker radene døra gir (regelen), men spør aldri databasen om feltet selv.
     expect(filesWith(/\bshownModuleMajor\b/)).toEqual(["modules/adminContent/moduleVersioning.ts", "modules/module/participantModuleVersion.ts"]);
     expect(textOf("modules/module/participantModuleVersion.ts")).not.toMatch(/courseModuleRequirement\s*\./);
     const text = textOf("modules/adminContent/moduleVersioning.ts");
-    // KONTROLL: vakta finner leseren.
-    expect(text).toMatch(/shownModuleMajor: \{ not: null \}/);
-    // Skrivingene av kravet i fila (createMany, updateMany) nevner ikke feltet.
-    for (const write of text.matchAll(/courseModuleRequirement\s*\.\s*(create|createMany|update|updateMany|upsert)\(([\s\S]*?)\);/g)) {
-      expect(write[2], `skriver shownModuleMajor: ${write[0].slice(0, 120)}`).not.toMatch(/shownModuleMajor/);
-    }
-    expect(count(text, /courseModuleRequirement\s*\.\s*(create|createMany|update|updateMany|upsert)\(/g), "kontroll: vakta ser skrivingene").toBeGreaterThanOrEqual(3);
+    // KONTROLL: vakta finner leseren og skriveren.
+    expect(fnText(text, "findShownModuleMajors")).toMatch(/shownModuleMajor: \{ not: null \}/);
+    expect(fnText(text, "setShownModuleMajor")).toMatch(/data: \{ shownModuleMajor: major \}/);
+    // Bare skriveren nevner feltet i en skriving av kravet.
+    const writes = [...text.matchAll(/courseModuleRequirement\s*\.\s*(create|createMany|update|updateMany|upsert)\(([\s\S]*?)\);/g)];
+    expect(writes.length, "kontroll: vakta ser skrivingene").toBeGreaterThanOrEqual(4);
+    const writersOfField = writes.filter((write) => /shownModuleMajor/.test(write[2]));
+    expect(writersOfField).toHaveLength(1);
+    expect(fnText(text, "setShownModuleMajor")).toContain(writersOfField[0][0]);
+    // Bare leseren spør databasen etter feltet (`select`/`where` med feltet står bare der).
+    const queries = [...text.matchAll(/courseModuleRequirement\s*\.\s*(findMany|findFirst|findUnique|count|groupBy)\(([\s\S]*?)\);/g)];
+    expect(queries.filter((query) => /shownModuleMajor/.test(query[2]))).toHaveLength(1);
+    expect(fnText(text, "findShownModuleMajors")).toContain(queries.find((query) => /shownModuleMajor/.test(query[2]))[0]);
   });
 
-  it("bare participantModuleVersion.ts spør etter låsene", () => {
+  it("kallerne av skriveren og leseren er de som står her", () => {
+    const text = textOf("modules/adminContent/moduleVersioning.ts");
+    expect(filesWith(/\bsetShownModuleMajor\(/)).toEqual(["modules/adminContent/moduleVersioning.ts"]);
+    expect(callersIn(text, "setShownModuleMajor")).toEqual(["adoptModuleMajorsInCourse", "raiseModuleRequirementInCourse", "syncModuleRequirements"]);
     expect(filesWith(/\bfindShownModuleMajors\(/)).toEqual(["modules/adminContent/moduleVersioning.ts", "modules/module/participantModuleVersion.ts"]);
+    expect(callersIn(text, "findShownModuleMajors")).toEqual(["filterCoursesOnModuleLine", "findCourseModuleMajors", "syncModuleRequirements"]);
+  });
+
+  it("KONTROLLCASE: `fnText` og `callersIn` finner noe å måle", () => {
+    const text = "export async function a() { b(); }\nexport async function b() { return 1; }\nexport async function c() { return 2; }\n";
+    expect(callersIn(text, "b")).toEqual(["a"]);
+    expect(fnText(text, "c")).toContain("return 2");
   });
 
   it("modullista og enkeltoppslaget går gjennom `withShownVersions`", () => {

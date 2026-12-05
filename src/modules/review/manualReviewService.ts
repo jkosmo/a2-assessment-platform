@@ -13,6 +13,7 @@ import { auditActions, auditEntityTypes } from "../../observability/auditEvents.
 import { localizeContentText } from "../../i18n/content.js";
 import { normalizeLocale } from "../../i18n/locale.js";
 import { toManualReviewWorkspaceView } from "./manualReviewReadModels.js";
+import { publishedModuleTitle, submissionModuleTitle } from "../content/moduleTitle.js";
 
 export async function listManualReviewQueue(input: {
   statuses: Array<"OPEN" | "IN_REVIEW" | "RESOLVED" | "SUPERSEDED">;
@@ -33,14 +34,16 @@ export async function listManualReviewQueue(input: {
       submittedAt: review.submission.submittedAt,
       submissionStatus: review.submission.submissionStatus,
       user: review.submission.user,
+      // #1177 skive 2: den nyeste publiserte versjonens tittel, som klagekøen; feltene listes ut så beskrivelsen og versjonene
+      // fra utvalget ikke går ut i køen.
       module: {
-        ...review.submission.module,
+        id: review.submission.module.id,
         title:
-          localizeContentText(normalizeLocale(input.locale) ?? "en-GB", review.submission.module.title) ??
-          review.submission.module.title,
+          localizeContentText(normalizeLocale(input.locale) ?? "en-GB", publishedModuleTitle(review.submission.module)) ??
+          publishedModuleTitle(review.submission.module),
         // #1027: se klagekøen. #1022 lokaliserte tittelen her, men gjorde samtidig køsøket
         // smalere — det gikk før over den rå JSON-strengen og traff på tvers av alle språk.
-        titleSearch: allLocaleValues(review.submission.module.title),
+        titleSearch: allLocaleValues(publishedModuleTitle(review.submission.module)),
       },
       latestDecision: review.submission.decisions[0] ?? null,
     },
@@ -155,7 +158,7 @@ export async function finalizeManualReviewOverride(input: {
   );
 
   const submissionLocale = normalizeLocale(review.submission.locale) ?? "en-GB";
-  const moduleTitle = localizeContentText(submissionLocale, review.submission.module.title) ?? review.submission.moduleId;
+  const moduleTitle = localizeContentText(submissionLocale, submissionModuleTitle(review.submission)) ?? review.submission.moduleId;
   // #1007: på outboxen, ikke fire-and-forget. Før: `notifyAssessmentResult(...).catch(log)` —
   // restartes containeren under en utrulling før promisen fullfører, får deltakeren aldri e-posten om
   // utfallet, og bare en loggrad vet det. Samme dør som den automatiske stien (#795) og kursbevisene

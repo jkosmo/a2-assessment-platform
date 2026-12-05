@@ -22,7 +22,7 @@ import type { prisma } from "../../db/prisma.js";
 import { listManageableContentIds } from "../content/contentOwnershipService.js";
 import type { ContentWriteTx } from "../../db/contentLock.js";
 import { AppError, ConflictError, NotFoundError } from "../../errors/AppError.js";
-import { raiseModuleRequirementInCourse } from "../adminContent/moduleVersioning.js";
+import { filterCoursesOnModuleLine, raiseModuleRequirementInCourse } from "../adminContent/moduleVersioning.js";
 import { assertNoCourseDraftBlocksWrite } from "./courseDraft.js";
 import { assertNotArchived } from "../content/archivedGuard.js";
 
@@ -415,10 +415,35 @@ export async function applyCourseVersionChange(
 }
 
 /**
+ * #1140 etappe 3: kursene som har modulen (`withModule`, også arkiverte og aldri publiserte), og de av dem som står på linja `line`
+ * (`onLine`), dit en mindre versjon går. `line: null` er «ukjent linje»: alle. Samme utvalg i publiseringen og i forhåndsvisningen
+ * på modulsida, så tallet forfatteren ser, er kursene som får versjonen.
+ */
+export async function findModuleCourseReach(
+  client: Pick<DbTransactionClient, "course" | "courseModuleRequirement">,
+  moduleId: string,
+  line: number | null,
+  exceptCourseId?: string,
+): Promise<{ withModule: string[]; onLine: string[] }> {
+  const courses = await client.course.findMany({
+    where: { items: { some: { moduleId } }, ...(exceptCourseId ? { id: { not: exceptCourseId } } : {}) },
+    select: { id: true },
+  });
+  const withModule = courses.map((course) => course.id);
+  return { withModule, onLine: line === null ? withModule : await filterCoursesOnModuleLine(client, moduleId, line, withModule) };
+}
+
+/**
  * En seksjon eller modul går live fra sin EGEN side (publisert, lagret med alle språk, ny terskel). Den er
  * levende innhold i hvert kurs den ligger i; designet stiller ikke spørsmålet der («Ingen — mindre for
- * kursene»), så hvert kurs som har vært ute får en mindre versjon. Modulens eget hoved/mindre-valg per kurs
- * kommer i skive 5. Kursene gås i id-rekkefølge; innholdslåsen gjør at to slike endringer aldri går samtidig.
+ * kursene»), så hvert kurs som har vært ute får en mindre versjon. Kursene gås i id-rekkefølge; innholdslåsen gjør at to
+ * slike endringer aldri går samtidig.
+ *
+ * #1140 etappe 3 (punkt 2): en MODUL når bare kursene som står på linja til versjonen som nettopp ble aktiv
+ * (`filterCoursesOnModuleLine`). Et kurs på en eldre hovedversjon viser ikke den nye versjonen, og får ingen kursversjon. Et kurs
+ * uten låst hovedversjon følger nyeste og er med. Seksjoner er urørt (etappe 5). Dette er den ENE veien for en mindre versjon av
+ * en modul: modulsida, det gamle endepunktet, modulimporten, kalibreringen, og de andre kursene ved «Publiser kurs».
+ * Svarer med kursene som fikk en versjon.
  */
 export async function applyMinorVersionToCoursesContaining(
   client: ContentWriteTx,
@@ -427,20 +452,29 @@ export async function applyMinorVersionToCoursesContaining(
   // «Publiser nye versjoner» og «Publiser kurs» avgjør versjonen for kurset de står i, med forfatterens svar.
   // De delte elementene er levende også i ANDRE kurs — de får en mindre versjon her, én gang hvert.
   options?: { exceptCourseId?: string },
-): Promise<void> {
+): Promise<Array<{ courseId: string; version: CourseVersionBump | null }>> {
   const refs = Array.isArray(ref) ? ref : [ref];
-  if (refs.length === 0) return;
-  const courses = await client.course.findMany({
-    where: {
-      OR: refs.map((one) => ({ items: { some: one } })),
-      ...(options?.exceptCourseId ? { id: { not: options.exceptCourseId } } : {}),
-    },
-    select: { id: true },
-    orderBy: { id: "asc" },
-  });
-  for (const course of courses) {
-    await applyCourseVersionChange(client, course.id, { kind: "minor" }, NO_SECTION_SNAPSHOT, actorId);
+  if (refs.length === 0) return [];
+  const reached = new Set<string>();
+  const sectionRefs = refs.filter((one): one is { sectionId: string } => "sectionId" in one);
+  if (sectionRefs.length > 0) {
+    const courses = await client.course.findMany({
+      where: { OR: sectionRefs.map((one) => ({ items: { some: one } })), ...(options?.exceptCourseId ? { id: { not: options.exceptCourseId } } : {}) },
+      select: { id: true },
+    });
+    for (const course of courses) reached.add(course.id);
   }
+  for (const { moduleId } of refs.filter((one): one is { moduleId: string } => "moduleId" in one)) {
+    const module = await client.module.findUnique({ where: { id: moduleId }, select: { activeVersion: { select: { versionMajor: true } } } });
+    // Uten nummer på den aktive (skal ikke finnes etter publiseringen) vet vi ikke linja: alle kurs med modulen, som før vendingen.
+    const { onLine } = await findModuleCourseReach(client, moduleId, module?.activeVersion?.versionMajor ?? null, options?.exceptCourseId);
+    for (const id of onLine) reached.add(id);
+  }
+  const out: Array<{ courseId: string; version: CourseVersionBump | null }> = [];
+  for (const courseId of [...reached].sort()) {
+    out.push({ courseId, version: await applyCourseVersionChange(client, courseId, { kind: "minor" }, NO_SECTION_SNAPSHOT, actorId) });
+  }
+  return out;
 }
 
 /**

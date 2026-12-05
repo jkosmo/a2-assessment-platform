@@ -142,17 +142,18 @@ describe("#1151 vaktene etter låsen (forhåndssjekkene slått av)", () => {
     expect((await prisma.course.findUniqueOrThrow({ where: { id: course }, select: { publishedAt: true } })).publishedAt).toBeNull();
   });
 
-  it("kurs: «Publiser nye versjoner» virker ikke på et arkivert kurs", async () => {
+  it("kurs: «Publiser» med nye versjoner virker ikke på et arkivert kurs", async () => {
     const { course, shared } = await archivedCourseWithShared(true);
     // En ny, upublisert versjon av den delte seksjonen (lagt klar av en import), så noe ligger klar.
     const exported = await ok(get(`${C}/sections/${shared}/export-package`), "eksport");
     await ok(post(`${C}/sections/import`, { payload: exported.envelope, mode: "replaceExisting", targetId: shared }), "ny versjon");
-    const pending = await ok(get(`${C}/courses/${course}/pending-versions`), "klar");
-    const versionIds = (pending.items as Array<{ versionId: string }>).map((item) => item.versionId);
+    // #1140 etappe 3b: de nye versjonene står i kursdetaljen og går ut med kursets «Publiser» (uten utkast: kursets teller).
+    const detail = await ok(get(`${C}/courses/${course}`), "klar");
+    const versionIds = (detail.course.newVersions.items as Array<{ versionId: string }>).map((item) => item.versionId);
     expect(versionIds).toHaveLength(1);
     const before = await prisma.course.findUniqueOrThrow({ where: { id: course }, select: { versionMinor: true, contentRevision: true } });
     const activeBefore = (await prisma.courseSection.findUniqueOrThrow({ where: { id: shared }, select: { activeVersionId: true } })).activeVersionId;
-    const r = await post(`${C}/courses/${course}/publish-pending`, { versionIds });
+    const r = await post(`${C}/courses/${course}/draft/publish`, { loaded: { expectedRevision: before.contentRevision }, versionIds });
     expectCode(r, "course_archived");
     expect(await prisma.course.findUniqueOrThrow({ where: { id: course }, select: { versionMinor: true, contentRevision: true } })).toEqual(before);
     expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: shared }, select: { activeVersionId: true } })).activeVersionId).toBe(activeBefore);

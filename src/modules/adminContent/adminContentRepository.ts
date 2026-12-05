@@ -4,6 +4,7 @@ import type { ContentWriteTx } from "../../db/contentLock.js";
 import { AppError } from "../../errors/AppError.js";
 import { resolvePublishNumber, type ModuleVersionKind } from "./moduleVersioning.js";
 import { deliveredSubmissionWhere, openedOnlySubmissionWhere } from "../content/openedOnlySubmission.js";
+import { moduleVersionText, moduleVersionTextSelect, type ModuleText } from "../content/moduleTitle.js";
 
 type AdminContentRepositoryClient = Pick<typeof prisma, "module" | "moduleVersion" | "rubricVersion" | "promptTemplateVersion" | "mCQSetVersion" | "courseItem" | "contentOwner">;
 
@@ -66,6 +67,8 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
         select: {
           id: true,
           title: true,
+          // #1153: «Kopi av …» og antallet kopier, regnet fra radene (`copyLinksFor`).
+          copiedFromId: true,
           certificationLevel: true,
           archivedAt: true,
           updatedAt: true,
@@ -76,7 +79,8 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
           versions: {
             orderBy: { versionNo: "desc" },
             take: 1,
-            select: { id: true, versionNo: true, publishedAt: true },
+            // #1179: `versionMajor` for `discardable` i lista.
+            select: { id: true, versionNo: true, publishedAt: true, versionMajor: true },
           },
         },
       });
@@ -198,6 +202,9 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
             select: {
               id: true,
               versionNo: true,
+              // #1177 skive 2: teksten i versjonen (porten og eksporten leser den).
+              title: true,
+              description: true,
               versionMajor: true,
               versionMinor: true,
               taskText: true,
@@ -284,20 +291,21 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
     // Returns the most recently created RubricVersion for the module, regardless of `active` flag.
     // Used by the ensure-rubric flow to decide whether auto-generation is needed (#447). Any
     // existing rubric — generic default or task-specific — skips the LLM call.
-    findActiveRubricVersionForModule(moduleId: string) {
-      return client.rubricVersion.findFirst({
-        where: { moduleId },
-        orderBy: { versionNo: "desc" },
-        select: {
-          id: true,
-          moduleId: true,
-          versionNo: true,
-          criteriaJson: true,
-          scalingRuleJson: true,
-          active: true,
-          createdAt: true,
-        },
-      });
+    // #1179: den nyeste AKTIVE raden. «Forkast utkast» merker kriteriene bare utkastet brukte, som ikke aktive (de beholdes,
+    // produkteier 29.11.2026, spørsmål 1); ellers ville neste lagring tatt de forkastede kriteriene tilbake. Finnes ingen aktiv rad
+    // (eldre data), gjelder den nyeste, som før.
+    async findActiveRubricVersionForModule(moduleId: string) {
+      const select = {
+        id: true,
+        moduleId: true,
+        versionNo: true,
+        criteriaJson: true,
+        scalingRuleJson: true,
+        active: true,
+        createdAt: true,
+      } as const;
+      const active = await client.rubricVersion.findFirst({ where: { moduleId, active: true }, orderBy: { versionNo: "desc" }, select });
+      return active ?? client.rubricVersion.findFirst({ where: { moduleId }, orderBy: { versionNo: "desc" }, select });
     },
 
     findLatestPromptTemplateVersion(moduleId: string) {
@@ -321,6 +329,28 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
         where: { moduleId },
         orderBy: { versionNo: "desc" },
         select: { versionNo: true },
+      });
+    },
+
+    /** #1179: det høyeste nummeret «Forkast utkast» har slettet (`null` når ingenting er forkastet). */
+    async findModuleDiscardedUpTo(moduleId: string) {
+      const row = await client.module.findUnique({ where: { id: moduleId }, select: { discardedUpToVersionNo: true } });
+      return row?.discardedUpToVersionNo ?? null;
+    },
+
+    /** #1179: det «Forkast utkast» trenger: den aktive versjonen, alle versjonene over den, og modulens tekst. */
+    findModuleForDraftDiscard(moduleId: string) {
+      return client.module.findUnique({
+        where: { id: moduleId },
+        select: {
+          id: true,
+          title: true,
+          description: true,
+          archivedAt: true,
+          discardedUpToVersionNo: true,
+          activeVersion: { select: { id: true, versionNo: true, title: true, description: true, rubricVersionId: true } },
+          versions: { select: { id: true, versionNo: true, publishedAt: true, versionMajor: true, rubricVersionId: true } },
+        },
       });
     },
 
@@ -422,6 +452,9 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
           // inherited the same bug.
           assessmentMode: true,
           versionNo: true,
+          // #1177: en klon tar med teksten i versjonen den bygger på.
+          title: true,
+          description: true,
           taskText: true,
           assessorExpectedContent: true,
           modelAnswer: true,
@@ -434,6 +467,26 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
           assessmentPolicyJson: true,
         },
       });
+    },
+
+    /**
+     * #1177: modulens tekst slik en ny versjon skal arve den: den NYESTE versjonens (så en omdøping i et utkast ikke forsvinner),
+     * eller modulens når versjonen er fra gammel kode (`title = NULL`) eller ingen finnes.
+     */
+    async findNewestModuleText(moduleId: string): Promise<ModuleText | null> {
+      const module = await client.module.findUnique({ where: { id: moduleId }, select: { title: true, description: true } });
+      if (!module) return null;
+      const newest = await client.moduleVersion.findFirst({
+        where: { moduleId },
+        orderBy: { versionNo: "desc" },
+        select: moduleVersionTextSelect,
+      });
+      return moduleVersionText(newest, module);
+    },
+
+    /** #1177: modulens tittel og beskrivelse, reserven for en versjon gammel kode laget. */
+    findModuleText(moduleId: string) {
+      return client.module.findUnique({ where: { id: moduleId }, select: { title: true, description: true } });
     },
   };
 }
@@ -606,6 +659,8 @@ export function createAdminContentWriter(client: ContentWriteTx) {
       scopeMaxWords?: number | null;
       validFrom?: Date;
       validTo?: Date;
+      /** #1153: bare fra `createModule`, som har slått den opp. */
+      copiedFromId?: string;
     }) {
       return client.module.create({
         data,
@@ -621,12 +676,41 @@ export function createAdminContentWriter(client: ContentWriteTx) {
       });
     },
 
+    // #1177 skive 3: arbeidstittelen. Det deltakerne ser, står i versjonen; «Døp om» skriver også utkastet
+    // (`updateDraftModuleVersionTitle`), lagringen lager en ny versjon med navnet.
     updateModuleTitle(moduleId: string, title: string) {
       return client.module.update({
         where: { id: moduleId },
         data: { title },
         select: { id: true, title: true },
       });
+    },
+
+    /**
+     * #1177 skive 3: tittelen i et UTKAST (`publishedAt IS NULL`). En versjon som har vært publisert, kan ha innleveringer og endres
+     * aldri: `where` krever at den er upublisert, og svaret er antallet rader (0 = ikke et utkast). Kalles bare fra
+     * `updateModuleTitle` i adminContentCommands.ts.
+     */
+    /**
+     * #1179: «Forkast utkast». Sletter utkastets versjoner (bare upubliserte: `publishedAt: null` i `where`), merker kriteriene bare
+     * utkastet brukte som ikke aktive (radene beholdes), og husker det høyeste forkastede nummeret. Kalles bare fra
+     * `discardModuleDraft` i adminContentCommands.ts, som har sjekket alt under innholdslåsen.
+     */
+    async discardModuleDraftVersions(moduleId: string, input: { versionIds: string[]; upToVersionNo: number; inactiveRubricIds: string[] }) {
+      const deleted = await client.moduleVersion.deleteMany({ where: { id: { in: input.versionIds }, moduleId, publishedAt: null } });
+      if (input.inactiveRubricIds.length > 0) {
+        await client.rubricVersion.updateMany({ where: { id: { in: input.inactiveRubricIds }, moduleId }, data: { active: false } });
+      }
+      await client.module.update({ where: { id: moduleId }, data: { discardedUpToVersionNo: input.upToVersionNo } });
+      return deleted.count;
+    },
+
+    async updateDraftModuleVersionTitle(moduleVersionId: string, title: string, description?: string | null) {
+      const result = await client.moduleVersion.updateMany({
+        where: { id: moduleVersionId, publishedAt: null },
+        data: { title, ...(description === undefined ? {} : { description }) },
+      });
+      return result.count;
     },
 
     // #896 S3b: the module-level fields an author edits after creation. Until now these were
@@ -687,6 +771,9 @@ export function createAdminContentWriter(client: ContentWriteTx) {
     createModuleVersion(data: {
       moduleId: string;
       versionNo: number;
+      // #1177: påkrevd, så hver vei som lager en versjon må si hvilken tekst den har (test/module-version-text-guard.test.js).
+      title: string;
+      description: string | null;
       // taskText / rubricVersionId / promptTemplateVersionId are null for MCQ_ONLY modules (#525).
       taskText?: string | null;
       assessorExpectedContent?: string | null;
@@ -706,6 +793,8 @@ export function createAdminContentWriter(client: ContentWriteTx) {
           id: true,
           moduleId: true,
           versionNo: true,
+          title: true,
+          description: true,
           taskText: true,
           assessorExpectedContent: true,
           modelAnswer: true,

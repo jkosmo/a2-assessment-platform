@@ -4,6 +4,7 @@ import { describeApiError } from "/static/api-error.js";
 import { lagLokalisertRessurs } from "/static/localized-resource.js";
 import { resolveInitialLocale } from "/static/i18n-locale.js";
 import { escapeHtml } from "/static/html-escape.js";
+import { coursesToOffer } from "/static/course-option-filter.js";
 import { createDateTimeFormatter } from "/static/format-display.js";
 import { localeLabels, supportedLocales, translations } from "/static/i18n/cohort-status-translations.js";
 import { apiFetch, buildConsoleHeaders, getConsoleConfig } from "/static/api-client.js";
@@ -220,13 +221,22 @@ function tegnKurslisteFeil() {
   showToast(t("cohort.error"), "error");
 }
 
+// 2.202.0: som standard bare aktive kurs (publisert, ikke arkivert); avkrysningen viser alle (course-option-filter.js).
+// Siste svar huskes, så avkrysningen kan tegne lista på nytt uten ny henting.
+const courseShowAll = document.getElementById("courseShowAll");
+let sisteKursliste = null;
+courseShowAll?.addEventListener("change", () => {
+  if (sisteKursliste) tegnKursliste(sisteKursliste);
+});
+
 function tegnKursliste(data) {
+  sisteKursliste = data;
   // ⚠️ Den valgte verdien må overleve at lista bygges på nytt ved språkbytte. Uten dette ville
   // et språkbytte nullstilt kursvalget, og sammendraget under blitt stående på et kurs som ikke
   // lenger er valgt.
   const valgt = courseSelect.value;
   {
-    const courses = data.courses ?? [];
+    const courses = coursesToOffer(data.courses ?? [], { showAll: courseShowAll?.checked === true, selectedId: valgt });
     if (courses.length === 0) {
       courseSelect.innerHTML = `<option value="">${escapeHtml(t("cohort.picker.empty"))}</option>`;
       courseSelect.disabled = true;
@@ -316,8 +326,9 @@ const kursliste = lagLokalisertRessurs({
 localeSelect?.addEventListener("change", () => {
   setLocale(localeSelect.value);
   kursliste.oppdaterVedSpråkbytte();
-  // Sammendraget hentes bare når et kurs faktisk er valgt.
-  if (courseSelect?.value) void loadCohort();
+  // Sammendraget hentes bare når et kurs faktisk er valgt. 2.202.0 (QA-porten): kallet manglet kurset, så et språkbytte
+  // tømte oversikten mens velgeren fortsatt viste kurset.
+  if (courseSelect?.value) void loadCohort(courseSelect.value);
 });
 mockRolePresetSelect?.addEventListener("change", () => {
   if (!mockRolePresetSelect.value || !roleSwitchState.enabled) return;

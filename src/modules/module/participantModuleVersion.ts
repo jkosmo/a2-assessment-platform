@@ -13,8 +13,8 @@
 // Hvorfor ikke bare 2: alle har tilgang til åpne kurs og kurs tildelt «Alle deltakere». Med bare reserven ville ett slikt kurs på
 // en høyere hovedversjon gitt ALLE den, også i kurs som har låst en lavere (planlesingen 2026-11-11).
 //
-// Hvert kurs kan låse hovedversjonen det viser (`CourseModuleRequirement.shownModuleMajor`). I etappe 1 skriver ingen feltet, så
-// svaret er alltid «modulens nyeste» — det samme som før. Deltakerflyten leser likevel gjennom denne fila allerede nå: modullista
+// Hvert kurs kan låse hovedversjonen det viser (`CourseModuleRequirement.shownModuleMajor`). Fra etappe 3a (2.207.0) har alle kurs
+// en lås (tilbakefyllingen), og den ene skriveren er `setShownModuleMajor`. Deltakerflyten leser gjennom denne fila: modullista
 // og enkeltoppslaget (moduleService.ts), og innleveringen (submissionService.ts). Alt ETTER innleveringen (flervalg, vurdering,
 // vedtak, resultat, bestått) følger innleveringens egen versjon og spør ikke her. Derfor er åpning og levering de eneste stedene
 // som trenger kurset. En bestått teller i et kurs etter kravet der (`minModuleMajor`, en terskel), uansett hvilket kurs modulen
@@ -25,6 +25,7 @@ import type { DbTransactionClient } from "../../db/transaction.js";
 import { findShownModuleMajors } from "../adminContent/moduleVersioning.js";
 import { filterPublishedCoursesContainingModule, findAccessibleCoursesContainingModules } from "../course/enrollmentService.js";
 import { moduleSummarySelect } from "../../repositories/moduleRepository.js";
+import { moduleVersionText, moduleVersionTextSelect, type ModuleText } from "../content/moduleTitle.js";
 
 /** Den som åpner eller leverer modulen. */
 export type ModuleReader = { userId: string; roles: AppRoleType[]; groupIds?: string[] };
@@ -81,7 +82,7 @@ export function narrowToOpenedCourse(accessible: Map<string, string[]>, courseId
  * modulens nyeste. `courseId` er kurset modulene ble åpnet fra, når deltakersiden vet det.
  *
  * Hurtigveien: har ingen kurs låst en hovedversjon av disse modulene, er svaret tomt etter én spørring, og tilgangen regnes
- * aldri ut. Slik er det for alle til etappe 3 gir feltet en skriver.
+ * aldri ut. Etter tilbakefyllingen i 3a gjelder det bare moduler som ikke ligger i noe kurs; veien fjernes i 3d.
  */
 export async function resolveShownMajors(reader: ModuleReader, moduleIds: string[], courseId?: string | null): Promise<Map<string, number>> {
   const locked = await findShownModuleMajors(prisma, { moduleIds });
@@ -137,6 +138,47 @@ export async function withShownVersions<M extends { id: string; activeVersion: M
     const shown = shownOf.get(module.id);
     return shown ? { ...module, activeVersion: shown } : module;
   });
+}
+
+/**
+ * #1177 skive 2: tittelen og beskrivelsen ett kurs viser for hver modul (kursdetaljen, ikke et valg: ellers sto modulen med to
+ * navn i samme kurs). Kursets låste hovedversjon når kurset har en og den er en annen enn den aktives (den publiserte med høyest
+ * mindre nummer, som `findShownVersion`), ellers den aktive. Uten aktiv versjon (arkivert eller avpublisert) den nyeste PUBLISERTE,
+ * aldri arbeidstittelen: den kan være en omdøping som aldri ble publisert. Uten noen publisert versjon: modulens (som før).
+ */
+export async function findCourseShownModuleTexts(courseId: string, moduleIds: string[]): Promise<Map<string, ModuleText>> {
+  const out = new Map<string, ModuleText>();
+  if (moduleIds.length === 0) return out;
+  const textSelect = { versionMajor: true, versionMinor: true, versionNo: true, ...moduleVersionTextSelect } as const;
+  const [modules, locks] = await Promise.all([
+    prisma.module.findMany({
+      where: { id: { in: moduleIds } },
+      select: { id: true, title: true, description: true, activeVersion: { select: textSelect } },
+    }),
+    findShownModuleMajors(prisma, { moduleIds, courseIds: [courseId] }),
+  ]);
+  const lockOf = new Map(locks.map((row) => [row.moduleId, row.shownModuleMajor]));
+  const needsLookup = modules.filter((module) => {
+    const major = lockOf.get(module.id);
+    return !module.activeVersion || (major !== undefined && module.activeVersion.versionMajor !== major);
+  });
+  const published = needsLookup.length === 0 ? [] : await prisma.moduleVersion.findMany({
+    where: { moduleId: { in: needsLookup.map((module) => module.id) }, publishedAt: { not: null } },
+    select: { moduleId: true, ...textSelect },
+  });
+  for (const module of modules) {
+    const major = lockOf.get(module.id);
+    const candidates = published.filter((row) => row.moduleId === module.id);
+    let chosen: { title: string | null; description: string | null } | null = module.activeVersion;
+    if (!module.activeVersion) {
+      chosen = candidates.sort((a, b) => b.versionNo - a.versionNo)[0] ?? null;
+    } else if (major !== undefined && module.activeVersion.versionMajor !== major) {
+      chosen = candidates.filter((row) => row.versionMajor === major).sort((a, b) => (b.versionMinor ?? 0) - (a.versionMinor ?? 0))[0]
+        ?? module.activeVersion;
+    }
+    out.set(module.id, moduleVersionText(chosen, module));
+  }
+  return out;
 }
 
 /** En lås dukket opp mellom forberedelsen og innholdslåsen: versjonen kan ikke avgjøres uten tilgangen. */

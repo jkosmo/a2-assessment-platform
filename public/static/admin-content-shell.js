@@ -1,8 +1,12 @@
 import { escapeHtml } from "./html-escape.js";
-import { confirmModuleDelete } from "./module-lifecycle-dialogs.js";
+import { copyHeaderNoteHtml } from "/static/copy-origin.js";
+import { moduleRevisionFromBundle } from "./module-revision.js";
+import { confirmLifecycleStep, confirmModuleArchive, confirmModuleDelete } from "./module-lifecycle-dialogs.js";
+import { duplicateModuleCopy } from "./content-duplicate.js";
 import { rowActionsHtml, installRowMoreMenus } from "./row-actions.js";
-import { lifecycleBadge } from "./content-status-badge.js";
-import { createFormPage, formPageTexts } from "./form-page.js";
+import { lifecycleBadge, lifecycleStatusBadge, versionChipHtml } from "./content-status-badge.js";
+import { createFormPage, formPageTexts, hrefWithTab, tabFromSearch } from "./form-page.js";
+import { goBackToCourse, isOverList, markIfOverCourse, markIfOverListPage, returnToFromSearch } from "./return-to.js";
 import { createSettingsTab } from "./admin-content-settings-tab.js";
 import { createPublishFlow } from "./admin-content-publish.js";
 import { moduleVersionNumber } from "./version-label.js";
@@ -28,7 +32,7 @@ import {
 } from "/static/participant-console-state.js";
 import { flushQueuedToast, queueToast, showToast } from "/static/toast.js";
 import { describeCueWarnings, describeRubricWarnings } from "/static/mcq-cue-warnings.js";
-import { apiErrorCodeText, apiIssueLines, describeApiError, isArchivedRejection } from "/static/api-error.js";
+import { apiErrorCode, apiErrorCodeText, apiIssueLines, describeApiError, isArchivedRejection } from "/static/api-error.js";
 import { renderWorkspaceNavigationWithProfile } from "./workspace-nav.js";
 import { localizeValueForLocale, buildPreviewHtml, hydratePreviewMarkdown } from "/static/admin-content-preview.js";
 import { sanitizeSectionHtml } from "/static/sanitize.js";
@@ -63,6 +67,14 @@ import {
   mcqCorrectPositions,
   normalizeModuleTitlePatch,
   strictLocaleValue,
+  asLocaleMap,
+  changedFieldTranslations,
+  changedMcqQuestions,
+  keepAuthoredLocales,
+  formValueIntoLocaleMap,
+  mcqQuestionFromForm,
+  projectMcqQuestion,
+  translationPairs,
 } from "/static/admin-content-localized-copy.js";
 
 // ---------------------------------------------------------------------------
@@ -330,21 +342,18 @@ const tabPanelSettings = document.getElementById("tabPanelSettings");
 const shellStatusAnnouncer = document.getElementById("shellStatusAnnouncer");
 
 /**
- * #1052: hvor «tilbake» skal føre når forfatteren kom hit fra et kurs.
- *
- * ⚠️ VALIDERES SOM I `admin-content-sections-state.js`. `returnTo` kommer fra URL-en, altså fra
- * hvem som helst som får en forfatter til å klikke. Bare en relativ sti under `/admin-content/`
- * slipper gjennom; `//vert` ser relativ ut men forlater siden.
- *
- * ⚠️ MODULFLATEN HAR INGEN EGEN TILBAKE-KNAPP. Denne brukes derfor bare av feilveiene under, der
- * valget står mellom «gå til modullista» og «gå tilbake dit du kom fra». Skal arbeidsflaten få en
- * varig tilbake-lenke, er det en UI-avgjørelse produkteier må ta — se #1052.
+ * #1052: hvor «tilbake» skal føre når forfatteren kom hit fra et kurs. #1170: samme kontroll som seksjonen (return-to.js); den
+ * svakere egne kontrollen er borte. Brukes av hodets tilbake-lenke («← Tilbake til kurset») og feilveiene under.
  */
 function opphavFraUrl() {
-  const v = new URLSearchParams(location.search).get("returnTo");
-  if (typeof v !== "string" || !v.startsWith("/admin-content/")) return null;
-  if (v.startsWith("//") || v.startsWith("/\\")) return null;
-  return v;
+  return returnToFromSearch(location.search);
+}
+
+/** Feilveiene: tilbake til kurset forfatteren kom fra (ett steg tilbake når det ligger rett under), ellers modullista. */
+function tilOpphavEllerLista() {
+  const opphav = opphavFraUrl();
+  if (opphav) goBackToCourse(opphav);
+  else location.href = "/admin-content";
 }
 
 
@@ -973,11 +982,13 @@ function renderPreview() {
       audience: forParticipant ? "participant" : "author",
       versionChain: versionChainParts.join(" · "),
       badgeClass: hasDraft ? "draft" : isLive ? "live" : isDraft ? "draft" : "shell",
+      // #1171: samme ord som merkene ellers — «Publisert», «Nyere utkast» (en lagret versjon nyere enn den publiserte), «Utkast».
+      // Før «Live», «Live + utkast» (også for et utkast som aldri var publisert) og «Modulgrunnlag».
       badgeText: hasDraft
         ? t("shell.draft.unsavedBadge")
-        : isLive ? t("adminContent.status.badge.live")
-        : isDraft ? t("adminContent.status.badge.draft")
-        : t("adminContent.status.badge.shellOnly"),
+        : isLive ? t("adminContent.lifecycle.status.published")
+        : isDraft && mod.activeVersionId ? t("adminContent.lifecycle.newerDraft")
+        : t("adminContent.lifecycle.status.draft"),
     }, opts);
   } else if (hasDraft) {
     previewContent.innerHTML = buildPreviewHtml({
@@ -1057,30 +1068,6 @@ function updateStateRail() {
     setHidden(previewShows, activeTab !== "preview");
   }
 
-}
-
-// #896 S2 / #892: localizeDraftAcrossLocalesWithTitle does NOT reject when a locale fails - it
-// falls back to the source text for that locale and names it in `failedLocales`. Saving that map
-// as-is stores the source language under every locale: content that looks translated and reads
-// as the wrong language, which is exactly what #892 fixed for titles.
-//
-// So strip the failed locales back out. What remains is the truth: the locales that really were
-// translated. If nothing survives but the source, send a plain string - the agreed encoding for
-// "written in one language, not translated yet".
-function dropFailedLocales(localizedValue, failedLocales, sourceLocale) {
-  if (!failedLocales?.length || !localizedValue || typeof localizedValue !== "object") return localizedValue;
-  const kept = {};
-  for (const [locale, value] of Object.entries(localizedValue)) {
-    if (!failedLocales.includes(locale)) kept[locale] = value;
-  }
-  const remaining = Object.keys(kept);
-  if (remaining.length === 0) return "";
-  // #896 S4 QA: this used to collapse "only the source survived" back to a BARE STRING. The schema
-  // accepts that — it is the #892 encoding for "one language, not translated yet" — but it throws
-  // away WHICH language, and the publish gate then has to assume nb. An author working in English
-  // was told English and Nynorsk were missing, and the gap-fill filled the wrong two. A one-key
-  // map says exactly as much, minus the guess.
-  return kept;
 }
 
 function buildPreviewCandidate(patch) {
@@ -1280,30 +1267,6 @@ async function localizeTitleOnly(title, sourceLocale, targetLocale) {
   return typeof result?.title === "string" && result.title.trim() ? result.title.trim() : null;
 }
 
-/**
- * #1064: beskrivelsen er deltakersynlig (kurslista) og skal oversettes som de andre feltene når den
- * lagres fra Rediger. Modul-oversetteren har den ikke i ordforrådet, så den går samme vei som
- * tittelen — ett kall per språk. Et språk som ikke ble oversatt, SLIPPES (#1016), ikke kildefylles.
- * Tom beskrivelse oversettes ikke: da er svaret ett-nøkkels tomt (forfatteren slettet den).
- */
-async function localizeDescriptionAcrossLocales(description, sourceLocale) {
-  const text = String(description ?? "").trim();
-  if (!text) return { description: { [sourceLocale]: "" }, failedLocales: [] };
-  const map = { [sourceLocale]: text };
-  const failedLocales = [];
-  for (const targetLocale of supportedLocales) {
-    if (targetLocale === sourceLocale) continue;
-    try {
-      const translated = await localizeTitleOnly(text, sourceLocale, targetLocale);
-      if (translated) map[targetLocale] = translated;
-      else failedLocales.push(targetLocale);
-    } catch {
-      failedLocales.push(targetLocale);
-    }
-  }
-  return { description: map, failedLocales };
-}
-
 async function localizeDraftAcrossLocalesWithTitle(title, taskText, assessorExpectedContent, sourceLocale, candidateTaskConstraints) {
   const localized = {
     title: buildLocalizedTextMap(sourceLocale, title),
@@ -1476,6 +1439,136 @@ let editFormSnapshot = null;
 // (previewEditConfirm), ikke lagre utkastet rått som «Lagre utkast» gjorde for genererte utkast.
 let sessionDraftFromForm = false;
 
+// #1177 skive 4 (prinsipp 3, doc/DECISIONS.md «felles prinsipper»): «sist lagret», grunnlaget lagringen i Rediger måler «hva er
+// endret» mot (`changedFieldTranslations`, som seksjonene). Det lagrede leses fra bundelen (loadModule laster den). Et generert
+// utkast som tas inn (commitSessionDraftPatch), er det nye utgangspunktet for feltene det fylte, så en endring etter genereringen
+// oversettes: ellers var alle tre språkene «endret» mot bundelen, og ingenting ble oversatt. Spørsmålene samles, de lagrede og
+// de genererte, fordi spørsmål sammenlignes på innhold, ikke på plass.
+let generatedTextBaseline = null;
+const MODULE_TEXT_FIELDS = ["title", "description", "taskText", "assessorExpectedContent", "candidateTaskConstraints"];
+
+function savedTextBaseline() {
+  const version = bundle?.selectedConfiguration?.moduleVersion;
+  const saved = {
+    title: asLocaleMap(bundle?.module?.title),
+    description: asLocaleMap(bundle?.module?.description),
+    taskText: asLocaleMap(version?.taskText),
+    assessorExpectedContent: asLocaleMap(version?.assessorExpectedContent),
+    candidateTaskConstraints: asLocaleMap(version?.candidateTaskConstraints),
+  };
+  for (const field of MODULE_TEXT_FIELDS) {
+    if (generatedTextBaseline?.[field]) saved[field] = generatedTextBaseline[field];
+  }
+  return {
+    ...saved,
+    mcqQuestions: [...(bundle?.selectedConfiguration?.mcqSetVersion?.questions ?? []), ...(generatedTextBaseline?.mcqQuestions ?? [])],
+  };
+}
+
+function noteGeneratedBaseline(values) {
+  if (!values) return;
+  const next = { ...(generatedTextBaseline ?? {}) };
+  for (const field of MODULE_TEXT_FIELDS) {
+    if (values[field] !== undefined) next[field] = asLocaleMap(values[field]);
+  }
+  if (Array.isArray(values.mcqQuestions)) next.mcqQuestions = [...(next.mcqQuestions ?? []), ...JSON.parse(JSON.stringify(values.mcqQuestions))];
+  generatedTextBaseline = next;
+}
+
+const DRAFT_BODY_FIELDS = ["taskText", "assessorExpectedContent", "candidateTaskConstraints"];
+
+/**
+ * #1177 skive 4: oversettingen ved lagring i Rediger. `plan` er `changedFieldTranslations`: bare feltene som er endret siden sist
+ * lagret, fra språket som ble endret, til språkene som ikke ble endret. Ett par (kilde, mål) om gangen:
+ *   - Har paret et brødtekstfelt, går det til modul-oversetteren, som krever oppgaveteksten og fasiten på kildespråket. Tittelen
+ *     følger med når den også er endret (ett kall, som før). Bare de planlagte feltene tas fra svaret.
+ *   - Resten (tittelen og beskrivelsen alene, og et brødtekstfelt modul-oversetteren ikke ga tilbake) går ett felt om gangen til
+ *     seksjons-oversetteren, som tittelen og beskrivelsen gjorde før (`localizeTitleOnly`).
+ * Et mål som ikke ble oversatt, står TOMT i kopien (prinsipp 4, som seksjonene): den gamle teksten er en oversettelse av noe som ikke
+ * står der lenger. Kalte modul-oversetteren og feilet, prøves ikke de samme feltene én og én (det er samme språkmodell).
+ */
+async function translateModuleTextForSave(plan, current) {
+  const values = Object.fromEntries(Object.entries(current).map(([field, map]) => [field, { ...map }]));
+  const failed = new Set();
+  for (const { sourceLocale, target, fields } of translationPairs(plan)) {
+    const source = (field) => String(values[field]?.[sourceLocale] ?? "").trim();
+    const translated = {};
+    const sentToDraft = new Set();
+    let draftFailed = false;
+    if (fields.some((field) => DRAFT_BODY_FIELDS.includes(field)) && source("taskText") && source("assessorExpectedContent")) {
+      const withTitle = fields.includes("title") && source("title");
+      for (const field of fields) if (DRAFT_BODY_FIELDS.includes(field) || (field === "title" && withTitle)) sentToDraft.add(field);
+      try {
+        const result = await apiFetch("/api/admin/content/generate/module-draft/localize", getHeaders, {
+          method: "POST",
+          body: JSON.stringify({
+            ...(withTitle ? { title: source("title") } : {}),
+            taskText: source("taskText"),
+            assessorExpectedContent: source("assessorExpectedContent"),
+            candidateTaskConstraints: source("candidateTaskConstraints"),
+            sourceLocale,
+            targetLocale: target,
+          }),
+        });
+        const draft = result?.draft ?? result;
+        for (const field of sentToDraft) {
+          const text = typeof draft?.[field] === "string" ? draft[field].trim() : "";
+          if (text) translated[field] = text;
+        }
+      } catch {
+        draftFailed = true;
+      }
+    }
+    for (const field of fields) {
+      if (translated[field] || (draftFailed && sentToDraft.has(field)) || !source(field)) continue;
+      const key = DRAFT_BODY_FIELDS.includes(field) ? "bodyMarkdown" : "title";
+      try {
+        const result = await apiFetch("/api/admin/content/sections/localize", getHeaders, {
+          method: "POST",
+          body: JSON.stringify({ [key]: source(field), sourceLocale, targetLocale: target }),
+        });
+        const text = typeof result?.[key] === "string" ? result[key].trim() : "";
+        if (text) translated[field] = text;
+      } catch {
+        // Målet står tomt under, og meldes.
+      }
+    }
+    for (const field of fields) {
+      if (translated[field]) values[field][target] = translated[field];
+      else {
+        delete values[field][target];
+        failed.add(target);
+      }
+    }
+  }
+  return { values, failedLocales: [...failed] };
+}
+
+/**
+ * #1177 skive 4: bare spørsmålene som er endret siden sist lagret, går til oversetteren (`changedMcqQuestions`: på innhold, ikke på
+ * plass). De andre sendes slik de står. Et endret spørsmål oversettes fra sitt kildespråk til de to andre; et språk som feilet,
+ * står tomt i spørsmålet (`localizeMcqAcrossLocales`).
+ */
+async function translateChangedMcqForSave(questions, editLocale) {
+  const changed = changedMcqQuestions(questions, savedTextBaseline().mcqQuestions, { editLocale, locales: supportedLocales });
+  const result = questions.slice();
+  const failed = new Set();
+  const bySource = new Map();
+  const keepOf = new Map();
+  for (const item of changed) {
+    if (!bySource.has(item.sourceLocale)) bySource.set(item.sourceLocale, []);
+    bySource.get(item.sourceLocale).push(item.index);
+    keepOf.set(item.index, item.keepLocales ?? []);
+  }
+  for (const [sourceLocale, indexes] of bySource) {
+    const localized = await localizeMcqAcrossLocales(indexes.map((index) => projectMcqQuestion(questions[index], sourceLocale)), sourceLocale);
+    // Gjennomgangen av skive 4: språk forfatteren selv endret i samme lagring, står (bare de andre er oversatt).
+    indexes.forEach((index, i) => { result[index] = keepAuthoredLocales(localized.questions[i], questions[index], keepOf.get(index)); });
+    for (const locale of localized.failedLocales) failed.add(locale);
+  }
+  return { questions: result, failedLocales: [...failed], changed };
+}
+
 /**
  * #1077: første «velg alle» uten noe riktig alternativ, eller -1. Tjeneren avviser slike; uten
  * sjekken fikk forfatteren «noe i skjemaet mangler», uten noe markert felt — og først etter at
@@ -1590,14 +1683,23 @@ function captureEditFormIntoDraft({ force = false } = {}) {
   if (!snap.changed && !force) return false;
   const loc = snap.editingLocale;
   const stored = bundle?.selectedConfiguration?.moduleVersion;
-  const merge = (current, text) => mergeLocaleInto(current, loc, text);
+  const opened = snap.opened ?? {};
+  // #1177 skive 4: et felt som står slik skjemaet viste det, er urørt og står som det er. Skjemaet viser et reservespråk når
+  // språket mangler; den teksten skal ikke flettes inn som om den var skrevet på dette språket.
+  // En tom tekst er «ingen verdi» (undefined), som mergeLocaleInto gir: en tom beskrivelse sendt videre avvises av tjeneren.
+  const merge = (current, text, openedText) => (text === openedText ? (current === "" ? undefined : current) : mergeLocaleInto(current, loc, text));
+  // #1177 skive 4 (#902-klassen): spørsmålene flettes inn språk for språk, som tekstfeltene. Før ble de byttet ut med tekstene i
+  // redigeringsspråket, så de andre språkene forsvant ved et fanebytte.
+  const storedQuestions = sessionDraft?.mcqQuestions?.length
+    ? sessionDraft.mcqQuestions
+    : (bundle?.selectedConfiguration?.mcqSetVersion?.questions ?? []);
   sessionDraft = buildPreviewCandidate({
-    title: merge(sessionDraft?.title ?? bundle?.module?.title ?? "", snap.title) ?? "",
-    description: merge(sessionDraft?.description ?? bundle?.module?.description ?? "", snap.description),
-    taskText: merge(sessionDraft?.taskText ?? stored?.taskText ?? "", snap.taskText) ?? "",
-    assessorExpectedContent: merge(sessionDraft?.assessorExpectedContent ?? stored?.assessorExpectedContent ?? "", snap.assessorExpectedContent) ?? "",
-    candidateTaskConstraints: merge(sessionDraft?.candidateTaskConstraints ?? stored?.candidateTaskConstraints ?? "", snap.candidateTaskConstraints) ?? "",
-    mcqQuestions: snap.mcqQuestions,
+    title: merge(sessionDraft?.title ?? bundle?.module?.title ?? "", snap.title, opened.title) ?? "",
+    description: merge(sessionDraft?.description ?? bundle?.module?.description ?? "", snap.description, opened.description),
+    taskText: merge(sessionDraft?.taskText ?? stored?.taskText ?? "", snap.taskText, opened.taskText) ?? "",
+    assessorExpectedContent: merge(sessionDraft?.assessorExpectedContent ?? stored?.assessorExpectedContent ?? "", snap.assessorExpectedContent, opened.assessorExpectedContent) ?? "",
+    candidateTaskConstraints: merge(sessionDraft?.candidateTaskConstraints ?? stored?.candidateTaskConstraints ?? "", snap.candidateTaskConstraints, opened.candidateTaskConstraints) ?? "",
+    mcqQuestions: snap.mcqQuestions.map((question, index) => mcqQuestionFromForm(storedQuestions[index], loc, question, opened.mcqQuestions?.[index])),
   });
   sessionState = "draft-pending";
   sessionDraftFromForm = true;
@@ -1726,7 +1828,10 @@ function resolveCurrentDraftSnapshot(locale = (contentLocale)) {
   };
 }
 
-function commitSessionDraftPatch(patch, { scroll = "top" } = {}) {
+// #1177 skive 4: det som tas inn her (generert, oversatt eller fylt inn), er grunnlaget lagringen måler «endret» mot for feltene det
+// fyller (`savedTextBaseline`). `baseline` når bare en del av patchen er nytt (spørsmål lagt til en bank med forfatterens egne).
+function commitSessionDraftPatch(patch, { scroll = "top", baseline = patch } = {}) {
+  noteGeneratedBaseline(baseline);
   sessionDraft = buildPreviewCandidate(patch);
   sessionState = "draft-pending";
   clearPreviewCandidate();
@@ -1736,9 +1841,9 @@ function commitSessionDraftPatch(patch, { scroll = "top" } = {}) {
 
 // Det genererte legges rett inn i skjemaet (dialogen sa det på forhånd). Har forfatteren skrevet
 // noe mens genereringen pågikk, tas det med i utkastet først — ingenting overskrives stille.
-function commitOrProposeGenerated({ patch, slot, readyHtml, warningHtml = "", scroll = "top", onCommit }) {
+function commitOrProposeGenerated({ patch, slot, readyHtml, warningHtml = "", scroll = "top", onCommit, baseline = patch }) {
   if (hasOpenEditForm()) captureEditFormIntoDraft();
-  commitSessionDraftPatch(patch, { scroll });
+  commitSessionDraftPatch(patch, { scroll, baseline });
   onCommit?.();
   if (activeTab === "edit") enterPreviewEditMode({ force: true });
   logResolveSlot(slot, () => `${readyHtml()}${warningHtml}`);
@@ -1945,6 +2050,8 @@ async function generateMcqInBackground(sourceMaterial, certLevel, locale, genera
     : "";
   commitOrProposeGenerated({
     patch: { mcqQuestions: append ? [...existing, ...localizedQuestions] : localizedQuestions },
+    // Bare de nye er generert; spørsmålene som sto i banken, kan ha ulagrede endringer som skal oversettes ved lagring.
+    baseline: { mcqQuestions: localizedQuestions },
     slot,
     scroll: "bottom",
     // #982: kvalitetsadvarslene (#551) som eget `warningHtml`, ikke inne i `readyHtml` — en advarsel
@@ -2209,7 +2316,12 @@ async function refreshLocalizedDraftInBackground({ draft, mcq }) {
 }
 
 async function saveDraftBundleInBackground(options = {}) {
-  const { afterSave = null } = options;
+  const { afterSave = null, textOverride = null } = options;
+  // #1177 skive 4 (prinsipp 5): lagringen fra Rediger sender de oversatte tekstene her, mens fanen (`sessionDraft`) har det
+  // forfatteren skrev. Oversettelsene kommer inn i fanen først når lagringen lyktes (modulen lastes på nytt); en 409 eller en
+  // nettverksfeil etterlater ingen oversettelse ingen har lagret. Gjelder bare for utkastet de ble regnet ut fra: er fanen endret
+  // siden («Prøv igjen» etter mer skriving), lagres fanen som før, uten dem.
+  const override = textOverride && textOverride.draft === sessionDraft ? textOverride : null;
   // #1046 A1: et nytt element finnes ikke på tjeneren før første Lagre. Navnet er det som kreves.
   if (!selectedModuleId && sessionDraft) {
     const created = await createModuleFromDraft();
@@ -2218,8 +2330,15 @@ async function saveDraftBundleInBackground(options = {}) {
     // versjon å lagre. Last den inn, behold utkastet (typen!) og gå til Rediger for innholdet.
     const hasContent = Object.keys(nonEmptyLocaleMap(sessionDraft.taskText)).length > 0 || (sessionDraft.mcqQuestions?.length ?? 0) > 0;
     if (!hasContent) {
-      const keep = sessionDraft;
+      // #1177 skive 4: modulen er laget med navnet på ett språk (opprettingen tar ikke et delvis kart). Det oversatte navnet blir i
+      // utkastet og lagres med første versjon; ellers ville det gått tapt.
+      const keep = override
+        ? { ...sessionDraft, title: override.title, ...(override.description !== undefined ? { description: override.description ?? undefined } : {}) }
+        : sessionDraft;
       await loadModule(selectedModuleId);
+      // #1171 (QA-porten 27.11.2026): «Ulagrede endringer» etter denne lagringen er SANT, ikke en feil. Typen (fritekst/flervalg)
+      // lagres på modulversjonen, ikke med navnet (`POST /modules` tar den ikke), og finnes bare i det beholdte utkastet til
+      // innholdet lagres. Ikke merk utkastet som plassholder her: da sto «Alt lagret», og typen gikk tapt hvis man gikk bort.
       sessionDraft = keep;
       showDraftReadyActions({ quiet: true });
       switchToTab("edit");
@@ -2233,7 +2352,29 @@ async function saveDraftBundleInBackground(options = {}) {
     return;
   }
 
-  const { taskText, assessorExpectedContent, candidateTaskConstraints, assessmentBlueprint, mcqQuestions, criteria } = resolveDraftForSave();
+  const resolvedDraft = resolveDraftForSave();
+  const { assessmentBlueprint, criteria } = resolvedDraft;
+  const { taskText, assessorExpectedContent, candidateTaskConstraints } = override ?? resolvedDraft;
+  // Samme regel som resolveDraftForSave: et tomt sett i utkastet betyr det lagrede.
+  const mcqQuestions = override?.mcqQuestions?.length ? override.mcqQuestions : resolvedDraft.mcqQuestions;
+  // #1177 skive 4: tittelen og beskrivelsen er HELE kartet fra Rediger (`replaceText`): et språk som ikke ble oversatt, står tomt
+  // i stedet for å beholde den gamle oversettelsen. Andre lagringer (et generert utkast, «Fyll inn det som mangler») slås sammen
+  // med det lagrede, som før. En tom beskrivelse er en tømt beskrivelse (`null`); tjeneren avviser tomme tekster.
+  const emptyToNull = (value) => (value && typeof value === "object" && Object.keys(nonEmptyLocaleMap(value)).length === 0 ? null : value);
+  // The title rides along in the composed body rather than as a separate PATCH.
+  const titlePatch = normalizeModuleTitlePatch(override ? override.title : sessionDraft?.title);
+  const textPayload = override
+    ? {
+      replaceText: true,
+      ...(titlePatch ? { title: titlePatch } : {}),
+      ...(override.description !== undefined ? { description: override.description } : {}),
+    }
+    : {
+      ...(titlePatch ? { title: titlePatch } : {}),
+      // #896 S3b: the description travels with the save as a locale patch, so the composer
+      // merges it onto the stored value instead of replacing the other languages.
+      ...(sessionDraft?.description !== undefined ? { description: emptyToNull(sessionDraft.description) } : {}),
+    };
   // #928: teksten kriteriene ble laget fra (forrige versjon, innholdsspråket), og om det fantes
   // kriterier. Leses FØR lagringen, fordi lagringen laster modulen på nytt.
   // ⚠️ EKSAKT språk, uten reservespråk. Med reserve ble bokmål sammenlignet med nynorsk første gang
@@ -2355,8 +2496,6 @@ async function saveDraftBundleInBackground(options = {}) {
   try {
     const promptPayload = resolveCurrentPromptPayload();
 
-    const titlePatch = normalizeModuleTitlePatch(sessionDraft?.title);
-
     // #555: MCQ-only save path — MCQ set plus an MCQ_ONLY version with a pass-mark policy, no
     // rubric/prompt/taskText. #906: one composed call, so the rename, the MCQ set and the
     // version share a transaction instead of committing one at a time.
@@ -2364,10 +2503,10 @@ async function saveDraftBundleInBackground(options = {}) {
       const composed = await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/versions`, getHeaders, {
         method: "POST",
         body: JSON.stringify({
-          ...(titlePatch ? { title: titlePatch } : {}),
-        // #896 S3b: the description travels with the save as a locale patch, so the composer
-        // merges it onto the stored value instead of replacing the other languages.
-        ...(sessionDraft?.description !== undefined ? { description: sessionDraft.description } : {}),
+          // #1177 skive 3: det fanen lastet (409 `module_changed` når noen har lagret siden).
+          ...(bundle?.module?.id === moduleId ? moduleRevisionFromBundle(bundle) : {}),
+          // Tittelen og beskrivelsen (textPayload over).
+          ...textPayload,
           assessmentMode: "MCQ_ONLY",
           mcqSet: { title: resolveMcqTitlePayload(), questions: mcqQuestions },
           ...(assessmentPolicyPayload ? { assessmentPolicy: assessmentPolicyPayload } : {}),
@@ -2433,10 +2572,10 @@ async function saveDraftBundleInBackground(options = {}) {
     const composed = await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/versions`, getHeaders, {
       method: "POST",
       body: JSON.stringify({
-        ...(titlePatch ? { title: titlePatch } : {}),
-        // #896 S3b: the description travels with the save as a locale patch, so the composer
-        // merges it onto the stored value instead of replacing the other languages.
-        ...(sessionDraft?.description !== undefined ? { description: sessionDraft.description } : {}),
+        // #1177 skive 3: det fanen lastet (409 `module_changed` når noen har lagret siden).
+        ...(bundle?.module?.id === moduleId ? moduleRevisionFromBundle(bundle) : {}),
+        // Tittelen og beskrivelsen (textPayload over).
+        ...textPayload,
         assessmentMode: isFreetextOnly ? "FREETEXT_ONLY" : "FREETEXT_PLUS_MCQ",
         // #905: send the value as it is. translateLocalizedText used to blow a plain string up
         // into three identical locales here - not because the API demanded it, but out of
@@ -2491,7 +2630,9 @@ async function saveDraftBundleInBackground(options = {}) {
     // kan ikke lykkes; det som er skrevet, står i skjemaet, så det kan kopieres før sida lastes på nytt. Meldingen
     // står i en toast. `503 content_busy` (kriteriene, ledeteksten og flervalgssettet tas under innholdslåsen) får
     // fortsatt «Prøv igjen»: der hjelper det å vente.
-    logResolveSlot(slot, () => `${escapeHtml(t("shell.save.errorPrefix"))}${escapeHtml(errMsg)}${issuesHtml}`, isArchivedRejection(err) ? [] : [
+    // #1177 skive 3: «Prøv igjen» etter `module_changed` sender det samme og får 409 igjen; meldingen sier hva som må gjøres.
+    const noRetry = isArchivedRejection(err) || apiErrorCode(err) === "module_changed";
+    logResolveSlot(slot, () => `${escapeHtml(t("shell.save.errorPrefix"))}${escapeHtml(errMsg)}${issuesHtml}`, noRetry ? [] : [
       { labelKey: "shell.action.retry", action: () => saveDraftBundleInBackground(options) },
     ]);
   }
@@ -2530,7 +2671,8 @@ async function createModuleFromDraft() {
     if (!id) throw new Error("no module id");
     selectedModuleId = id;
     newModulePlaceholder = false;
-    window.history.replaceState(null, "", `/admin-content/module/${encodeURIComponent(id)}/conversation`);
+    // #1170: bare stien byttes (`new` → id-en); `?returnTo`, `?tab` og `history.state` (merket i return-to.js) står.
+    window.history.replaceState(window.history.state, "", `/admin-content/module/${encodeURIComponent(id)}/conversation${window.location.search}${window.location.hash}`);
     logResolveSlot(slot, () => `${escapeHtml(t("shell.newModule.created"))} <strong>${escapeHtml(localizeValue(title))}</strong>`);
     return true;
   } catch (err) {
@@ -2551,6 +2693,7 @@ function startIdle() {
   selectedModuleId = null;
   sessionDraft = null;
   sessionDraftFromForm = false;
+  generatedTextBaseline = null;
   newModulePlaceholder = false;
   previewDraft = null;
   latestSavedModuleVersionId = null;
@@ -2566,6 +2709,8 @@ async function loadModule(moduleId, options = {}) {
   selectedModuleId = moduleId;
   sessionDraft = null;
   sessionDraftFromForm = false;
+  // #1177 skive 4: «sist lagret» er bundelen som lastes nå (savedTextBaseline).
+  generatedTextBaseline = null;
   newModulePlaceholder = false;
   previewDraft = null;
   latestSavedModuleVersionId = null;
@@ -2579,7 +2724,7 @@ async function loadModule(moduleId, options = {}) {
     // Stage-tilbakemelding 2026-08-17: send forfatteren til modul-lista i stedet for å bygge en
     // ny, lang liste inne i samtalen. Lista har søk og filtre; dette hadde ingen av delene.
     logResolveSlot(slot, () => t("shell.module.loadError"), [
-      { labelKey: opphavFraUrl() ? "shell.module.backToCourse" : "shell.module.goToLibrary", action: () => { location.href = opphavFraUrl() ?? "/admin-content"; } },
+      { labelKey: opphavFraUrl() ? "shell.module.backToCourse" : "shell.module.goToLibrary", action: tilOpphavEllerLista },
       { labelKey: "shell.action.cancel", action: startIdle },
     ]);
     return;
@@ -3071,10 +3216,21 @@ function enterPreviewEditMode({ force = false } = {}) {
   // rekkefølge — så et urørt skjema var «endret», fanebyttet laget et utkast ingen hadde skrevet,
   // og Innstillinger kunne ikke lagres (Lagre i hodet klikket en knapp som ikke var tegnet).
   let editFormBaseline = null;
+  // #1177 skive 4: det samme, som verdier: et felt eller spørsmål som står slik, er urørt (captureEditFormIntoDraft og Lagre).
+  let editFormOpened = null;
   editFormSnapshot = () => {
     const fields = readEditFormFields();
     const changed = editFormBaseline === null || JSON.stringify(fields) !== editFormBaseline;
-    return { changed, editingLocale, ...fields };
+    return { changed, editingLocale, opened: editFormOpened ?? {}, ...fields };
+  };
+  // #1177 skive 4: kartene skjemaet ble tegnet fra (ett språk vises). Lagringen legger feltene inn i dem.
+  const openedBase = {
+    title: sessionDraft?.title ?? bundle?.module?.title ?? "",
+    description: sessionDraft?.description ?? bundle?.module?.description ?? "",
+    taskText: sessionDraft?.taskText ?? bundle?.selectedConfiguration?.moduleVersion?.taskText ?? "",
+    assessorExpectedContent: sessionDraft?.assessorExpectedContent ?? bundle?.selectedConfiguration?.moduleVersion?.assessorExpectedContent ?? "",
+    candidateTaskConstraints: sessionDraft?.candidateTaskConstraints ?? bundle?.selectedConfiguration?.moduleVersion?.candidateTaskConstraints ?? "",
+    mcqQuestions: sessionDraft?.mcqQuestions?.length ? sessionDraft.mcqQuestions : (bundle?.selectedConfiguration?.mcqSetVersion?.questions ?? []),
   };
 
   // Produkteier 13.09: navnet er et vanlig felt med etikett («Navn (påkrevd)»), ikke en understreket
@@ -3100,6 +3256,7 @@ function enterPreviewEditMode({ force = false } = {}) {
   // so an unstamped field would read as changed from the first render.
   stampEditFormValues();
   editFormBaseline = JSON.stringify(readEditFormFields());
+  editFormOpened = JSON.parse(editFormBaseline);
   // Legg til / fjern spørsmål: det som står i feltene tas med i utkastet, lista endres, skjemaet
   // tegnes på nytt fra utkastet. Ingenting går tapt, og tellingen stemmer.
   const rebuildWithQuestions = (mutate) => {
@@ -3370,7 +3527,30 @@ function enterPreviewEditMode({ force = false } = {}) {
     }, { once: true });
     slot.abortBtn.addEventListener("click", () => abort.abort());
 
-    const commit = (localized, localizedMcqQuestions, failedLocales, localizedDescription = null) => {
+    // #1177 skive 4 (prinsipp 3): lagringen oversetter bare det som er endret siden sist lagret, fra språket som ble endret
+    // (`changedFieldTranslations`, som seksjonene og kursene). Først det forfatteren har nå, felt for felt som hele språkkart:
+    // kartet skjemaet ble tegnet fra, med skjemaets tekst på redigeringsspråket. Et urørt felt står som det er; skjemaet viser et
+    // reservespråk når språket mangler, og den teksten er ikke skrevet på dette språket (formValueIntoLocaleMap).
+    const opened = editFormOpened ?? {};
+    const current = {
+      title: formValueIntoLocaleMap(openedBase.title, editingLocale, newTitle, opened.title),
+      description: formValueIntoLocaleMap(openedBase.description, editingLocale, newDescription, opened.description, { optional: true }),
+      taskText: formValueIntoLocaleMap(openedBase.taskText, editingLocale, newTaskText, opened.taskText),
+      assessorExpectedContent: formValueIntoLocaleMap(openedBase.assessorExpectedContent, editingLocale, newGuidanceText, opened.assessorExpectedContent),
+      candidateTaskConstraints: formValueIntoLocaleMap(openedBase.candidateTaskConstraints, editingLocale, newCandidateTaskConstraints, opened.candidateTaskConstraints, { optional: true }),
+    };
+    const descriptionTouched = newDescription !== opened.description;
+    // Tømt beskrivelse: borte på alle språk (`description: null`), som før.
+    const descriptionCleared = Object.keys(current.description).length === 0 && Object.keys(asLocaleMap(openedBase.description)).length > 0;
+    // Spørsmålene språk for språk (#902-klassen): et urørt spørsmål står som det er lagret i utkastet.
+    const currentQuestions = newMcqQuestions.map((question, index) => mcqQuestionFromForm(openedBase.mcqQuestions[index], editingLocale, question, opened.mcqQuestions?.[index]));
+    const baseline = savedTextBaseline();
+    const plan = changedFieldTranslations(
+      Object.fromEntries(MODULE_TEXT_FIELDS.map((field) => [field, { current: current[field], saved: baseline[field] }])),
+      { editLocale: editingLocale, locales: supportedLocales },
+    );
+
+    const commit = ({ values, mcqQuestions: savedQuestions, failedLocales }) => {
       // The author has the discard dialog open and has not answered yet. Do not commit - the
       // values may be about to be discarded - but do not abort either: aborting would throw
       // away a translation that already succeeded, so "Bli vaerende" would leave them with
@@ -3382,25 +3562,18 @@ function enterPreviewEditMode({ force = false } = {}) {
       setFormBusy(false);
       // The form goes away only now, once there is something to save.
       exitEditMode();
-      // Only the TITLE can carry the truth today. Its patch route keeps a plain string as
-      // "not translated yet" (#892). Body fields cannot: localizedTextSchema accepts either
-      // all three locales or a plain string, so a partial map is a 400 - and a plain string
-      // is expanded right back into three identical copies by translateLocalizedText before
-      // it is sent. Until that contract changes, a failed body translation is stored as the
-      // source text under every locale, and only the chat warning says otherwise. Registered
-      // rather than papered over; the publish gate in S4 is where it has to be resolved.
-      sessionDraft = buildPreviewCandidate({
-        title: dropFailedLocales(localized.title, failedLocales, editingLocale),
-        // #1064: en endret beskrivelse oversettes til de andre språkene som tittelen. Kunne den
-        // ikke oversettes (eller ble slettet), sendes den som ett-nøkkels kart — patchet inn på det
-        // lagrede av komponisten, så de andre språkene står.
-        ...(newDescription !== currentDescription
-          ? { description: localizedDescription ?? { [editingLocale]: newDescription } }
-          : {}),
-        taskText: localized.taskText,
-        assessorExpectedContent: localized.assessorExpectedContent,
-        candidateTaskConstraints: localized.candidateTaskConstraints,
-        mcqQuestions: localizedMcqQuestions,
+      // #1177 skive 4 (prinsipp 5): fanen får det forfatteren skrev, UTEN oversettelsene. De sendes med lagringen
+      // (`textOverride`) og kommer inn i fanen når den lyktes (modulen lastes på nytt). Avvises lagringen (409 `module_changed`,
+      // nettverket), står fanen som forfatteren hadde den, og neste lagring oversetter det samme igjen.
+      // Brødtekstfeltene og spørsmålene tar et delvis språkkart (#930), og tittelen og beskrivelsen sendes som hele kart
+      // (`replaceText`), så et språk som ikke ble oversatt, står tomt der det lagres (#892, #905).
+      const draft = buildPreviewCandidate({
+        title: Object.keys(current.title).length > 0 ? current.title : "",
+        ...(descriptionTouched ? { description: current.description } : {}),
+        taskText: current.taskText,
+        assessorExpectedContent: current.assessorExpectedContent,
+        candidateTaskConstraints: current.candidateTaskConstraints,
+        mcqQuestions: currentQuestions,
         // Only send criteria when they were actually edited: rewriting an untouched rubric on
         // every save collapses its localized labels to one language (#902). OMIT the key -
         // passing null would overwrite criteria the draft is already carrying (generated or
@@ -3411,6 +3584,9 @@ function enterPreviewEditMode({ force = false } = {}) {
         ...(editAssessmentMode ? { assessmentMode: editAssessmentMode } : {}),
         ...(Number.isFinite(editMcqMinPercent) ? { mcqMinPercent: editMcqMinPercent } : {}),
       });
+      sessionDraft = draft;
+      // Utkastet er skjemaets, uten oversettelser: avvises lagringen, går neste Lagre veien om oversettingen igjen (saveFromHeader).
+      sessionDraftFromForm = true;
       sessionState = "draft-pending";
       newModulePlaceholder = false;
       clearPreviewCandidate();
@@ -3424,44 +3600,55 @@ function enterPreviewEditMode({ force = false } = {}) {
           })}`
         : "";
       logResolveSlot(slot, () => `<strong>${escapeHtml(t("shell.directEdit.saving"))}</strong>${escapeHtml(warning)}`);
-      saveDraftBundleInBackground();
+      saveDraftBundleInBackground({
+        textOverride: {
+          draft,
+          title: values.title,
+          description: descriptionCleared ? null : (Object.keys(values.description).length > 0 ? values.description : undefined),
+          taskText: values.taskText,
+          assessorExpectedContent: values.assessorExpectedContent,
+          candidateTaskConstraints: values.candidateTaskConstraints,
+          mcqQuestions: savedQuestions,
+        },
+      });
     };
 
+    // Ingen endret tekst gir ingen KI-kall: planen er tom, og ingen spørsmål er endret.
     Promise.all([
-      localizeDraftAcrossLocalesWithTitle(newTitle, newTaskText, newGuidanceText, editingLocale, newCandidateTaskConstraints),
-      currentMcqQuestions.length
-        ? localizeMcqAcrossLocales(newMcqQuestions, editingLocale)
-        : Promise.resolve({ questions: [], failedLocales: [] }),
-      newDescription !== currentDescription
-        ? localizeDescriptionAcrossLocales(newDescription, editingLocale)
-        : Promise.resolve({ description: null, failedLocales: [] }),
+      Object.keys(plan).length > 0 ? translateModuleTextForSave(plan, current) : Promise.resolve({ values: current, failedLocales: [] }),
+      translateChangedMcqForSave(currentQuestions, editingLocale),
     ])
-      .then(([localizedDraft, localizedMcq, localizedDesc]) => {
+      .then(([text, mcq]) => {
         if (abort.signal.aborted) return;
-        // #1014: MCQ-veien kan naa feile for ETT sprak uten at utkastveien gjorde det. Sprakene fra
-        // alle veiene slaas sammen, ellers rapporterer flaten bare halve sannheten.
-        const alleFeilede = [...new Set([...(localizedDraft.failedLocales ?? []), ...localizedMcq.failedLocales, ...localizedDesc.failedLocales])];
-        commit(localizedDraft, localizedMcq.questions, alleFeilede, localizedDesc.description);
+        // #1014: MCQ-veien kan feile for ETT språk uten at tekstveien gjorde det. Språkene fra begge slås sammen, ellers
+        // rapporterer flaten bare halve sannheten.
+        commit({ values: text.values, mcqQuestions: mcq.questions, failedLocales: [...new Set([...text.failedLocales, ...mcq.failedLocales])] });
       })
       .catch(() => {
         // Already handled by the abort listener above - the form is back and the slot is
         // resolved. Nothing was written, so there is nothing to undo here.
         if (abort.signal.aborted) return;
-        // Translation failed outright. Send PLAIN STRINGS: under #892 a plain string means
-        // "written in one language, not translated yet", which is the truth here.
-        // buildLocalizedTextMap would instead copy the source text into all three locales -
-        // content that looks translated and reads as the wrong language, the exact bug #892
-        // fixed. Every target locale is reported as failed so the author is told.
-        commit(
-          {
-            title: newTitle,
-            taskText: newTaskText,
-            assessorExpectedContent: newGuidanceText,
-            candidateTaskConstraints: newCandidateTaskConstraints,
-          },
-          newMcqQuestions,
-          supportedLocales.filter((locale) => locale !== editingLocale),
-        );
+        // Oversettingen feilet helt. Det endrede sendes på språkene forfatteren endret (et ett-nøkkels kart, ikke en ren
+        // streng: den leses som bokmål), målene står tomme og meldes; det uendrede sendes som det er lagret.
+        const values = Object.fromEntries(Object.entries(current).map(([field, map]) => [field, { ...map }]));
+        const failed = new Set();
+        for (const [field, { targetLocales }] of Object.entries(plan)) {
+          for (const locale of targetLocales) {
+            delete values[field][locale];
+            failed.add(locale);
+          }
+        }
+        const questions = currentQuestions.slice();
+        for (const { index, sourceLocale } of changedMcqQuestions(currentQuestions, baseline.mcqQuestions, { editLocale: editingLocale, locales: supportedLocales })) {
+          const copy = JSON.parse(JSON.stringify(currentQuestions[index]));
+          for (const locale of supportedLocales) {
+            if (locale === sourceLocale) continue;
+            dropMcqQuestionLocale(copy, locale);
+            failed.add(locale);
+          }
+          questions[index] = copy;
+        }
+        commit({ values, mcqQuestions: questions, failedLocales: [...failed] });
       });
   });
 
@@ -3481,6 +3668,14 @@ let workspaceActionChoices = [];
 // #1046 A1: et nytt, tomt element har et plassholder-utkast som ikke teller som «ulagret» før noe
 // er skrevet. Flagget slås av når skjemaet bekreftes, assistenten fyller utkastet, eller modulen lages.
 let newModulePlaceholder = false;
+// #1189: Publiser og Avpubliser bruker det som er lagret og laster modulen på nytt. Ulagrede endringer forsvant uten et ord
+// (kurset lagrer først, seksjon og klasse spør). Spør, som importen gjør. Alle slags ulagret teller: også et utkast, som er der
+// Rediger legger endringene når forfatteren går til Forhåndsvisning (QA 2026-11-23).
+function confirmDiscardUnsavedEdits(key) {
+  if (!moduleDirtyKind()) return true;
+  return window.confirm(t(key));
+}
+
 function moduleDirtyKind() {
   if (activeTab === "settings" && settingsTab.hasUnsavedSettingsEdits()) return "settings";
   if (hasOpenEditForm()) return "form";
@@ -3516,11 +3711,15 @@ function moduleStatusBadgesHtml() {
   const liveNo = moduleVersionNumber(liveVersion) ?? chains?.liveChain?.[0]?.versionNo ?? null;
   const parts = [];
   if (bundle?.module?.archivedAt) parts.push(lifecycleBadge({ lifecycle: "archived" }, t));
-  else if (liveNo != null) parts.push(`<span class="status-badge status-badge--published">${escapeHtml(tf("stateRail.live.published", { versionNo: liveNo }))}</span>`);
+  // #1171: «Publisert» og versjonen som egen brikke, likt kurs og seksjon (før «Publisert v2.1» i ett merke).
+  else if (liveNo != null) parts.push(lifecycleStatusBadge("published", t) + versionChipHtml(`v${liveNo}`, { className: "module-version-chip", title: t("library.versionChipTitle") }));
   // Et utkast som aldri er publisert, har ikke noe nummer. Rekkefølgen av lagringer ved siden av «v2.1» ville sett ut som en høyere versjon.
   const editingNo = moduleVersionNumber(loaded);
-  if (sessionDraft && !loaded) parts.push(`<span class="status-badge status-badge--draft">${escapeHtml(t("stateRail.editing.workingDraft"))}</span>`);
-  else if (editingNo != null && !loadedIsLive) parts.push(`<span class="status-badge status-badge--draft">${escapeHtml(tf("shell.header.draftVersion", { versionNo: editingNo }))}</span>`);
+  // #1171: «Utkast», samme ord som overalt ellers (før «Arbeidsutkast»).
+  if (sessionDraft && !loaded) parts.push(lifecycleStatusBadge("draft", t));
+  // En tidligere publisert versjon som ikke er den publiserte nå (avpublisert, eller en eldre åpnet): «Utkast» og versjonen som
+  // brikke, som ellers (QA-porten 27.11.2026; før «Utkast v2.1» i ett merke).
+  else if (editingNo != null && !loadedIsLive) parts.push(lifecycleStatusBadge("draft", t) + versionChipHtml(`v${editingNo}`, { className: "module-version-chip", title: t("library.versionChipTitle") }));
   // Produkteier 13.11.2026: ved siden av «Publisert v1.2» sa «Utkast» for lite — forfatteren så ikke at skjemaet viste en
   // nyere, upublisert lagring. Samme ord og samme brikke som kurs og seksjoner bruker: «Nyere utkast». Uten en live versjon
   // er det fortsatt bare «Utkast».
@@ -3596,7 +3795,13 @@ function applyModuleArchivedLock() {
 /** Handlingsraden for en arkivert modul: lese og ta med seg, gjenopprette, slette. Ikke «Dupliser» (produkteier 13.11). */
 function archivedModuleActions() {
   // #1165: den som ikke kan endre modulen, kan bare ta den med seg. Gjenopprett og Slett er eiernes.
-  if (!moduleCanManage()) return [{ key: "export", labelKey: "shell.module.exportPackage", action: () => exportModulePackageInBackground() }];
+  // #1169 skive 4: en annens modul som ikke er arkivert, kan også dupliseres herfra, som i lista; kopien er hens egen.
+  if (!moduleCanManage()) {
+    return [
+      moduleIsArchived() ? null : { key: "duplicate", labelKey: "ui.action.duplicate", action: () => duplicateModuleFromHeader() },
+      { key: "export", labelKey: "shell.module.exportPackage", action: () => exportModulePackageInBackground() },
+    ].filter(Boolean);
+  }
   return [
     { key: "export", labelKey: "shell.module.exportPackage", action: () => exportModulePackageInBackground() },
     { key: "restore", labelKey: "ui.action.restore", action: () => restoreArchivedModule() },
@@ -3613,6 +3818,53 @@ function moduleLifecycleErrorToast(err) {
 }
 
 /** «Gjenopprett»: modulen lastes på nytt, og sida blir redigerbar igjen (sperren og handlingene følger `archivedAt`). */
+/**
+ * #1169 skive 4: «Dupliser» fra hodet. Kopien lages av det som er lagret (samme kopi som fra lista, content-duplicate.js), og
+ * åpnes etterpå. Ulagrede endringer tas ikke med; spør først, som Publiser gjør (#1189).
+ */
+async function duplicateModuleFromHeader() {
+  const moduleId = selectedModuleId;
+  if (!moduleId || moduleLifecycleBusy) return;
+  if (!confirmDiscardUnsavedEdits("shell.module.duplicateConfirmDiscardEdits")) return;
+  moduleLifecycleBusy = true;
+  try {
+    // Kopien lages av versjonen sida viser (et nyere lagret utkast), ikke den publiserte — som eksporten (QA-porten 2.190.0).
+    const moduleVersionId = bundle?.selectedConfiguration?.moduleVersion?.id ?? null;
+    const copyId = await duplicateModuleCopy({ moduleId, moduleVersionId, apiFetch, getHeaders, t });
+    queueToast(tf("library.duplicatedToast", { title: localizeValue(bundle?.module?.title) || moduleId }), "success");
+    // Forfatteren har alt svart ja på de ulagrede endringene; nettleseren skal ikke spørre igjen (da kunne «Bli» latt kopien stå
+    // uten et ord, og et nytt forsøk laget en kopi til).
+    formPage?.leaveAnswered();
+    // QA 2.190.0: sperren står til den nye sida har tatt over (som «Slett»), så et klikk til før den kommer ikke lager en kopi til.
+    window.location.href = `/admin-content/module/${encodeURIComponent(copyId)}/conversation`;
+  } catch (err) {
+    moduleLifecycleBusy = false;
+    moduleLifecycleErrorToast(err);
+  }
+}
+
+/** #1169 skive 4: «Arkiver» fra hodet, med samme forhåndsvisning og dialog som i lista (#1168). Etterpå vises den arkiverte modulen. */
+async function archiveModuleFromHeader() {
+  const moduleId = selectedModuleId;
+  if (!moduleId || moduleLifecycleBusy) return;
+  if (!confirmDiscardUnsavedEdits("shell.module.archiveConfirmDiscardEdits")) return;
+  const title = localizeValue(bundle?.module?.title) || moduleId;
+  moduleLifecycleBusy = true;
+  try {
+    const trigger = document.querySelector('#moduleFormHead [data-ws-key="archive"]');
+    const answer = await confirmModuleArchive({ moduleId, title, t, tf, apiFetch, getHeaders, returnFocusTo: trigger });
+    if (answer.error) { moduleLifecycleErrorToast(answer.error); return; }
+    if (!answer.confirmed) return;
+    await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/archive`, getHeaders, { method: "POST" });
+    showToast(t("library.archived"), "success");
+    await loadModule(moduleId);
+  } catch (err) {
+    moduleLifecycleErrorToast(err);
+  } finally {
+    moduleLifecycleBusy = false;
+  }
+}
+
 async function restoreArchivedModule() {
   const moduleId = selectedModuleId;
   if (!moduleId || moduleLifecycleBusy) return;
@@ -3654,19 +3906,24 @@ async function deleteArchivedModule() {
 
 function createModuleFormPage() {
   if (!moduleFormHost) return;
+  // #1170: åpnet fra et kurs sier hodet «← Tilbake til kurset» og går dit (ett steg tilbake når kurset ligger rett under), som
+  // seksjonen. Ellers modullista, som før.
+  const opphav = opphavFraUrl();
   formPage = createFormPage({
     host: moduleFormHost,
     texts: () => ({
-      ...formPageTexts(t, { back: t("shell.header.back"), typeLabel: t("shell.page.title"), untitled: t("shell.newModule.defaultTitle") }),
+      ...formPageTexts(t, { back: opphav ? t("shell.header.backToCourse") : t("shell.header.back"), typeLabel: t("shell.page.title"), untitled: t("shell.newModule.defaultTitle") }),
       required: "",
     }),
-    backHref: "/admin-content",
+    // Fra modullista (ligger den rett under) går «← Tilbake til moduler» ett steg tilbake, som nettleserens tilbake.
+    ...(opphav ? { onBack: () => goBackToCourse(opphav) } : { backHref: "/admin-content", backSteps: () => isOverList() }),
     title: moduleHeaderTitle,
     statusHtml: moduleStatusBadgesHtml,
+    // #1153: «Kopi av «…»» og «Kopiert til» under navnet.
+    titleNote: () => copyHeaderNoteHtml(bundle, { hrefFor: (id) => `/admin-content/module/${encodeURIComponent(id)}/conversation`, t }),
     t,
     // `data-ws-key`: hvilken handling knappen er (testene og #1151 leser den); klikket slås fortsatt opp på indeksen.
-    actions: () => workspaceActionChoices.map((choice, i) =>
-      `<button type="button" class="row-action-btn workspace-action-btn${choice.destructive ? " destructive" : ""}" data-ws-action="${i}" data-ws-key="${escapeHtml(choice.key ?? "")}"${choice.hintKey ? ` title="${escapeHtml(t(choice.hintKey))}"` : ""}>${escapeHtml(resolveChoiceLabel(choice))}</button>`),
+    actions: () => moduleHeaderSlots(),
     languages: { locales: supportedLocales, labels: localeLabels, current: () => contentLocale, onChange: switchContentLocale },
     tabs: {
       label: t("shell.tab.listLabel"),
@@ -3679,6 +3936,7 @@ function createModuleFormPage() {
     // #1151 skive 3c: en arkivert modul har ingen Lagre/Avbryt. Leses hver gang hodet tegnes (som kursets).
     save: { onSave: async () => { saveFromHeader(); return false; }, onDiscard: discardFromHeader, get hidden() { return moduleIsLocked(); } },
     isDirty: () => moduleDirtyKind() !== null,
+    isNew: () => !selectedModuleId,
     body: () => "",
   });
   moduleFormHost.addEventListener("click", (event) => {
@@ -3687,6 +3945,35 @@ function createModuleFormPage() {
   });
   formPage.render();
   formPage.installGuards();
+}
+
+// #1169 skive 2 (doc/DECISIONS.md 28.11.2026): plassene i hodet. Hovedhandlingen for tilstanden (Publiser / Publiser utkastet,
+// Gjenopprett) som fylt knapp · innholdsverktøyene (på smal skjerm under «Mer», form-page.js) · «Mer» i fast rekkefølge:
+// Eksporter · Erstatt fra fil · Avpubliser · Slett. Klikket slås fortsatt opp på indeksen i `workspaceActionChoices`.
+const MODULE_SLOT = {
+  publish: "primary", restore: "primary",
+  generateContent: "tools", resumeChatEdit: "tools", revise: "tools", generateMcq: "tools",
+  duplicate: "more", export: "more", import: "more", discardDraft: "more", unpublish: "more", archive: "more", delete: "more",
+};
+const MODULE_MORE_ORDER = ["duplicate", "export", "import", "discardDraft", "unpublish", "archive", "delete"];
+function moduleHeaderSlots() {
+  const slots = { primary: [], tools: [], more: [] };
+  const more = [];
+  workspaceActionChoices.forEach((choice, i) => {
+    const slot = MODULE_SLOT[choice.key] ?? "more";
+    // Publisert med et nyere, lagret utkast: «Publiser utkastet», som kurset og seksjonen.
+    const label = choice.key === "publish" && bundle?.module?.activeVersionId ? t("courses.draft.publishAction") : resolveChoiceLabel(choice);
+    const cls = `row-action-btn workspace-action-btn${slot === "primary" ? " is-primary" : ""}${choice.destructive ? " destructive" : ""}`;
+    const html = `<button type="button" class="${cls}" data-ws-action="${i}" data-ws-key="${escapeHtml(choice.key ?? "")}"${choice.hintKey ? ` title="${escapeHtml(t(choice.hintKey))}"` : ""}>${escapeHtml(label)}</button>`;
+    if (slot === "more") more.push({ key: choice.key, html });
+    else slots[slot].push(html);
+  });
+  more.sort((a, b) => {
+    const ia = MODULE_MORE_ORDER.indexOf(a.key), ib = MODULE_MORE_ORDER.indexOf(b.key);
+    return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+  });
+  slots.more = more.map((m) => m.html);
+  return slots;
 }
 
 function saveFromHeader() {
@@ -3707,7 +3994,13 @@ function saveFromHeader() {
     && !window.confirm(t("shell.save.settingsLostConfirm"))) return;
   if (kind === "form") { document.getElementById("previewEditConfirm")?.click(); return; }
   if (kind === "draft") {
-    if (activeTab === "edit" && isEditFormOpen() && sessionDraftFromForm) { document.getElementById("previewEditConfirm")?.click(); return; }
+    // #1177 skive 4: også etter en lagring som ble avvist (skjemaet er revet, fanen har det forfatteren skrev, uten oversettelser):
+    // skjemaets Lagre oversetter det som er endret og lagrer tittelen som hele kartet.
+    if (activeTab === "edit" && sessionDraftFromForm) {
+      if (!isEditFormOpen()) enterPreviewEditMode({ force: true });
+      document.getElementById("previewEditConfirm")?.click();
+      return;
+    }
     void saveDraftBundleInBackground();
   }
 }
@@ -3743,7 +4036,7 @@ document.addEventListener("change", (event) => {
 });
 
 // Rekkefølgen i raden: det som endrer hva deltakerne ser først (Publiser/Avpubliser), så resten.
-const WS_ACTION_ORDER = ["publish", "unpublish", "generateContent", "resumeChatEdit", "revise", "generateMcq", "export", "import"];
+const WS_ACTION_ORDER = ["publish", "unpublish", "generateContent", "resumeChatEdit", "revise", "generateMcq", "export", "import", "discardDraft"];
 function renderWorkspaceActions(actions) {
   // #1151 skive 3c: for en arkivert modul er raden alltid den samme, uansett hvilken flyt som tegner den (modulen lastet,
   // et utkast klart, språkbytte). Ett sted, så ingen vei inn kan tegne «Publiser» eller «Erstatt fra fil» på den.
@@ -3794,11 +4087,15 @@ function showModuleActions() {
       hintKey: "shell.draftReady.publishHint",
       // #997: kalles uten argumenter — funksjonen tar valget «erstatter tidligere bestått» som
       // parameter, og en klikkhendelse skal ikke havne der.
-      action: () => publishFlow.publishLatestDraftInBackground(),
+      // Sier forfatteren nei, tegnes handlingene på nytt (som importen): valget kan ha slått av menyen.
+      action: () => {
+        if (!confirmDiscardUnsavedEdits("shell.module.publishConfirmDiscardEdits")) { showModuleActions(); return; }
+        publishFlow.publishLatestDraftInBackground();
+      },
     },
     unpublish: {
       labelKey: "shell.module.unpublish",
-      action: () => confirmHighImpactAction("shell.unpublish.confirmPrompt", "shell.unpublish.confirmAction", publishFlow.unpublishModuleInBackground, showModuleActions, { module: moduleLabel }),
+      action: () => (confirmDiscardUnsavedEdits("shell.module.unpublishConfirmDiscardEdits") ? true : (showModuleActions(), false)) && confirmHighImpactAction("shell.unpublish.confirmPrompt", "shell.unpublish.confirmAction", publishFlow.unpublishModuleInBackground, showModuleActions, { module: moduleLabel }),
     },
   };
   const actions = model.actionKeys.map((key) => actionMap[key] && { key, ...actionMap[key] }).filter(Boolean);
@@ -3812,11 +4109,68 @@ function showModuleActions() {
   // status model describes — they are available whenever a module is.
   if (selectedModuleId) {
     actions.push(
+      // #1169 skive 4: Dupliser og Arkiver i hodet også, som i lista (før bare der).
+      { key: "duplicate", labelKey: "ui.action.duplicate", action: () => duplicateModuleFromHeader() },
       { key: "export", labelKey: "shell.module.exportPackage", action: () => exportModulePackageInBackground() },
       { key: "import", labelKey: "shell.module.importPackage", action: () => startImportPackageFlow() },
+      { key: "archive", labelKey: "ui.action.archive", action: () => archiveModuleFromHeader() },
     );
+    // #1179: bare når tjeneren sier at noe kan forkastes (publisert, med et upublisert utkast over). En arkivert modul og en annens
+    // modul får `archivedModuleActions` i stedet (renderWorkspaceActions), så knappen kommer aldri dit.
+    if (bundle?.module?.discardable && moduleCanManage()) {
+      actions.push({ key: "discardDraft", labelKey: "ui.action.discardDraft", action: () => discardModuleDraftFromHeader() });
+    }
   }
   renderWorkspaceActions(actions);
+}
+
+/** #1179: versjonen deltakerne fortsatt ser etter forkastingen, med samme nummer som merket i hodet («2.1»; eldre svar: «5»). */
+function keptModuleVersionLabel(keepsVersionNo) {
+  const kept = (bundle?.versions?.moduleVersions ?? []).find((version) => version?.versionNo === keepsVersionNo);
+  return moduleVersionNumber(kept) ?? String(keepsVersionNo);
+}
+
+/**
+ * #1179: «Forkast utkast» fra hodet. Tjeneren sletter de upubliserte versjonene over den publiserte og setter tittelen og
+ * beskrivelsen tilbake; deltakerne merker ingenting. Kroppen er det fanen lastet (`moduleRevisionFromBundle`): har noen lagret
+ * siden, svarer tjeneren 409 `module_changed`. Det ulagrede i fanen er en del av utkastet og går med (bekreftelsen sier det).
+ * Etterpå lastes modulen på nytt, og alt ulagret tømmes, også id-en for sist lagrede versjon: ellers ville «Publiser» pekt på
+ * en slettet versjon.
+ */
+async function discardModuleDraftFromHeader() {
+  const moduleId = selectedModuleId;
+  const discardable = bundle?.module?.discardable ?? null;
+  if (!moduleId || !discardable || moduleLifecycleBusy) return;
+  const question = [tf("modules.discardDraft.confirm", { version: keptModuleVersionLabel(discardable.keepsVersionNo) })];
+  if (moduleDirtyKind()) question.push(t("ui.discardDraft.unsavedToo"));
+  if (!window.confirm(question.join(" "))) return;
+  moduleLifecycleBusy = true;
+  const resetUnsaved = () => {
+    sessionDraft = null;
+    sessionDraftFromForm = false;
+    latestSavedModuleVersionId = null;
+    settingsTab.discardSettingsEdits();
+    settingsTab.clearDraftValues();
+  };
+  try {
+    await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/discard-draft`, getHeaders, {
+      method: "POST",
+      body: JSON.stringify(moduleRevisionFromBundle(bundle)),
+    });
+    resetUnsaved();
+    showToast(t("modules.discardDraft.done"), "success");
+    await loadModule(moduleId);
+  } catch (err) {
+    moduleLifecycleErrorToast(err);
+    // Lagret et annet sted, eller ingenting å forkaste lenger: vis det som er lagret nå. Forfatteren har alt svart ja til å miste
+    // det ulagrede.
+    if (apiErrorCode(err) === "module_changed") {
+      resetUnsaved();
+      await loadModule(moduleId);
+    }
+  } finally {
+    moduleLifecycleBusy = false;
+  }
 }
 
 /**
@@ -3889,7 +4243,8 @@ function startImportPackageFlow() {
 
   // Same combined guard as restore: the settings inputs are DOM-only until Lagre, so `sessionDraft`
   // alone does not know whether the reload after import would throw work away.
-  if ((sessionDraft || settingsTab.hasUnsavedSettingsEdits()) && !window.confirm(t("shell.module.importConfirmDiscardDraft"))) {
+  // #1189: også et åpent, endret skjema i Rediger — importen laster modulen på nytt, og det som var skrevet forsvant.
+  if ((sessionDraft || hasOpenEditForm() || settingsTab.hasUnsavedSettingsEdits()) && !window.confirm(t("shell.module.importConfirmDiscardDraft"))) {
     // Choosing this action already disabled the menu. Declining must not leave the workspace with
     // no actions at all.
     showModuleActions();
@@ -3996,26 +4351,13 @@ async function importModulePackageInBackground(moduleId, file, idempotencyKey = 
 // Forhaandsvisning renders.
 // ---------------------------------------------------------------------------
 
-// Declared before tabFromUrl() runs at module scope - a const in the temporal dead zone
+// Declared before `activeTab` is computed at module scope - a const in the temporal dead zone
 // would throw on load and take the whole shell with it.
 const TAB_ORDER = ["edit", "preview", "settings"];
-const TAB_QUERY_PARAM = "tab";
 
-function tabFromUrl() {
-  const requested = new URLSearchParams(location.search).get(TAB_QUERY_PARAM);
-  return TAB_ORDER.includes(requested) ? requested : "edit";
-}
-
-function syncTabToUrl(tab) {
-  const url = new URL(location.href);
-  if (tab === "edit") url.searchParams.delete(TAB_QUERY_PARAM);
-  else url.searchParams.set(TAB_QUERY_PARAM, tab);
-  // replaceState, not pushState: tabs are a view of one module, and filling the back stack
-  // with them would make Back mean "previous tab" instead of "previous page".
-  history.replaceState(history.state, "", url);
-}
-
-let activeTab = tabFromUrl();
+// #1170: fanen i adressen (`?tab=`) eies av form-page.js for alle fire skjemasidene; den skrives der ved fanebytte
+// (replaceState: tilbake betyr forrige side, ikke forrige fane).
+let activeTab = tabFromSearch(location.search, TAB_ORDER);
 
 /**
  * Does the edit form hold work a tab switch would destroy?
@@ -4281,7 +4623,8 @@ function onTabSelected(tab) {
     settingsTab.captureCriteriaStateFromDom();
   }
   applyTabState(tab);
-  syncTabToUrl(tab);
+  // Uten skjemasida (ingen #moduleFormHost) skriver ingen andre fanen i adressen.
+  if (!formPage) history.replaceState(history.state, "", hrefWithTab(location.href, tab, TAB_ORDER));
   if (tab === "settings") scrollPreviewToTop();
 }
 
@@ -4428,6 +4771,7 @@ function startNewEmptyModule() {
   selectedModuleId = null;
   previewDraft = null;
   latestSavedModuleVersionId = null;
+  generatedTextBaseline = null;
   sessionDraft = buildPreviewCandidate({
     title: "",
     taskText: "",
@@ -4784,7 +5128,7 @@ async function confirmAndGenerate(moduleTitle, existingModuleId, sourceMaterial,
       () => `${escapeHtml(t("shell.newModule.createError"))}<br><span style="font-size:13px;color:var(--color-meta)">${escapeHtml(t("shell.newModule.createErrorHint"))}</span>`,
       [
         // Etiketten sier hvor lenka går (#352).
-        { labelKey: opphavFraUrl() ? "shell.module.backToCourse" : "shell.module.goToLibrary", action: () => { location.href = opphavFraUrl() ?? "/admin-content"; } },
+        { labelKey: opphavFraUrl() ? "shell.module.backToCourse" : "shell.module.goToLibrary", action: tilOpphavEllerLista },
         { labelKey: "shell.action.retry", action: () => confirmAndGenerate(moduleTitle, null, sourceMaterial, certLevel, locale, generationMode, blueprint, scenarioMode, freetextOnly) },
         { labelKey: "shell.action.cancel", action: startIdle },
       ],
@@ -5155,6 +5499,10 @@ async function initShell() {
   translatePageStaticText();
   // #1119: en melding lagt i kø av siden som navigerte hit (modulimporten) — som kurssiden (#1095).
   flushQueuedToast();
+  // #1170: åpnet rett fra kurset? Da merkes oppføringen, og «← Tilbake til kurset» går ett steg tilbake.
+  // Uten kurs: åpnet rett fra modullista? Da går hodets tilbake ett steg tilbake dit.
+  if (opphavFraUrl()) markIfOverCourse(opphavFraUrl());
+  else markIfOverListPage("/admin-content");
   createModuleFormPage();
   applyTabState(activeTab);
   renderPreview();
@@ -5173,6 +5521,33 @@ async function initShell() {
   }
   if (autoModuleId) {
     await loadModule(autoModuleId, { resumeEditing });
+    // #1169 skive 4: «Publiser» / «Publiser utkastet» i modullista åpner modulen med `?publish=1`. Flagget fjernes, så en omlasting
+    // ikke spør på nytt. QA 2.190.0: adressen med flagget kan komme tilbake fra nettleserens historikk eller et bokmerke, og ingenting
+    // publiseres uten at et menneske klikker — sida spør derfor først i sin egen dialog, og så kjøres hodets Publiser med sine
+    // spørsmål. Er det ingenting å publisere (lista var gammel), sier sida det i stedet for å gjøre ingenting.
+    const params = new URLSearchParams(location.search);
+    if (params.has("publish")) {
+      params.delete("publish");
+      const query = params.toString();
+      // #1170: `history.state` står (merket i return-to.js).
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+      const publish = workspaceActionChoices.find((choice) => choice.key === "publish");
+      if (!publish) {
+        showToast(t("shell.module.publishNothing"), "info");
+      } else {
+        const title = localizeValue(bundle?.module?.title) || autoModuleId;
+        const label = bundle?.module?.activeVersionId ? t("courses.draft.publishAction") : t("ui.action.publish");
+        const confirmed = await confirmLifecycleStep({
+          kind: "publish",
+          title: tf("shell.module.publishFromListTitle", { title }),
+          text: t("shell.module.publishFromListText"),
+          confirmLabel: label,
+          t,
+          returnFocusTo: document.querySelector('#moduleFormHead [data-ws-key="publish"]'),
+        });
+        if (confirmed) publish.action?.();
+      }
+    }
     return;
   }
 

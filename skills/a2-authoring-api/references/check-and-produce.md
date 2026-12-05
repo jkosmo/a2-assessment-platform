@@ -62,6 +62,20 @@ Start only when every element is approved and stored in full in the course state
 4. **Fix every `FAIL`** where the report points, and run again. Do not work round a failing
    check, and do not build the import file another way.
 
+**After the file is delivered.** The command records the delivery beside the package
+(`work/delivered-course.json`) — a new course and an update alike, wherever `--out` wrote the file.
+If the author later asks for more changes to the same course, a second production from the same
+package stops (**changes** below): ask whether they imported the first file. If they did, ask for a
+fresh export of the course and continue in [adjust-course.md](../workflows/adjust-course.md): your
+working copy is behind the platform. A new course made again has no ids and is imported as a
+**second** course; an update made again carries the versions from before the first one, and the
+platform refuses it as out of date. `adjust-from-export.mjs` clears the record when it unpacks an
+export made after the delivery; it refuses an older export, and a file the skill delivered. Add
+`--not-imported` only when the author says the first file was never imported, or when you have not
+handed it to them yet; do not add it to get past the check. A **different** course made in the same
+conversation is built in its own folder (`work/<other-course>/package.json`), so its delivery does
+not stop the first one's.
+
 ## Reading the report
 
 ```
@@ -91,7 +105,7 @@ DELIVER work/kurs-motereferat.json  —  the author imports it at Innholdsforval
 | **approved text** | something the author approved is gone | [content-preservation.md](content-preservation.md) |
 | **objectives** | a question or the free-text task is not linked to an objective and a section; a link names an objective or a section that is not in the course, or a section that comes after the test; a link names a question the module no longer has | [course-design.md](course-design.md#linking-questions-to-objectives) |
 | **slides** | a slide did not get what the slide list says; a picture has no kind, a prompt screenshot was kept as a picture, a click screenshot was left out without a reason; a slide with text became only a picture | [from-presentation.md](../workflows/from-presentation.md) |
-| **changes** | (adjusting a course) an element listed `unchanged` differs from the export — text, title or a picture — or the course's own title, description or level differs while `course` is `unchanged`, or the elements stand in another order while `order` is `unchanged`; one listed `changed` is word for word the same; a `new` element carries an `origin`; a removed element is still in the package, or an element of the export is gone without being listed `removed`; an element is not in the list at all | [adjust-course.md](../workflows/adjust-course.md) |
+| **changes** | (adjusting a course) an element listed `unchanged` differs from the export — text, title or a picture — or the course's own title, description or level differs while `course` is `unchanged`, or the elements stand in another order while `order` is `unchanged`; one listed `changed` is word for word the same; a `new` element carries an `origin`; a removed element is still in the package, or an element of the export is gone without being listed `removed`; an element is not in the list at all. (A new course or an update) the same package already delivered a course file — see *After the file is delivered* above | [adjust-course.md](../workflows/adjust-course.md) |
 | **import file** | the written file did not pass when read back | the line under it names the field |
 
 A line that starts with `--` was **not run**. Without `--state`, nobody has checked that the

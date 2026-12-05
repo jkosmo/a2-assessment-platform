@@ -19,5 +19,5 @@ To see the checks run:
 
 ```
 node scripts/slide-coverage.mjs examples/course-from-slides/treatment.json examples/course-from-slides/package.json
-node scripts/produce-course.mjs examples/course-from-slides/package.json --out work/example.json --state examples/course-from-slides/course-state.json --slides examples/course-from-slides/treatment.json
+node scripts/produce-course.mjs examples/course-from-slides/package.json --out work/example/example.json --state examples/course-from-slides/course-state.json --slides examples/course-from-slides/treatment.json
 ```

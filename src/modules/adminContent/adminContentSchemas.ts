@@ -133,7 +133,24 @@ export const moduleCreateBodySchema = z.object({
 
 export const moduleTitleUpdateBodySchema = z.object({
   title: localizedTextPatchSchema,
+  // #1177 skive 3: det fanen eller lista så (konfliktsjekken, 409 `module_changed`). Valgfrie i én utrulling: en fane fra før
+  // utrullingen sender dem ikke, og lagrer som før.
+  expectedVersionNo: z.number().int().min(0).optional(),
+  expectedTitle: z.string().optional(),
 });
+
+/** #1179: «Forkast utkast». Det fanen så er PÅKREVD: den skal ha sett det den forkaster. */
+export const moduleDiscardDraftBodySchema = z.object({
+  expectedVersionNo: z.number().int().min(0),
+  expectedTitle: z.string().optional(),
+});
+
+/** #1177 skive 3: `{ expectedVersionNo, expectedTitle }` fra en kropp, eller `undefined` når fanen ikke sendte nummeret. */
+export function moduleRevisionFrom(body: { expectedVersionNo?: number; expectedTitle?: string }) {
+  return body.expectedVersionNo === undefined
+    ? undefined
+    : { expectedVersionNo: body.expectedVersionNo, ...(body.expectedTitle === undefined ? {} : { expectedTitle: body.expectedTitle }) };
+}
 
 
 // B3 (#450): "Behold kriteriene" sync — accepts the current blueprint hash. Null is allowed
@@ -390,6 +407,12 @@ export const moduleVersionBodySchema = z
 export const composeModuleVersionBodySchema = z.object({
   /** Renamed in the same transaction as the version, so a failed save leaves the name alone. */
   title: localizedTextPatchSchema.optional(),
+  // #1177 skive 4: tittelen og beskrivelsen er hele kartet (et språk som mangler, står tomt). Uten: slått sammen, som før.
+  replaceText: z.boolean().optional(),
+  // #1177 skive 3: det fanen eller lista så (konfliktsjekken, 409 `module_changed`). Valgfrie i én utrulling: en fane fra før
+  // utrullingen sender dem ikke, og lagrer som før.
+  expectedVersionNo: z.number().int().min(0).optional(),
+  expectedTitle: z.string().optional(),
   // #896 S3b: module-level fields. `null` on description clears it; omitting a field leaves it
   // untouched, which is what lets a settings save avoid rewriting content it never showed.
   description: localizedTextPatchSchema.nullable().optional(),
@@ -807,6 +830,9 @@ export const exportEnvelopeSchema = z.object({
   exportedBy: z.string().nullable().optional(),
   exportedByEmail: z.string().email().nullable().optional(),
   provenance: exportProvenanceSchema.optional(),
+  // #1153: elementet en modul- eller seksjonseksport kom fra, på denne installasjonen. Importen med `createNew` kobler kopien til det
+  // når det finnes her (`resolveCopiedFrom`); en fil fra en annen installasjon gir ingen kobling.
+  origin: z.object({ moduleId: z.string().min(1).optional(), sectionId: z.string().min(1).optional() }).optional(),
   // #916: a section can now travel on its own, not only inlined in a course package. The payload
   // shape is the SAME `sectionExportPayloadSchema` the course envelope already carries, so a
   // section lifted out of a course file and a standalone export are byte-compatible.
@@ -950,29 +976,14 @@ const expectedCourseIdsSchema = z.array(z.string().min(1)).max(1000);
 // Tallet dialogen viste per kurs, da forfatteren sa ja til e-post til mange (4b).
 const emailConfirmationsSchema = z.record(z.string().min(1), z.number().int().min(0));
 
+// #1140 etappe 3a: modulsida spør bare mindre eller hoved for modulen. Feltene per kurs godtas av skjemaet bare for å kunne svare en
+// gammel fane med `409 client_outdated` (`publishModuleVersioned`), i stedet for en 400 som ikke sier at siden må lastes på nytt.
+// Fjernes i 3d.
 export const publishModuleVersionedBodySchema = z
   .object({
     moduleVersion: versionChoiceSchema,
     courseVersions: courseVersionsSchema.optional(),
     expectedCourseIds: expectedCourseIdsSchema.optional(),
-    confirmEmailRecipients: emailConfirmationsSchema.optional(),
-  })
-  .strict()
-  .superRefine((body, context) => {
-    if (body.moduleVersion === "major" && !body.expectedCourseIds) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["expectedCourseIds"], message: "A major version needs the courses the dialog showed." });
-    }
-    // Mindre for modulen er mindre i alle kurs. Et svar som sier noe annet, skal ikke forsvinne uten at noen sier fra.
-    if (body.moduleVersion === "minor" && Object.values(body.courseVersions ?? {}).includes("major")) {
-      context.addIssue({ code: z.ZodIssueCode.custom, path: ["courseVersions"], message: "A minor version of the module gives a minor version in every course." });
-    }
-  });
-
-export const publishPendingVersionedBodySchema = z
-  .object({
-    versionIds: z.array(z.string().min(1)).max(1000),
-    courseVersions: courseVersionsSchema.optional(),
-    expectedCourseIds: expectedCourseIdsSchema,
     confirmEmailRecipients: emailConfirmationsSchema.optional(),
   })
   .strict();

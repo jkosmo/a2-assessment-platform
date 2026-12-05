@@ -18,6 +18,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ASSET_MIME } from "./package-assets.mjs";
+import { clearDeliveryRecord, readDeliveryRecord } from "./delivery-record.mjs";
 
 const LANGUAGE_ORDER = ["nb", "nn", "en-GB"];
 const EXT_BY_MIME = Object.freeze(Object.fromEntries(Object.entries(ASSET_MIME).map(([ext, mime]) => [mime, ext])));
@@ -89,13 +90,29 @@ function diskNameFor(asset, index) {
  * Convert an export envelope into the working set. Pure apart from `write`, so it can be tested
  * without touching the disk.
  * @param {object} envelope an a2-content-export/v1 course envelope, as the platform wrote it
- * @param {{ outDir: string, baselineFile?: string, write?: (file: string, data: string | Buffer) => void }} options
+ * @param {{ outDir: string, baselineFile?: string, write?: (file: string, data: string | Buffer) => void, clearRecord?: (dir: string) => void, readRecord?: (dir: string) => object | null }} options
  */
-export function convertExport(envelope, { outDir, baselineFile = "baseline.json", write = defaultWrite } = {}) {
+export function convertExport(envelope, { outDir, baselineFile = "baseline.json", write = defaultWrite, clearRecord = clearDeliveryRecord, readRecord = readDeliveryRecord } = {}) {
   const problems = [];
   const course = envelope?.course?.course;
   if (envelope?.exportFormat !== "a2-content-export/v1" || envelope?.scope !== "course" || !course) {
     return { ok: false, problems: ["this is not a course export (a2-content-export/v1 with scope \"course\")"] };
+  }
+  // 2026-12-01: a file the skill made (it carries `provenance`; the platform's export never does) has
+  // the versions it was built from, not the ones the platform holds after importing it. Unpacking it
+  // would also clear the delivery record — the one thing that knew the copy was behind.
+  if (envelope.provenance) {
+    return { ok: false, problems: ["this is a file the skill delivered, not the platform's export — after it was imported, the platform's versions moved on. Ask the author for a fresh export: Innholdsforvaltning → Kurs → «Eksporter»"] };
+  }
+  // A delivery recorded in this folder is newer than this export: the export is from before the
+  // import, so it is behind too. Only an export made after the delivery replaces the record.
+  const record = readRecord(outDir);
+  if (record) {
+    const exportedAt = Date.parse(envelope.exportedAt ?? "");
+    const deliveredAt = Date.parse(record.deliveredAt ?? "");
+    if (!(exportedAt > deliveredAt)) {
+      return { ok: false, problems: [`this export (${envelope.exportedAt ?? "no date"}) is not newer than the course file delivered from ${outDir} (${record.deliveredAt ?? "no date"}) — if that file was imported, ask the author for a fresh export; if it was not, keep working in ${outDir}`] };
+    }
   }
   const items = [...(course.items ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
   if (items.length === 0) problems.push("the course has no items");
@@ -258,6 +275,8 @@ export function convertExport(envelope, { outDir, baselineFile = "baseline.json"
   put("course-state.json", `${JSON.stringify(state, null, 2)}\n`);
   put("changes.json", `${JSON.stringify(changes, null, 2)}\n`);
   put(baselineFile, `${JSON.stringify(envelope, null, 2)}\n`);
+  // A fresh export is what the platform holds now: a delivery recorded in this folder is behind it.
+  clearRecord(outDir);
   return { ok: true, problems: [], pkg, state, changes, files, primaryLanguage, courseRef };
 }
 

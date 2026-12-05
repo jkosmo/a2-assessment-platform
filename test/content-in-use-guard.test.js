@@ -73,8 +73,8 @@ const LESERE = {
       + "Deltakersiden, ikke «hvilke kurs bruker elementet».",
   },
   "modules/course/courseCommands.ts": {
-    count: 1,
-    reason: "setCourseModules leser seksjonsradene i ETT kurs for å bevare dem gjennom en omskriving. Kursets eget innhold.",
+    count: 2,
+    reason: "setCourseModules leser seksjonsradene i ETT kurs for å bevare dem gjennom en omskriving; relinkItemThreads (2.192.0) leser ETT kurs' nye rader for å gi trådene elementet tilbake. Kursets eget innhold.",
   },
   "modules/course/courseRepository.ts": {
     count: 9,
@@ -85,10 +85,12 @@ const LESERE = {
       + "kurs som ikke er arkivert og har seksjonen, for å sjekke om lesingen teller i alle). Deltakersiden, ikke «i bruk».",
   },
   "modules/course/courseVersioning.ts": {
-    count: 2,
+    count: 3,
     reason:
       "#934: findAffectedCourses og applyMinorVersionToCoursesContaining — hvilke kurs som får ny versjon når et element går live. "
-      + "Også arkiverte og avpubliserte kurs som har vært ute, med vilje: de har kursbevis, og skal ha riktig versjon når de gjenopprettes.",
+      + "Også arkiverte og avpubliserte kurs som har vært ute, med vilje: de har kursbevis, og skal ha riktig versjon når de gjenopprettes. "
+      + "#1140 etappe 3a: findModuleCourseReach — samme spørsmål for en modul, delt i alle kurs med modulen og kursene på linja "
+      + "(applyMinorVersionToCoursesContaining og tallene i modulsidas dialog).",
   },
   "modules/course/enrollmentService.ts": {
     count: 3,
@@ -533,6 +535,8 @@ describe("#1149: «hvilke kurs bruker dette elementet» svares i contentLifecycl
       "modules/course/courseArchivePreview.ts",
       // #1168: forhåndsvisningen av «Arkiver» for en modul (`GET …/modules/:id/archive-preview`), den samme regelen som sperren.
       "routes/adminContent.ts",
+      // #1168: det samme for en seksjon (`GET …/sections/:id/archive-preview`).
+      "routes/adminSections.ts",
     ]);
     // Importen og forhåndsvisningen spør regelen, ikke kursene alene (som ikke ser utkastene).
     for (const rel of users) {

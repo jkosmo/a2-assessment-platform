@@ -65,6 +65,10 @@ export default defineConfig({
       "test/environment-identifier-guard.test.js",
       // #934 skive 3: nekter en ny vei som skriver kursets versjon utenom applyCourseVersionChange.
       "test/course-version-write-guard.test.js",
+      // #1177: nekter en ny vei som lager en modulversjon uten tekst, eller skriver modulens tekst uten å speile.
+      "test/module-version-text-guard.test.js",
+      // #1179: nekter en ny vei som deler ut et versjonsnummer for en seksjon uten nextSectionVersionNo.
+      "test/section-version-number-guard.test.js",
       // #934 skive 4a: nekter en skriving til innholdstabellene uten innholdslåsen.
       "test/content-lock-write-guard.test.js",
       // #958: nekter en niende kaller som går utenom de to navngitte dørene.
@@ -90,6 +94,8 @@ export default defineConfig({
       "test/content-in-use-guard.test.js",
       // #1151: hvert skrivested til et kurs, en modul eller en seksjon har vakta mot arkivert, eller et begrunnet unntak.
       "test/archived-is-readonly-guard.test.js",
+      // #1153: copiedFromId settes bare når raden lages.
+      "test/copied-from-writer-guard.test.js",
       // #1156: nekter en ny leser av CourseSectionRead utenom findSectionReadCredit og de navngitte unntakene.
       "test/section-read-reader-guard.test.js",
     ],

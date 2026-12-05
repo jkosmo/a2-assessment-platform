@@ -6,6 +6,7 @@ import { parseAnswerKey, questionTypeOf } from "../assessment/mcqQuestionTypes.j
 import { getAssessmentRules } from "../../config/assessmentRules.js";
 import { getReportingAnalyticsConfig } from "../../config/reportingAnalytics.js";
 import { reportingRepository } from "../../repositories/reportingRepository.js";
+import { publishedModuleTitle } from "../content/moduleTitle.js";
 import { normalizeFilters, round2 } from "./csvExport.js";
 import type { ReportFilters } from "./types.js";
 
@@ -100,7 +101,7 @@ export async function getMcqQualityReport(filters: ReportFilters, locale: Suppor
   for (const response of responses) {
     const existing = perQuestion.get(response.questionId) ?? {
       moduleId: response.question.module.id,
-      moduleTitle: localizeContentText(locale, response.question.module.title) ?? response.question.module.title,
+      moduleTitle: localizeContentText(locale, publishedModuleTitle(response.question.module)) ?? publishedModuleTitle(response.question.module),
       // #1027: samme felt som `courses.ts` lokaliserer tre steder. Her gikk det rått ut som
       // lagringsformatet — i den SAMME raden der tittelen ble lokalisert riktig. En rapport med
       // norsk tittel og en JSON-blob i nivåkolonnen er verre enn to engelske felt.

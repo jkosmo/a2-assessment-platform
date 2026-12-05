@@ -259,8 +259,22 @@ const rows: Row[] = [
     },
   },
   { name: "kurs: publiser", kind: "COURSE", code: "course_archived", call: (id) => post(K(id, "/publish")) },
-  { name: "kurs: publiser nye versjoner", kind: "COURSE", code: "course_archived", call: (id) => post(K(id, "/publish-pending"), { versionIds: [] }) },
-  { name: "kurs: publiser nye versjoner med svar per kurs", kind: "COURSE", code: "course_archived", call: (id) => post(K(id, "/publish-pending-versioned"), { versionIds: [], expectedCourseIds: [] }) },
+  {
+    // #1140 etappe 3b: «Publiser nye versjoner» er kursets ene «Publiser», uten utkast (de to gamle rutene svarer 409 client_outdated).
+    name: "kurs: publiser nye versjoner (kursets «Publiser» uten utkast)", kind: "COURSE", code: "course_archived",
+    prepareActive: async (id) => {
+      await ok(post(K(id, "/publish")), "publiser kontroll");
+      const sectionId = sharedSection.get(id)!;
+      const newest = await prisma.courseSectionVersion.aggregate({ where: { sectionId }, _max: { versionNo: true } });
+      await prisma.courseSectionVersion.create({ data: { sectionId, versionNo: (newest._max.versionNo ?? 0) + 1, bodyMarkdown: JSON.stringify(L("Ny tekst.")) } });
+    },
+    call: async (id) => {
+      const detail = await get(K(id));
+      const versionIds = ((detail.body.course?.newVersions?.items ?? []) as Array<{ versionId: string }>).map((item) => item.versionId);
+      const revision = (await prisma.course.findUniqueOrThrow({ where: { id }, select: { contentRevision: true } })).contentRevision;
+      return post(K(id, "/draft/publish"), { loaded: { expectedRevision: revision }, versionIds });
+    },
+  },
   {
     name: "kurs: avpubliser", kind: "COURSE", code: "course_archived",
     prepareActive: async (id) => { await ok(post(K(id, "/publish")), "publiser kontroll"); },
@@ -355,9 +369,12 @@ describe("#1151 arkivert er urørlig: hvert kall mot et arkivert element avvises
     const { moduleVersionId } = await moduleParts(module);
     await ok(post(M(module, "/archive")), "arkiver");
     await expect(publishModuleVersion(module, moduleVersionId, ADMIN["x-user-id"]!)).rejects.toMatchObject({ code: "module_archived" });
-    // Hovedversjon med et kursett som ikke stemmer: svaret er «arkivert», før kursene sammenlignes.
-    await expect(publishModuleVersioned(module, moduleVersionId, { userId: ADMIN["x-user-id"]!, roles: ["ADMINISTRATOR"] }, { moduleVersion: "major", expectedCourseIds: ["finnes-ikke"] }))
+    // Hovedversjon: svaret er «arkivert» (#1140 etappe 3a: modulsida sender bare valget for modulen).
+    await expect(publishModuleVersioned(module, moduleVersionId, { userId: ADMIN["x-user-id"]!, roles: ["ADMINISTRATOR"] }, { moduleVersion: "major" }))
       .rejects.toMatchObject({ code: "module_archived" });
+    // En gammel side med kursettet får «last siden på nytt» før låsen; den nye siden får så «arkivert». Ingenting skrives.
+    await expect(publishModuleVersioned(module, moduleVersionId, { userId: ADMIN["x-user-id"]!, roles: ["ADMINISTRATOR"] }, { moduleVersion: "major", expectedCourseIds: ["finnes-ikke"] }))
+      .rejects.toMatchObject({ code: "client_outdated" });
     expect((await prisma.module.findUniqueOrThrow({ where: { id: module }, select: { activeVersionId: true } })).activeVersionId).toBeNull();
   });
 

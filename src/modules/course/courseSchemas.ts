@@ -24,10 +24,14 @@ export const courseBodySchema = z.object({
   themeIds: z.array(z.string().min(1)).max(100).optional(),
 });
 
-/** Kursets elementliste: moduler og seksjoner om hverandre, i rekkefølge (#486/B2). */
+/**
+ * Kursets elementliste: moduler og seksjoner om hverandre, i rekkefølge (#486/B2).
+ * #1140 etappe 3b: `shownMajor` på en modul er hovedversjonen kurset skal stå på («Ta i bruk»). Utelatt = som nå. Regelen (bare
+ * opp, ikke høyere enn den nyeste publiserte) håndheves der lista skrives (`writeCourseItemRows`) og der utkastet lagres.
+ */
 export const courseItemListSchema = z.array(
   z.discriminatedUnion("type", [
-    z.object({ type: z.literal("MODULE"), moduleId: z.string().min(1), discussionsEnabled: z.boolean().optional() }),
+    z.object({ type: z.literal("MODULE"), moduleId: z.string().min(1), discussionsEnabled: z.boolean().optional(), shownMajor: z.number().int().min(1).max(10000).optional() }),
     z.object({ type: z.literal("SECTION"), sectionId: z.string().min(1), discussionsEnabled: z.boolean().optional() }),
   ]),
 );

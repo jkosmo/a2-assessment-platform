@@ -56,6 +56,8 @@ export const auditActions = {
     // from an author editing — knowing which version it was copied from is the only way to read
     // the history correctly afterwards.
     moduleVersionRestored: "module_version_restored",
+    // #1179: «Forkast utkast».
+    moduleDraftDiscarded: "module_draft_discarded",
     // #1062: spørsmål lagt til banken (ny MCQSetVersion + ny modulversjon, ikke publisert).
     mcqQuestionsAppended: "mcq_questions_appended",
     calibrationThresholdsPublished: "calibration_thresholds_published",
@@ -103,6 +105,9 @@ export const auditActions = {
   },
   course: {
     created: "course_created",
+    // #1169 skive 4b: «Dupliser kurs» — et nytt kurs med de samme modulene og seksjonene. Opprettelsen og elementene spores som
+    // `created` og `itemsUpdated` (i samme transaksjon); denne sier hvilket kurs det er en kopi av.
+    duplicated: "course_duplicated",
     // #805: course metadata edits (title/description/level/policy/discussions) had no audit trail.
     updated: "course_updated",
     // AA-5 (#653): item-sekvensen er en write i agent-orkestreringen og må være sporbar.
@@ -138,6 +143,8 @@ export const auditActions = {
   section: {
     created: "section_created",
     published: "section_published",
+    // #1179: «Forkast utkast».
+    draftDiscarded: "section_draft_discarded",
     unpublished: "section_unpublished",
     archived: "section_archived",
     restored: "section_restored",
@@ -267,6 +274,11 @@ export type AuditMetadataByAction = {
     moduleVersionId: string;
     sourceModuleVersionId: string;
     sourceVersionNo: number;
+  }>;
+  [auditActions.adminContent.moduleDraftDiscarded]: EventMetadata<{
+    moduleId: string;
+    discardedVersionNos: number[];
+    keptVersionNo: number;
   }>;
   [auditActions.adminContent.mcqQuestionsAppended]: EventMetadata<{
     moduleId: string;
@@ -410,6 +422,7 @@ export type AuditMetadataByAction = {
   [auditActions.agentAuthoring.tokenIssued]: EventMetadata<{ tokenId: string; expiresAt: string }>;
   [auditActions.agentAuthoring.tokenRevoked]: EventMetadata<{ tokenId: string }>;
   [auditActions.course.created]: EventMetadata<{ courseId: string }>;
+  [auditActions.course.duplicated]: EventMetadata<{ courseId: string; sourceCourseId: string; itemCount: number }>;
   [auditActions.course.updated]: EventMetadata<{ courseId: string; changedFields: string[] }>;
   [auditActions.course.itemsUpdated]: EventMetadata<{ courseId: string; itemCount: number }>;
   [auditActions.course.draftSaved]: EventMetadata<{ courseId: string; draftId: string; revision: number; created: boolean }>;
@@ -440,6 +453,7 @@ export type AuditMetadataByAction = {
     heldBackByTranslationGate: boolean;
   }>;
   [auditActions.section.published]: EventMetadata<{ sectionId: string }>;
+  [auditActions.section.draftDiscarded]: EventMetadata<{ sectionId: string; discardedVersionNos: number[]; keptVersionNo: number }>;
   [auditActions.section.unpublished]: EventMetadata<{ sectionId: string }>;
   [auditActions.section.archived]: EventMetadata<{ sectionId: string }>;
   [auditActions.section.restored]: EventMetadata<{ sectionId: string }>;

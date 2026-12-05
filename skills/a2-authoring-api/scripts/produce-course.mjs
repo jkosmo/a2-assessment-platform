@@ -29,6 +29,11 @@
 //   changes        unchanged is unchanged: every element the change list calls "unchanged" is
 //                  word for word as in the export it came from; "changed" differs; "new" has no
 //                  origin; "removed" is gone                        (needs --changes, #1095)
+//                  Also stops a SECOND course file from the same folder: once a course file is
+//                  delivered (new or update), more changes go through a fresh export of the course
+//                  (adjust-course.md), or --not-imported when the author says the first file was
+//                  never imported. The record lives beside the package; adjust-from-export.mjs clears
+//                  it when it unpacks a newer export (delivery-record.mjs).
 //   import file    built, written, read back, validated against the import's own rules
 //
 // A package without a course object gives one import file per section and module instead.
@@ -53,8 +58,11 @@ import { checkObjectiveMap } from "./objective-map-check.mjs";
 import { SVG_MIME, checkAssets, readCourseState, resolvePackageAssets } from "./package-assets.mjs";
 import { checkSlideCoverage, countForms, readDeck } from "./slide-coverage.mjs";
 import { synthesizeStandaloneEnvelopes } from "./synthesize-envelopes.mjs";
+import { DELIVERED_MARKER, insideSkill, readDeliveryRecord } from "./delivery-record.mjs";
 
 const PACKAGE_FORMAT = "a2-authoring-package/v1";
+// The record of a course file delivered from this working folder (beside the import file).
+export { DELIVERED_MARKER };
 const CLIENT_REF = /^[a-z0-9-]{1,64}$/;
 const NOT_PROSE = new Set(["contentBase64", "filename", "mimeType", "sourceId", "sizeBytes"]);
 // Where the author uploads each kind of file, as the admin UI names it.
@@ -1035,11 +1043,51 @@ function readJson(file, what, problems) {
  * @param {{ packageFile: string, outFile?: string, stateFile?: string, slidesFile?: string, deckDir?: string, packageOut?: string, changesFile?: string, now?: Date }} options
  * @returns {Promise<{ ok: boolean, checks: Array<{ name: string, status: "ok" | "fail" | "skipped", summary: string, details: string[] }>, files: Array<{ file: string, importAt: string }> }>}
  */
-export async function produceCourse({ packageFile, outFile, stateFile, slidesFile, deckDir, packageOut, changesFile, now = new Date() }) {
+/** The check that stops a second course file from a folder that already delivered one. */
+function deliveredAgain(record, update) {
+  const kind = record.kind === "update" ? "an update" : record.kind === "new" ? "a new course" : "a course file";
+  const delivered = `${kind} delivered from this working copy ${record.deliveredAt ?? "earlier"}${record.title ? ` («${record.title}»)` : ""}${record.file ? `: ${record.file}` : ""}`;
+  const ask = "ask the author whether they imported that file — do not answer this yourself, only the author knows";
+  const notImported = "not imported, or not yet handed to the author: run again with --not-imported; give the author only the new file";
+  if (update) {
+    return {
+      name: "changes",
+      status: "fail",
+      summary: "a course file was already delivered from this working copy — if it was imported, this file carries the versions from before it, and the platform refuses it as out of date («utdatert»)",
+      details: [
+        delivered,
+        ask,
+        "imported: ask for a fresh export (Innholdsforvaltning → Kurs → «Eksporter»), run adjust-from-export.mjs into a NEW folder, and carry over only the changes made since that delivery (workflows/adjust-course.md, «out of date»)",
+        notImported,
+      ],
+    };
+  }
+  return {
+    name: "changes",
+    status: "fail",
+    summary: "a course file was already delivered from this working copy — if it was imported, a second file without origin makes a second course",
+    details: [
+      delivered,
+      ask,
+      "imported: ask for the course's export (Innholdsforvaltning → Kurs → «Eksporter») and follow workflows/adjust-course.md — the export carries the ids that make the import update the course",
+      notImported,
+      "a different course than the one named above: build it in its own folder (work/<other-course>/package.json), not in this one",
+    ],
+  };
+}
+
+export async function produceCourse({ packageFile, outFile, stateFile, slidesFile, deckDir, packageOut, changesFile, notImported = false, now = new Date() }) {
   const checks = [];
   const files = [];
   const unreadable = [];
   const baseDir = path.dirname(packageFile);
+  // Where a course file's delivery is recorded: beside the package — the working copy is what goes
+  // stale after an import, wherever the import file was written. The skill's own examples are not a
+  // working copy and get no record.
+  const courseFile = outFile ?? path.join(baseDir, "course-import.json");
+  const recordDelivery = !insideSkill(packageFile);
+  const deliveredMarker = path.join(baseDir, DELIVERED_MARKER);
+  const earlierDelivery = recordDelivery ? readDeliveryRecord(baseDir) : null;
 
   const source = readJson(packageFile, "the package", unreadable);
   if (!source) {
@@ -1132,8 +1180,18 @@ export async function produceCourse({ packageFile, outFile, stateFile, slidesFil
     checks.push(changes && baseline ? checkChanges(changes, baseline, pkg) : { name: "changes", status: "fail", summary: "not read", details: problems });
     isUpdate = Boolean(course?.origin?.courseId);
     if (changes && !isUpdate) checks.push({ name: "changes", status: "fail", summary: "the course object has no origin", details: ["a change list only makes sense for a course made from the platform's export (scripts/adjust-from-export.mjs)"] });
+    // 2026-12-01, same evening: an update was delivered and imported, then "developed further" from the
+    // same working copy. The copy still carried the export's versions, so the platform refused the
+    // next file as out of date. Stop it here, before the author has a file the platform will refuse.
+    if (isUpdate && earlierDelivery && !notImported) checks.push(deliveredAgain(earlierDelivery, true));
   } else if (course?.origin?.courseId) {
     checks.push({ name: "changes", status: "fail", summary: "NOT RUN — the course carries an origin (it is an update) but no --changes file was given", details: ["run with --changes work/changes.json so that unchanged is unchanged"] });
+  } else if (course && earlierDelivery && !notImported) {
+    // 2026-12-01: a course delivered once, then "developed further" in the same conversation from the
+    // skill's own working copy, came back as a SECOND course — the copy has no `origin`, so the
+    // platform cannot know it is the same one. Asking for the export was a rule the model could skip;
+    // this stops the file instead.
+    checks.push(deliveredAgain(earlierDelivery, false));
   } else {
     checks.push({ name: "changes", status: "skipped", summary: "not run — no --changes file (only a course adjusted from the platform's export has one)", details: [] });
   }
@@ -1164,7 +1222,7 @@ export async function produceCourse({ packageFile, outFile, stateFile, slidesFil
 
   try {
     if (course) {
-      const file = outFile ?? path.join(baseDir, "course-import.json");
+      const file = courseFile;
       const integrity = master
         ? (parsed) => {
             const items = [...(parsed?.course?.course?.items ?? [])].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
@@ -1194,6 +1252,16 @@ export async function produceCourse({ packageFile, outFile, stateFile, slidesFil
     fileCheck.details.push(`${packageOut}: the package with every picture attached, for the API route`);
   }
   if (fileCheck.status === "fail") for (const entry of files.splice(0)) rmSync(entry.file, { force: true });
+  // A course file delivered — new or update: record it, so a later file from this folder is neither a
+  // second course nor an update built on versions the first one replaced.
+  if (fileCheck.status === "ok" && course && recordDelivery) {
+    const title = course.payload?.course?.title ?? course.payload?.title;
+    writeFileSync(
+      deliveredMarker,
+      `${JSON.stringify({ kind: isUpdate ? "update" : "new", deliveredAt: now.toISOString(), title: typeof title === "string" ? title : title?.[primary] ?? null, file: courseFile }, null, 2)}\n`,
+      "utf8",
+    );
+  }
   fileCheck.summary = fileCheck.status === "ok" ? `${files.length} file(s) written, read back and validated` : "NOT DELIVERABLE";
   checks.push(fileCheck);
   return { ok: fileCheck.status === "ok", checks, files };
@@ -1226,7 +1294,9 @@ function parseArgs(argv) {
   const names = { "--out": "outFile", "--state": "stateFile", "--slides": "slidesFile", "--deck": "deckDir", "--package-out": "packageOut", "--changes": "changesFile" };
   for (let i = 0; i < argv.length; i += 1) {
     const name = names[argv[i]];
-    if (name) {
+    if (argv[i] === "--not-imported") {
+      args.notImported = true;
+    } else if (name) {
       args[name] = argv[i + 1];
       i += 1;
     } else if (argv[i].startsWith("--") || args.packageFile) {
@@ -1246,7 +1316,8 @@ if (isMain) {
     console.error(error instanceof Error ? error.message : error);
     console.error(
       "usage: node scripts/produce-course.mjs work/package.json [--out course.json] [--state work/course-state.json]\n" +
-        "       [--slides work/treatment.json] [--deck work/deck] [--package-out work/package.complete.json] [--changes work/changes.json]",
+        "       [--slides work/treatment.json] [--deck work/deck] [--package-out work/package.complete.json] [--changes work/changes.json]\n" +
+        "       [--not-imported]   (only when the author says the course file delivered earlier was NOT imported)",
     );
     process.exit(2);
   }

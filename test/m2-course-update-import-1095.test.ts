@@ -381,6 +381,13 @@ describe("#1095 oppdatere et publisert kurs fra en eksportfil", () => {
     }
     const byttet = svar.body.summary.replacedUnownedIds as Array<{ type: string; oldId: string; newId: string; oldArchived: boolean }>;
     expect(byttet.map((b) => [b.type, b.oldId, b.oldArchived])).toEqual([["SECTION", adminsSeksjon, true], ["SECTION", deltSeksjon, false], ["MODULE", adminsModul, true], ["SECTION", tittelSeksjon, true], ["SECTION", adminsUtkastId, true]]);
+    // #1153 (avgjørelse 5): hver kopi som erstatter en annens element, er koblet til elementet den erstattet.
+    for (const b of byttet) {
+      const rad = b.type === "MODULE"
+        ? await prisma.module.findUniqueOrThrow({ where: { id: b.newId }, select: { copiedFromId: true } })
+        : await prisma.courseSection.findUniqueOrThrow({ where: { id: b.newId }, select: { copiedFromId: true } });
+      expect(rad.copiedFromId, `${b.type} ${b.newId}`).toBe(b.oldId);
+    }
     // #1163: kopien av seksjonen der bare tittelen endret seg — v1 er det deltakerne så (med den gamle tittelen, aktiv), v2 fila.
     const tittelKopi = await prisma.courseSection.findUniqueOrThrow({ where: { id: byttet[3]!.newId }, select: { activeVersion: { select: { versionNo: true, title: true } }, versions: { orderBy: { versionNo: "asc" }, select: { title: true, publishedAt: true } } } });
     expect(tittelKopi.activeVersion?.versionNo).toBe(1);
@@ -507,6 +514,22 @@ describe("#1095 oppdatere et publisert kurs fra en eksportfil", () => {
     expect(JSON.stringify(passerIkke.body)).toContain("does not match this course");
     // Ingenting ble skrevet: like mange versjoner på første seksjon som før.
     expect(await prisma.courseSectionVersion.count({ where: { sectionId: s1 } })).toBe(versjonerFoer);
+  });
+
+  it("#1177 skive 2: bare modulens tittel endret i fila er en endring for forfatterens egen modul — ny versjon med tittelen", async () => {
+    const ut = await request(app).get(`/api/admin/content/courses/${courseId}/export-package`).set(admin);
+    expect(ut.status).toBe(200);
+    const fil = JSON.parse(JSON.stringify(ut.body.envelope ?? ut.body));
+    const modulItem = (fil.course.course.items as Array<any>).find((it) => it.type === "MODULE");
+    const nyTittel = tre(`Testen omdøpt ${stempel}`);
+    modulItem.module.module.title = nyTittel;
+    const før = await prisma.moduleVersion.count({ where: { moduleId: m1 } });
+    const svar = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: fil, mode: "updateExisting", targetId: courseId });
+    expect(svar.status, JSON.stringify(svar.body).slice(0, 400)).toBe(201);
+    expect(svar.body.summary.unchangedIds).not.toContain(m1);
+    expect(await prisma.moduleVersion.count({ where: { moduleId: m1 } })).toBe(før + 1);
+    const nyeste = await prisma.moduleVersion.findFirstOrThrow({ where: { moduleId: m1 }, orderBy: { versionNo: "desc" }, select: { title: true } });
+    expect(JSON.parse(nyeste.title ?? "null")).toEqual(nyTittel);
   });
 
   it("en fil uten identiteter importeres som nytt kurs, som før", async () => {
