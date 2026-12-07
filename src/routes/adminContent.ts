@@ -4,6 +4,7 @@ import { prisma } from "../db/prisma.js";
 import { localizeContentText } from "../i18n/content.js";
 import { findCopyDetail } from "../modules/content/copiedFrom.js";
 import { findModuleCourseReach } from "../modules/course/courseVersioning.js";
+import { findModuleMajorNoticeTargets } from "../modules/course/moduleMajorNotice.js";
 import { countCurrentModulePasses, hasValidModulePass } from "../modules/course/moduleCredit.js";
 import { publishModuleVersioned } from "../modules/course/versionedPublishService.js";
 import { z } from "zod";
@@ -1223,6 +1224,13 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
       textOnly: await isTextOnlyChange(prisma, request.params.moduleId, request.params.moduleVersionId),
       coursesWithModule: reach.withModule.length,
       coursesOnLine: reach.onLine.length,
+      // #1140 etappe 3c: kursene som får beskjed om en hovedversjon («Eierne av N kurs får beskjed»). SAMME utvalg som radene for
+      // e-posten (`findModuleMajorNoticeTargets`): ikke arkivert, står på en eldre hovedversjon, og har en eier utenom deg.
+      coursesNotified: (await findModuleMajorNoticeTargets(prisma, {
+        moduleId: request.params.moduleId,
+        major: (highest._max.versionMajor ?? 0) + 1,
+        publisherId: actorId,
+      })).length,
       // Tom i én utrulling (fjernes i 3d): uten feltet faller en gammel fane tilbake til den gamle ruta og publiserer mindre uten
       // å spørre. Med en tom liste spør den, og et svar per kurs gir `409 client_outdated`.
       courses: [],

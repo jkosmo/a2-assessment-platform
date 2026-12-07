@@ -10,6 +10,7 @@ import { EntraUserSyncMonitor } from "./modules/orgSync/EntraUserSyncMonitor.js"
 import { CourseReminderMonitor } from "./modules/course/CourseReminderMonitor.js";
 import { CourseMajorEmailMonitor } from "./modules/course/CourseMajorEmailMonitor.js";
 import { CourseAssignmentEmailMonitor } from "./modules/course/CourseAssignmentEmailMonitor.js";
+import { ModuleMajorNoticeMonitor } from "./modules/course/ModuleMajorNoticeMonitor.js";
 import { WeeklyDigestMonitor } from "./modules/weeklyDigest/WeeklyDigestMonitor.js";
 import { ArchivedContentRetentionMonitor } from "./modules/content/ArchivedContentRetentionMonitor.js";
 import { ModuleVersionTextRefillMonitor } from "./modules/content/ModuleVersionTextRefillMonitor.js";
@@ -41,6 +42,8 @@ const courseReminderMonitor = startWorkers ? new CourseReminderMonitor() : null;
 const courseMajorEmailMonitor = startWorkers ? new CourseMajorEmailMonitor() : null;
 // #1142: e-post når en deltaker får nye kurs. Går hvert minutt når varselkanalen er på; ingen egen bryter.
 const courseAssignmentEmailMonitor = startWorkers ? new CourseAssignmentEmailMonitor() : null;
+// #1140 etappe 3c: e-post til kurseierne om en ny hovedversjon av en modul. Går når varselkanalen er på; høyst én per 20 min.
+const moduleMajorNoticeMonitor = startWorkers ? new ModuleMajorNoticeMonitor() : null;
 // #1139: den ukentlige e-posten. Av med mindre WEEKLY_EMAIL_ENABLED=true.
 const weeklyDigestMonitor = startWorkers ? new WeeklyDigestMonitor() : null;
 // #1152 4c: sletter arkivert innhold om natten (02–05) når seks måneder er gått. Nødstopp: PlatformConfig-raden, ingen omstart.
@@ -58,6 +61,7 @@ const backgroundMonitors = [
   courseReminderMonitor,
   courseMajorEmailMonitor,
   courseAssignmentEmailMonitor,
+  moduleMajorNoticeMonitor,
   weeklyDigestMonitor,
   archivedContentRetentionMonitor,
   moduleVersionTextRefillMonitor,
@@ -179,6 +183,7 @@ async function startServer() {
       courseReminderMonitor,
       courseMajorEmailMonitor,
       courseAssignmentEmailMonitor,
+      moduleMajorNoticeMonitor,
       weeklyDigestMonitor,
       archivedContentRetentionMonitor,
       moduleVersionTextRefillMonitor,

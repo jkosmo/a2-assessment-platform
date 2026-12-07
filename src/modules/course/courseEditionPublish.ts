@@ -133,7 +133,7 @@ export async function publishCourseEdition(input: {
     const plan = versions.items.map((item) => (item.type === "SECTION"
       ? { type: "SECTION" as const, id: item.id }
       : { type: "MODULE" as const, id: item.id, versionId: item.versionId as string }));
-    const published = await publishEditionItems(tx, plan, actorId, courseKind);
+    const published = await publishEditionItems(tx, plan, actorId, courseKind, courseId);
 
     // 4. Utkastets felt, tema og liste (med «Ta i bruk»), uten å røre versjonen. Uten utkast tas bare telleren.
     let written: Awaited<ReturnType<typeof writeCourseEditionFields>> | null = null;

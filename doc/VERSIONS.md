@@ -2,6 +2,168 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.210.0 - 2026-12-07
+
+**#1140 etappe 3c: beskjed til kurseierne om en ny hovedversjon, og «Publiser kurs» med samme regel for andres innhold som
+kursets «Publiser».** Plan: `doc/design/PLAN_1140_E3.md`, punkt 5. Regelendringen er avgjort av produkteier 2026-12-07 («OK» på
+anbefalingen etter QA-porten for 2.209.0), og står i `doc/DECISIONS.md` («Uferdig innhold stopper kurset …», punkt 3).
+
+> **Prod kan nå få 3a–3c samlet** (2.207.0–2.210.0), en kveld, som planen sier. Til 3d gjenstår: feltet `shownModuleMajor`
+> påkrevd (fylles først), null-grenen og hurtigveien i deltakerregelen ut, de gamle rutene (`publish-pending`,
+> `publish-pending-versioned`) og `courses: []` i modulsidas forhåndsvisning ut, og gamle tester, tekster og dokumentasjon
+> slettet. 3d kan først rulles ut når 3a–3c har vært i prod én utrulling.
+
+- **«Publiser kurs» følger kursets «Publiser» for andres innhold** (regelendringen). Gjelder et kurs som ikke er publisert
+  (kaskaden, regel I1), for en fagansvarlig. En administrator eier alt og tar alt med, som før.
+  - En modul en kollega eier og som aldri er publisert, stopper: eieren bestemmer når den går ut. Forhåndsvisningen viser den som
+    sperret (`publishable: false`, grunnen `item_not_owned` først) før trykket, i den sperrede dialogen fra 2.209.0, med teksten
+    «Ikke publisert, og eies av andre. Eieren må publisere den, eller du tar den ut av kurset før du publiserer.» og lenken
+    «Åpne modulen». Sender noen likevel, sier tjeneren nei med `422 course_publish_blocked_by_items` (samme form som dialogen
+    kjenner), og ingenting er publisert.
+  - En seksjon en kollega eier og som aldri er publisert, publiseres ikke og stopper ikke (`staysHidden: true`), som i kursets
+    «Publiser» fra 2.181.5. Dialogen sier at den ikke publiseres med kurset, og at deltakerne ikke ser den før eieren publiserer
+    den. Står bare slike seksjoner igjen, er `allPublished` sann og kurset publiseres rett (uten kaskaden).
+  - Arkivert eller borte stopper som før, uansett eier.
+  - Regelen bor i `applyCascadeOwnership` (coursePublishService.ts), brukt i forhåndsvisningen og på nytt under låsen.
+- **Merket «Ny hovedversjon» i kurslista** (planens punkt 5). `GET /courses` har `newerModuleMajors`: hvor mange moduler i kurset
+  som har en nyere publisert hovedversjon enn kurset står på (`countModulesBehindPerCourse`, samme regel som raden i kursbyggeren,
+  som hadde merket og «Ta i bruk» fra 3b). Bare for kurs du forvalter og som ikke er arkivert. Verktøytipset (og skjermleseren)
+  sier hva du skal gjøre: åpne kurset og trykk «Ta i bruk» på raden.
+- **E-post til kursets eiere** (planens punkt 5). En ny hovedversjon (2 eller høyere) av en modul gir én rad per kurs og eier i
+  ny tabell `ModuleMajorNotice`, i samme transaksjon som publiseringen, med unik nøkkel `(kurs, modul, hovedversjon, eier)`.
+  - Hvem (`findModuleMajorNoticeTargets`, ett utvalg): kursene som har modulen, ikke er arkivert og står på en lavere
+    hovedversjon; eierne utenom den som publiserte, og bare de som kan nås. Kurset som tar versjonen i bruk i samme publisering
+    (kursets «Publiser»/«Publiser kurs» med svaret hoved), er unntatt.
+  - Veiene inn: bare `publishModuleVersion` lager radene, og bare to veier gir en ny hovedversjon der: modulsida med svaret hoved
+    og kursets «Publiser»/«Publiser kurs» med svaret hoved. Import med `autoPublish`, kalibreringen og gjenopprettingen gir alltid
+    mindre. Vakt: `test/module-major-notice-write-guard.test.js` (eneste skriver og eneste kaller).
+  - Workeren sender (`ModuleMajorNoticeMonitor` hvert minutt når varselkanalen er på, utboksen `module_major_notice`), og sjekker
+    raden på nytt rett før sendingen (kurset arkivert eller borte, modulen tatt ut, versjonen tatt i bruk, en nyere
+    hovedversjon, ikke lenger eier, kan ikke nås → `skipped` med grunn).
+  - **Én e-post per kurs og eier** (QA-porten: kurs P og Q som deler to moduler, P publisert med svaret hoved, ga eieren av Q
+    to e-poster med 20 minutters mellomrom). Rett før sendingen ser behandleren etter de andre ventende radene for samme kurs
+    og eier. Hver sjekkes for seg med samme regel: den som ikke skal sendes, hoppes over med sin egen grunn; resten blir med i
+    e-posten og settes `skipped` med grunnen `bundled` og `bundledIntoId` (ny kolonne) = raden som sendes, i samme transaksjon
+    som raden tas. E-posten har emnet «Nye hovedversjoner av N moduler i kurset …» og én linje per modul, på tre språk.
+    Skal raden som sendes, selv ikke sendes (for eksempel tatt i bruk), går ingen e-post, og de andre venter på jobben. Går
+    e-posten ikke (feil, kanalen av, struping, lenkesperren), venter de sammenslåtte radene igjen; er den `uncertain`, blir de
+    stående, så ingen modul sendes to ganger.
+  - **To runder samtidig** (to workere, eller en runde som drøyer): køplassen tas under en rådgivende lås
+    (`MODULE_MAJOR_NOTICE_QUEUE_LOCK_KEY` = 1140301), og avstanden sjekkes på nytt under låsen. Før kunne to runder legge to
+    e-poster i køen. Låsen gjelder bare køplassen, ikke resten av runden.
+  - **ACS-struping (429)** også etter sendingens tre forsøk: raden går tilbake til `waiting` med grunnen `throttled`, ikke
+    `failed`, og jobben tar den igjen når avstanden er gått (`queuedAt` beholdes, så den regnes fra forsøket). Utboksen prøver
+    ikke igjen straks, heller ikke før siste forsøk: kvoten er brukt opp, og et nytt forsøk om sekunder ville bare bli strupet
+    igjen. `NotificationResult` har nytt felt `throttled`, satt av `sendViaAcs`.
+  - **Kvoten:** ACS-kvoten er 10 e-poster i timen for hele abonnementet. I dag finnes ingen samlet sperre: hver sending prøver
+    høyst tre ganger ved 429, jobben for kursets hovedversjon (4b) kan legge 20 i køen per minutt, og den ukentlige 5 i timen.
+    Denne jobben sender **høyst én e-post per 20 minutter** (tre i timen), regnet fra den siste som ble lagt i køen, og kan aldri
+    sende i bolk: en modul i ti kurs gir ti e-poster over vel tre timer. Rader som skal hoppes over, bruker ikke plassen.
+  - Teksten sier hva mottakeren skal gjøre (åpne kurset, «Ta i bruk», publiser), at det er frivillig, og hvilken versjon kurset
+    bruker. Lenken går til kurset i kursbyggeren (`/admin-content/courses/:id`, `PUBLIC_APP_BASE_URL` som de andre). Bildet er
+    «kurs-ny-versjon». Grunnen nederst: «Du får denne e-posten fordi du eier kurset.» På nynorsk er «versjon» hankjønn i hele
+    teksten («deltakarane får han», «Slik tek du han i bruk»).
+  - Prod → stage-kopien setter ventende rader til `skipped` (`neutralizeModuleMajorNoticesAfterProdCopy`).
+- **«Eierne av N kurs får beskjed» på modulsida er sann.** Forhåndsvisningen har `coursesNotified`, regnet med samme funksjon som
+  radene. Er det kurs med modulen, men ingen får beskjed, sier dialogen det (ny tekst `majorNoneNotified`). En server uten feltet:
+  klienten bruker `coursesWithModule` som før.
+- **Valg planen ikke avgjorde:**
+  - Den unike nøkkelen har eieren med: `(kurs, modul, hovedversjon, eier)`, ikke `(kurs, modul, hovedversjon)`. E-posten har én
+    mottaker, og et kurs kan ha flere eiere (som `CourseVersionNotice`).
+  - Avstanden på 20 minutter, og at den regnes for denne jobben alene (ikke mot de andre e-postene).
+  - Sammenslåingen skjer når e-posten sendes, ikke når radene lages: én rad per modul som før (de sjekkes hver for seg), og en
+    modul som får en ny hovedversjon mens den første e-posten venter, kommer med i den.
+  - Struping går tilbake til `waiting` også før utboksens siste forsøk, ikke bare på det siste.
+  - Bare kurs med minst én eier utenom den som publiserte, teller i N. Et kurs du eier alene, får ingen e-post, men merket.
+  - Arkiverte kurs får ingen rad (merket vises heller ikke der).
+  - Kaskadens nei bruker `422 course_publish_blocked_by_items` med `item_not_owned`; kursets «Publiser» bruker fortsatt
+    `400 course_draft_item_unusable`. Samme regel, to former, fordi hver knapp har sin dialog fra før.
+  - Merket løser ikke at kurslista mangler «Publiser» for et publisert kurs som bare har nye **mindre** versjoner (kjent mangel
+    fra 2.208.0): å regne ut `newVersions` per kurs i lista er for dyrt. For en ny hovedversjon er veien merket → «Ta i bruk» →
+    utkastet → «Publiser».
+- **Migrering** `20261207120000_module_major_notice`: ny tabell (med `bundledIntoId`, og `ADD COLUMN IF NOT EXISTS` for en base
+  der tabellen fantes uten), indekser og fremmednøkler, alt `IF NOT EXISTS` (kan kjøres på nytt). Bare utvidelse: gamle containere under utrullingen lager ingen rader. En gammel worker som får hendelsen, kjenner ikke
+  typen og gir opp etter fem forsøk; jobben legger raden tilbake etter seks timer (`lost_event`).
+- **Tester:**
+  - Ny: `test/m2-course-notice-1140-2210.test.ts` (11), gjennom rutene, med kontroll i hver:
+    - kaskaden som fagansvarlig: kollegas modul sperret med `item_not_owned`, kollegas seksjon `staysHidden`, egne elementer
+      uten; 422 ved sending og ingenting publisert; en administrator publiserer alt (kontroll);
+    - bare kollegas seksjon: rett publisering og seksjonen upublisert, også med kaskaden; egen seksjon gir 409 (kontroll);
+    - modulsida: mindre gir ingen rader (kontroll), `coursesNotified` 2 = kursene som fikk rader (X → eier, W → eier av et
+      upublisert kurs), ingen for kurs bare forfatteren eier, arkivert, uten lås eller med en eier som ikke kan nås; merket 1 for
+      eieren, 0 for en som ikke forvalter kurset, 0 etter «Ta i bruk»; en ny mindre gir ingen nye rader;
+    - kursets «Publiser» med hoved: kurset selv og medeieren unntatt, det andre kurset får rad;
+    - jobben: én i køen per runde, ingen etter 5 min og 20 min minus 1 ms, én etter 20 min; arkivert og ikke lenger eier hoppes
+      over; behandleren sender med riktige tall, sender ikke to ganger, og hopper over et kurs som har tatt versjonen i bruk;
+      ryddingen (`lost_event`, `uncertain`);
+    - QA-sonden: P og Q deler to moduler, P publisert med hoved → eieren av Q får én e-post med begge; et tredje kurs med
+      samme eier får sin egen (kontroll);
+    - sjekkene per modul i e-posten: en tatt i bruk og en utdatert av en nyere hovedversjon er ikke med, den nyere er;
+    - alle modulene tatt i bruk: ingen e-post, jobben hopper over resten; bare den første tatt i bruk gir e-post om resten
+      (kontroll);
+    - struping på siste forsøk → `waiting`, bunten sluppet, ikke igjen før avstanden, så én e-post med begge; en sikker feil
+      → `failed` og bunten sluppet (kontroll);
+    - to runder: en som så plassen ledig før den andre tok den, legger ingenting inn; to på en gang legger én; en runde som
+      kommer mens en annen holder låsen, venter og ser plassen brukt (kontroll: ingenting i køen før).
+  - Ny: `test/unit/module-major-notice-email-1140-3c.test.ts` (14): tekst på tre språk, ingen rå plassholdere, lenken til
+    kursbyggeren med og uten `PUBLIC_APP_BASE_URL` (kontroll), bildet, nynorsk «han», flertall for flere moduler på tre
+    språk (kontroll: én modul gir entall), og `throttled` fra `sendViaAcs` ved 429 (kontroll: 400 gir det ikke).
+  - Ny vakt: `test/module-major-notice-write-guard.test.js` (5), lagt i enhetsporten.
+  - Ny e2e: `admin-content-course-notice-1140-2210.spec.ts` (6): den sperrede dialogen før trykket med tekst og lenke, på tre
+    språk; merknaden for kollegas seksjon i den sperrede og den enkle dialogen; egen seksjon uten merknad (kontroll); merket i
+    kurslista (én, tre, ingen) og på 390 px.
+  - E2e `admin-content-module-publish-934-5b.spec.ts`, 6 nye: `coursesNotified` 2, 1 og 0 (ny tekst, tre språk), og «bare
+    nummeret» når modulen ikke er i noe kurs (kontroll). De gamle testene uten feltet er kontrollen for en gammel server.
+  - Oppdatert: `m2-course-cascade-publish` («en kaller uten aktør» kjører som administrator, ellers stopper `item_not_owned`
+    før aktørsjekken den vokter), `participant-module-version-guard` (to nye lesere av låsen gjennom den ene leseren).
+  - Kjørt lokalt etter rettingene fra QA-porten: build og lint grønne; enhet 295 filer / 3645 tester; DOM 15 / 108; integrasjon
+    (parallell, nullstilt base) 202 filer / 1664 tester; admin-content e2e 1461 av 1461.
+- **Mutasjoner** (34, alle drept på riktig påstand; hver fil gjenopprettet fra en kopi og sjekket med hash, og hele treet sjekket
+  mot hashen fra før):
+  - Tjeneren, drept av `m2-course-notice-1140-2210`: kollegas modul ikke sperret; `staysHidden`-seksjoner publisert likevel;
+    kollegas seksjon ikke skjult; ingen rader; kurset som tar versjonen i bruk ikke unntatt; den som publiserte ikke utelatt;
+    arkiverte kurs med; låsen ignorert (kurs uten lås med); eier som ikke kan nås med; ingen avstand; flere i køen i én runde;
+    regelen for arkivert, for «tatt i bruk» og for «ikke lenger eier» fjernet; ryddingen av mistede hendelser borte; tallet på
+    modulsida fra alle kursene; merket teller likt som bak; merket for kurs du ikke forvalter.
+  - Klienten, drept av e2e: merknaden for kollegas seksjon borte; merket borte; entall og flertall like i merket;
+    `coursesNotified` ignorert; teksten for «ingen får beskjed» borte; oversettelsen av `item_not_owned` borte.
+  - Rettingene etter QA-porten (10, alle drept): ingen sammenslåing; de andre radene ikke sjekket hver for seg; bunten ikke
+    sluppet når e-posten ikke går; avstanden ikke sjekket på nytt under låsen; låsen borte (drept av låsetesten; to runder på
+    en gang alene fanget den ikke); struping → `failed`; struping nullstiller `queuedAt`; `throttled` aldri satt; flertallet
+    borte; nynorsk «den».
+- **Rotårsak, røde underveis:**
+  - Vakta `content-lock-write-guard` (enhet): `countModulesBehindPerCourse` leste kravradene direkte. Jeg sjekket vakta for
+    låsens leser (`participant-module-version-guard`), men ikke vakta for leserne av kravradene. Rettet i koden: funksjonen leser
+    låsene gjennom `findShownModuleMajors` (som nå tar bare kursene), ikke i vakta. Samme lærdom som 2.209.0: en ny lesing av en
+    delt tabell → kjør vaktene med tabellnavnet før full kjøring.
+  - `m2-course-cascade-publish` «en kaller uten aktør» ventet 500 og fikk 422: fiksturen sa ingenting om eierskap, og regelen
+    endret hva en aktør uten roller kan publisere. Forventet; testen kjører nå som administrator.
+- **Kjente mangler:**
+  - Kurslista har fortsatt ingen «Publiser» for et publisert kurs som bare har nye mindre versjoner (fra 2.208.0).
+  - E-posten sendes én om gangen med 20 minutters avstand uansett hva annet som sendes; den samlede kvoten er fortsatt ikke
+    vaktet på tvers av jobbene (fra før).
+  - Ingen ny e-post når eierskapet til et kurs endres etter at raden er laget: en ny eier får ingen; en som er fjernet, hoppes over.
+  - Reglene `module_removed`, `newer_version`, `recipient_unreachable` og `course_gone` i sjekken før sending er ikke
+    mutasjonstestet (utvalget som lager radene, er).
+  - Teksten «publiser kurset» i e-posten passer ikke helt for et kurs som aldri er publisert («Ta i bruk» lagres der rett i
+    kurset).
+  - Fortsatt fra 2.209.0: modulnavn på engelsk i dialogene for norske lesere, `otherCourses` teller aldri publiserte kurs,
+    stage-testene fra 3b er ikke oppdatert.
+  - «Ta i bruk» lagret i utkastet til et publisert kurs, men ikke publisert, gir fortsatt merket og e-posten: kurset står
+    fortsatt på den gamle versjonen til utkastet publiseres.
+  - En eier uten forfatterrolle (for eksempel en som har mistet rollen) får e-posten, men kan ikke åpne kursbyggeren.
+  - Under utrullingen: en hovedversjon publisert fra en gammel web-container lager ingen rader (ingen e-post, men merket
+    kommer), og en fane lastet før utrullingen kjenner ikke `staysHidden` (kollegas seksjon vises som vanlig upublisert).
+  - Jobben sender også om natta og i helgene.
+  - QA-porten runde 2 (GO for stage og prod): dør workeren mellom at hovedraden blir `failed` på siste forsøk og at bunten
+    slippes, blir de sammenslåtte radene stående som `bundled` inn i en rad som feilet (finnes via `bundledIntoId`). En lokal
+    utviklingsbase som kjørte den første utgaven av migreringen, mangler `bundledIntoId`; kur: `migrate reset`.
+  - 4b (`courseMajorVersionEmail.ts`) har samme mønster som ble rettet her: struping (429) på siste forsøk gir `failed`, ikke
+    `waiting`. Ikke endret i denne versjonen.
+- **Tilbakerulling:** koden til 2.209.0. Tabellen `ModuleMajorNotice` kan stå (ingen gammel kode leser den). Ventende rader
+  sendes ikke av gammel kode; ved en ny utrulling av 2.210.0 sender jobben dem, så sett dem til `skipped` først om det ikke er
+  ønsket. Regelendringen i kaskaden går tilbake med koden.
+
 ## 2.209.0 - 2026-12-07
 
 **#1140: oppfølging av 3b — uferdig innhold stopper kurset, og forfatteren ser hvorfor; en ny modul går ut med kurset.**
@@ -83,6 +245,7 @@ forfatteres utkast, som før. Avgjørelsen står i `doc/DECISIONS.md`. Plan: `do
   - QA-porten (2026-12-07, GO for stage, sonde mot testbasen):
     - «Publiser kurs» for et kurs som aldri er publisert, publiserer en kollegas upubliserte modul også når en fagansvarlig
       trykker (regel I1, fra før). Kursets «Publiser» stopper den samme modulen. Åpent spørsmål til produkteier (DECISIONS).
+      **Avgjort og rettet i 2.210.0** (samme regel i begge knappene).
     - Modulnavnene i dialogene (`newVersions`, 422-elementene, forhåndsvisningen i kaskaden) står på engelsk for norske lesere:
       `evaluateModule` flater ut tittelen med engelsk først (fra før).
     - `otherCourses` teller også kurs som aldri er publisert, og som ikke får noen versjon. Tallet kan bli for høyt.

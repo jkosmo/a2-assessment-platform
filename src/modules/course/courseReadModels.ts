@@ -99,6 +99,11 @@ export interface AdminCourseListItem {
   /** #934 skive 3: kursets versjon, vist som «v3.2» i lista. */
   versionMajor: number;
   versionMinor: number;
+  /**
+   * #1140 etappe 3c: hvor mange moduler i kurset som har en nyere hovedversjon enn kurset står på (merket «Ny hovedversjon»). 0 for
+   * kurs forfatteren ikke forvalter og for arkiverte.
+   */
+  newerModuleMajors: number;
   /** #1152 skive 4b: bare på arkiverte kurs. «Slettes <dato>», «beholdes» med koden, eller ukjent (content/archivedRetention.ts). */
   retention?: ArchivedRetention;
 }

@@ -74,7 +74,15 @@ describe("#1140: vakt for hvilken modulversjon en deltaker får", () => {
     expect(filesWith(/\bsetShownModuleMajor\(/)).toEqual(["modules/adminContent/moduleVersioning.ts"]);
     expect(callersIn(text, "setShownModuleMajor")).toEqual(["adoptModuleMajorsInCourse", "raiseModuleRequirementInCourse", "syncModuleRequirements"]);
     expect(filesWith(/\bfindShownModuleMajors\(/)).toEqual(["modules/adminContent/moduleVersioning.ts", "modules/module/participantModuleVersion.ts"]);
-    expect(callersIn(text, "findShownModuleMajors")).toEqual(["filterCoursesOnModuleLine", "findCourseModuleMajors", "syncModuleRequirements"]);
+    // 2.210.0 (#1140 3c): utvalget for e-posten til kurseierne (`filterCoursesBehindModuleMajor`) og merket i kurslista
+    // (`countModulesBehindPerCourse`) leser den viste her, som kursbyggerens rader.
+    expect(callersIn(text, "findShownModuleMajors")).toEqual([
+      "countModulesBehindPerCourse",
+      "filterCoursesBehindModuleMajor",
+      "filterCoursesOnModuleLine",
+      "findCourseModuleMajors",
+      "syncModuleRequirements",
+    ]);
   });
 
   it("KONTROLLCASE: `fnText` og `callersIn` finner noe å måle", () => {

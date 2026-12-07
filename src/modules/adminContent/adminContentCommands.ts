@@ -32,6 +32,7 @@ import {
 } from "./llmContentGenerationService.js";
 import { hashBlueprint } from "./blueprintHash.js";
 import { applyMinorVersionToCoursesContaining } from "../course/courseVersioning.js";
+import { createModuleMajorNotices } from "../course/moduleMajorNotice.js";
 import { clientOutdatedForVersionChoice } from "../course/modulePassSwitch.js";
 import { assertNotOlderMinorOfLine, type ModuleVersionKind } from "./moduleVersioning.js";
 import { moduleVersionText, type ModuleText } from "../content/moduleTitle.js";
@@ -1338,7 +1339,8 @@ export async function publishModuleVersion(
   // #934 skive 5a-3: `moduleVersionKind` brukes bare av de nye endepunktene (`versionedPublishService.ts`), som står for kursene
   // selv. #1140 etappe 3: modulsida (`publishModuleVersioned`) gir en mindre versjon til kursene på linja med samme funksjon
   // (`applyMinorVersionToCoursesContaining`), og en hovedversjon endrer ingen kurs.
-  options?: { supersedesEarlierPasses?: boolean; courseVersionHandledByCaller?: boolean; moduleVersionKind?: ModuleVersionKind },
+  // #1140 etappe 3c: `adoptedByCourseId` — kurset som tar en ny hovedversjon i bruk i samme publisering; eierne får ingen beskjed.
+  options?: { supersedesEarlierPasses?: boolean; courseVersionHandledByCaller?: boolean; moduleVersionKind?: ModuleVersionKind; adoptedByCourseId?: string },
 ) {
   const now = new Date();
 
@@ -1369,6 +1371,12 @@ export async function publishModuleVersion(
     // Et nytt forsøk på en versjon som alt er aktiv, setter ingenting live — ingen ny kursversjon (QA-porten).
     if (module.activeVersionId !== moduleVersionId && !options?.courseVersionHandledByCaller && !options?.moduleVersionKind) {
       await applyMinorVersionToCoursesContaining(client, { moduleId }, actorId);
+    }
+    // #1140 etappe 3c (punkt 5): en ny hovedversjon (2.0 og opp) endrer ingen kurs; eierne av kursene som står på en eldre, får
+    // beskjed. Radene i samme transaksjon som publiseringen. Bare de to veiene som kan gi hovedversjon, sender `moduleVersionKind`;
+    // kurset som tar den i bruk i samme publisering (kursets «Publiser» med svaret hoved), er unntatt.
+    if (module.activeVersionId !== moduleVersionId && options?.moduleVersionKind === "major" && (result.versionMajor ?? 1) > 1 && result.versionMinor === 0) {
+      await createModuleMajorNotices(client, { moduleId, major: result.versionMajor as number, publisherId: actorId || null, exceptCourseId: options.adoptedByCourseId });
     }
 
     await recordAuditEvent(

@@ -73,6 +73,11 @@ etterpå, så får du tilbud om å fylle inn.
   (som 1.0) når du publiserer kurset, og står i lista i dialogen (fra 2.209.0).
 - **En seksjon er merket «Ikke publisert ennå. Deltakerne ser den ikke …».** Det er en seksjon andre eier. Den stopper ikke
   publiseringen. Seksjonen kommer inn i kurset, men deltakerne ser den ikke før eieren publiserer den (fra 2.181.5).
+- **«Publiser kurs» i kurslista sier «Kan ikke publisere ennå» om en modul som «eies av andre».** Kurset er ikke publisert,
+  og en ny modul en kollega eier, er ikke publisert heller. Eieren bestemmer når modulen går ut. Be eieren publisere den, eller
+  ta den ut av kurset. Det er samme regel som for «Publiser» i kursbyggeren (produkteier 2026-12-07, fra 2.210.0). En
+  administrator kan publisere den sammen med kurset. En seksjon en kollega eier, stopper ikke: dialogen sier at den ikke
+  publiseres med kurset, og at deltakerne ikke ser den før eieren publiserer den.
 - **«Kurset har et utkast …» når du laster opp en kursfil.** «Oppdater dette kurset» skriver rett i det publiserte kurset,
   og stoppes når kurset har et utkast. Publiser eller forkast utkastet først.
 - **Kurset er avpublisert, og det ligger et utkast igjen.** Publiser kurset igjen for å fortsette på utkastet, eller forkast
@@ -113,7 +118,21 @@ ingenting. Raden for modulen i kursbyggeren sier da **«Ny hovedversjon tilgjeng
 - Ligger det en ny versjon av en modul som kurset står på en eldre hovedversjon av, går den ikke ut med kurset før du har tatt
   den nyeste hovedversjonen i bruk.
 
-Beskjed til kurseierne når en modul får en ny hovedversjon, kommer i en senere utgave (#1140 etappe 3c).
+**Slik får du vite det** (fra 2.210.0, #1140 etappe 3c):
+
+- Kurslista merker kurset **«Ny hovedversjon»**. Holder du over merket, står det hvor mange moduler det gjelder, og hva du
+  skal gjøre: åpne kurset og trykk «Ta i bruk» på raden. Merket står bare på kurs du forvalter og som ikke er arkivert. På et
+  publisert kurs forsvinner det først når utkastet med «Ta i bruk» er publisert; så lenge endringen bare ligger i utkastet,
+  bruker kurset fortsatt den gamle versjonen, og merket står.
+- Hver eier av kurset får én e-post per kurs. Får flere moduler i kurset en ny hovedversjon før e-posten går, nevner den
+  samme e-posten alle. Den som publiserte modulen, får ingen. Et kurs som tar den nye versjonen i bruk i samme publisering,
+  får heller ingen. E-posten har en lenke til kurset.
+- E-postene sendes med minst 20 minutters mellomrom, så de ikke bruker opp sendekvoten for andre e-poster. En modul i ti kurs
+  gir ti e-poster, én hvert 20. minutt, altså over omtrent tre timer. Hver modul sjekkes rett før e-posten går: har kurset
+  tatt versjonen i bruk, eller er modulen fjernet fra kurset, er den ikke med. Er en enda nyere hovedversjon kommet, nevner
+  e-posten bare den nyeste. Er kurset arkivert, eller er du ikke lenger eier, sendes e-posten ikke.
+- Når du publiserer en hovedversjon fra modulsida, sier dialogen hvor mange kurs som får beskjed. Det er de samme kursene
+  som får e-post.
 
 ## For administratorer og utviklere
 

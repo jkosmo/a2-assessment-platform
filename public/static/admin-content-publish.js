@@ -500,16 +500,21 @@ export function createPublishFlow(ctx) {
       ? preview.coursesWithModule
       : (Array.isArray(preview?.courses) ? preview.courses.length : 0);
     const onLine = Number.isInteger(preview?.coursesOnLine) ? preview.coursesOnLine : null;
-    return { withModule, onLine };
+    // #1140 etappe 3c: kursene der eierne faktisk får e-post (samme utvalg som radene på tjeneren). En tjener fra før 2.210.0 sender
+    // det ikke; da står kursene med modulen, som før.
+    const notified = Number.isInteger(preview?.coursesNotified) ? preview.coursesNotified : null;
+    return { withModule, onLine, notified };
   }
 
   /** Setningen om følgen av valget: hvor en mindre versjon går, og at en hovedversjon ikke endrer noe kurs. */
   function moduleKindConsequence(kind, reach) {
     if (kind === "major") {
       if (reach.withModule === 0) return t("shell.publish.versioned.majorNoCourses");
-      return reach.withModule === 1
+      const notified = reach.notified ?? reach.withModule;
+      if (notified === 0) return t("shell.publish.versioned.majorNoneNotified");
+      return notified === 1
         ? t("shell.publish.versioned.majorCoursesOne")
-        : tf("shell.publish.versioned.majorCoursesMany", { n: reach.withModule });
+        : tf("shell.publish.versioned.majorCoursesMany", { n: notified });
     }
     if (reach.onLine === null) return "";
     if (reach.onLine === 0) return t("shell.publish.versioned.minorNoCourses");

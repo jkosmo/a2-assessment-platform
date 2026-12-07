@@ -234,7 +234,9 @@ describe("Course cascade publish (#734)", () => {
       { type: "MODULE", id: moduleId },
     ]);
 
-    await expect(publishCourseCascade(courseId, { userId: "", roles: [] })).rejects.toMatchObject({ httpStatus: 500 });
+    // 2.210.0: med rollen administrator. Uten roller eier aktøren ingenting, og modulen stopper alt i forhåndsvisningen
+    // (`item_not_owned`, 422) før aktørsjekken; den sjekken er det denne testen vokter.
+    await expect(publishCourseCascade(courseId, { userId: "", roles: ["ADMINISTRATOR"] })).rejects.toMatchObject({ httpStatus: 500 });
 
     const course = await prisma.course.findUnique({ where: { id: courseId }, select: { publishedAt: true } });
     const section = await prisma.courseSection.findUnique({ where: { id: sectionId }, select: { activeVersionId: true } });

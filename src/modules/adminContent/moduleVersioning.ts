@@ -272,12 +272,13 @@ export async function setShownModuleMajor(locked: ContentWriteTx, courseId: stri
  */
 export async function findShownModuleMajors(
   client: Pick<DbTransactionClient, "courseModuleRequirement">,
-  where: { moduleIds: string[]; courseIds?: string[] },
+  // 2.210.0: `moduleIds` kan utelates når `courseIds` er gitt (alle låste moduler i kursene, for merket i kurslista).
+  where: { moduleIds: string[]; courseIds?: string[] } | { moduleIds?: undefined; courseIds: string[] },
 ): Promise<Array<{ courseId: string; moduleId: string; shownModuleMajor: number }>> {
-  if (where.moduleIds.length === 0 || where.courseIds?.length === 0) return [];
+  if (where.moduleIds?.length === 0 || where.courseIds?.length === 0) return [];
   const rows = await client.courseModuleRequirement.findMany({
     where: {
-      moduleId: { in: where.moduleIds },
+      ...(where.moduleIds ? { moduleId: { in: where.moduleIds } } : {}),
       shownModuleMajor: { not: null },
       ...(where.courseIds ? { courseId: { in: where.courseIds } } : {}),
     },
@@ -399,6 +400,49 @@ export async function filterCoursesOnModuleLine(
     const lock = shown.get(courseId);
     return lock === undefined || lock === major;
   });
+}
+
+/**
+ * #1140 etappe 3c (punkt 5): kursene av `courseIds` som står på en hovedversjon av modulen LAVERE enn `major`. De har en nyere
+ * tilgjengelig og må ta den i bruk selv («Ta i bruk»). Et kurs uten lås følger modulens nyeste og er ikke med. Utvalget for e-posten
+ * til kurseierne (moduleMajorNotice.ts): radene lages for disse kursene, tallet på modulsida er det samme, og jobben sjekker det
+ * samme rett før sendingen (kurset har tatt den i bruk i mellomtiden: ingen e-post).
+ */
+export async function filterCoursesBehindModuleMajor(
+  client: Pick<DbTransactionClient, "courseModuleRequirement">,
+  moduleId: string,
+  major: number,
+  courseIds: string[],
+): Promise<string[]> {
+  if (courseIds.length === 0) return [];
+  const shown = new Map((await findShownModuleMajors(client, { moduleIds: [moduleId], courseIds })).map((row) => [row.courseId, row.shownModuleMajor]));
+  return courseIds.filter((courseId) => {
+    const lock = shown.get(courseId);
+    return lock !== undefined && lock < major;
+  });
+}
+
+/**
+ * #1140 etappe 3c (punkt 5): merket i kurslista. Hvor mange av modulene i hvert kurs som har en nyere publisert hovedversjon enn
+ * kurset står på. Samme regel som raden i kursbyggeren («Ny hovedversjon tilgjengelig»: `newestMajor > shownMajor`, bare med lås).
+ * Bare låste moduler kan ligge bak, så det holder å lese låsene gjennom den ene leseren (`findShownModuleMajors`) per kurs.
+ * `syncModuleRequirements` holder kravradene lik kursets moduler (en modul som tas ut, mister raden), så det leses ingen kobling
+ * mellom kurs og element (vakt: test/content-in-use-guard.test.js). Kurs uten noen er ikke med.
+ */
+export async function countModulesBehindPerCourse(
+  client: Pick<DbTransactionClient, "courseModuleRequirement" | "moduleVersion">,
+  courseIds: readonly string[],
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
+  if (courseIds.length === 0) return out;
+  const locks = await findShownModuleMajors(client, { courseIds: [...courseIds] });
+  if (locks.length === 0) return out;
+  const newest = await findNewestModuleMajors(client, locks.map((row) => row.moduleId));
+  for (const { courseId, moduleId, shownModuleMajor } of locks) {
+    const top = newest.get(moduleId);
+    if (top !== undefined && top > shownModuleMajor) out.set(courseId, (out.get(courseId) ?? 0) + 1);
+  }
+  return out;
 }
 
 /**

@@ -98,6 +98,8 @@ export default defineConfig({
       "test/copied-from-writer-guard.test.js",
       // #1156: nekter en ny leser av CourseSectionRead utenom findSectionReadCredit og de navngitte unntakene.
       "test/section-read-reader-guard.test.js",
+      // #1140 etappe 3c: nekter en ny skriver av ModuleMajorNotice, og en ny vei som lager radene utenom publishModuleVersion.
+      "test/module-major-notice-write-guard.test.js",
     ],
     globals: true,
     testTimeout: 20000,

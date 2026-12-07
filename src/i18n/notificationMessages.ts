@@ -25,7 +25,8 @@ export function getEmailLinkLabel(locale: SupportedLocale, kind: EmailLinkKind):
 // #1141: siste linje i e-posten sier hvorfor mottakeren får den.
 // #1142: `classMember` er for den samlede e-posten om nye kurs. «Klassen din er tildelt et kurs» (`assignment`) stemte
 // ikke når personen selv er lagt til i en klasse, eller kurset er publisert; den ble fjernet med den gamle e-posten (skive 3).
-export type EmailReason = "submission" | "appeal" | "classMember" | "reminder" | "discussionQuestion" | "discussionReply";
+// #1140 etappe 3c: `courseOwner` er for e-posten til kursets eiere om en ny hovedversjon av en modul i kurset.
+export type EmailReason = "submission" | "appeal" | "classMember" | "reminder" | "discussionQuestion" | "discussionReply" | "courseOwner";
 
 const emailReasons: Record<SupportedLocale, Record<EmailReason, string>> = {
   "en-GB": {
@@ -35,6 +36,7 @@ const emailReasons: Record<SupportedLocale, Record<EmailReason, string>> = {
     reminder: "You are getting this e-mail because you have a course with a due date.",
     discussionQuestion: "You are getting this e-mail because you own the course or are an administrator of the platform.",
     discussionReply: "You are getting this e-mail because you follow this discussion.",
+    courseOwner: "You are getting this e-mail because you own the course.",
   },
   nb: {
     submission: "Du får denne e-posten fordi du har levert en besvarelse på A-2 læringsplattform.",
@@ -43,6 +45,7 @@ const emailReasons: Record<SupportedLocale, Record<EmailReason, string>> = {
     reminder: "Du får denne e-posten fordi du har et kurs med frist.",
     discussionQuestion: "Du får denne e-posten fordi du eier kurset eller er administrator på plattformen.",
     discussionReply: "Du får denne e-posten fordi du følger denne diskusjonen.",
+    courseOwner: "Du får denne e-posten fordi du eier kurset.",
   },
   nn: {
     submission: "Du får denne e-posten fordi du har levert eit svar på A-2 læringsplattform.",
@@ -51,6 +54,7 @@ const emailReasons: Record<SupportedLocale, Record<EmailReason, string>> = {
     reminder: "Du får denne e-posten fordi du har eit kurs med frist.",
     discussionQuestion: "Du får denne e-posten fordi du eig kurset eller er administrator på plattforma.",
     discussionReply: "Du får denne e-posten fordi du følgjer denne diskusjonen.",
+    courseOwner: "Du får denne e-posten fordi du eig kurset.",
   },
 };
 
@@ -499,6 +503,79 @@ export function getCourseMajorVersionNotificationMessage(
     paragraphs: [t.greeting, [fill(mascotEmailText("courseNewVersionIntro", locale)), changed].filter(Boolean).join(" "), fill(t.certificate), t.closing],
     reason: fill(t.reason),
   };
+}
+
+// #1140 etappe 3c (doc/design/PLAN_1140_E3.md, punkt 5): til kursets eiere når en modul i kurset har fått en ny hovedversjon som
+// kurset ikke står på. E-posten sier hva mottakeren skal gjøre: åpne kurset, «Ta i bruk» på modulens rad, og publisere. Teksten
+// virker også uten lenken fra malen (siste avsnitt sier hvor kurset ligger).
+// Én e-post per kurs og eier (produkteier: få e-poster). Har flere moduler i kurset fått nye hovedversjoner, nevner den samme
+// e-posten alle: lista er ett avsnitt med linjeskift, som malen gjør til `<br>`.
+type ModuleMajorNoticeLabels = {
+  subject: string; // {module} {course}
+  intro: string; // {module} {major} {course} {shown}
+  action: string;
+  subjectMany: string; // {n} {course}
+  introMany: string; // {course}
+  line: string; // {module} {major} {shown}
+  actionMany: string;
+  closing: string;
+};
+
+const moduleMajorNoticeMessages: Record<SupportedLocale, ModuleMajorNoticeLabels> = {
+  "en-GB": {
+    subject: "New major version of «{module}» in the course «{course}»",
+    intro: "The module «{module}» has a new major version, {major}. Your course «{course}» still uses version {shown}, and participants get that version until you take the new one into use. The old version gets no further corrections.",
+    action: "To take it into use: open the course, press «Use it» on the module's row, and publish the course. If you want to keep the old version, you do not need to do anything.",
+    subjectMany: "New major versions of {n} modules in the course «{course}»",
+    introMany: "These modules in your course «{course}» have new major versions. The course still uses the old ones, and participants get them until you take the new ones into use. The old versions get no further corrections.",
+    line: "«{module}»: version {major} (the course uses {shown})",
+    actionMany: "To take them into use: open the course, press «Use it» on the modules' rows, and publish the course. If you want to keep the old versions, you do not need to do anything.",
+    closing: "Log in to A-2 læringsplattform and open the course under Courses.",
+  },
+  nb: {
+    subject: "Ny hovedversjon av «{module}» i kurset «{course}»",
+    intro: "Modulen «{module}» har fått hovedversjon {major}. Kurset ditt «{course}» bruker fortsatt versjon {shown}, og deltakerne får den til du tar den nye i bruk. Den gamle versjonen får ingen flere rettelser.",
+    action: "Slik tar du den i bruk: åpne kurset, trykk «Ta i bruk» på modulens rad, og publiser kurset. Vil du beholde den gamle versjonen, trenger du ikke gjøre noe.",
+    subjectMany: "Nye hovedversjoner av {n} moduler i kurset «{course}»",
+    introMany: "Disse modulene i kurset ditt «{course}» har fått nye hovedversjoner. Kurset bruker fortsatt de gamle, og deltakerne får dem til du tar de nye i bruk. De gamle versjonene får ingen flere rettelser.",
+    line: "«{module}»: versjon {major} (kurset bruker {shown})",
+    actionMany: "Slik tar du dem i bruk: åpne kurset, trykk «Ta i bruk» på radene til modulene, og publiser kurset. Vil du beholde de gamle versjonene, trenger du ikke gjøre noe.",
+    closing: "Logg inn på A-2 læringsplattform og åpne kurset under Kurs.",
+  },
+  // «Versjon» er hankjønn på nynorsk: «han», som i resten av teksten.
+  nn: {
+    subject: "Ny hovudversjon av «{module}» i kurset «{course}»",
+    intro: "Modulen «{module}» har fått hovudversjon {major}. Kurset ditt «{course}» brukar framleis versjon {shown}, og deltakarane får han til du tek den nye i bruk. Den gamle versjonen får ingen fleire rettingar.",
+    action: "Slik tek du han i bruk: opne kurset, trykk «Ta i bruk» på raden til modulen, og publiser kurset. Vil du halde på den gamle versjonen, treng du ikkje gjere noko.",
+    subjectMany: "Nye hovudversjonar av {n} modular i kurset «{course}»",
+    introMany: "Desse modulane i kurset ditt «{course}» har fått nye hovudversjonar. Kurset brukar framleis dei gamle, og deltakarane får dei til du tek dei nye i bruk. Dei gamle versjonane får ingen fleire rettingar.",
+    line: "«{module}»: versjon {major} (kurset brukar {shown})",
+    actionMany: "Slik tek du dei i bruk: opne kurset, trykk «Ta i bruk» på radene til modulane, og publiser kurset. Vil du halde på dei gamle versjonane, treng du ikkje gjere noko.",
+    closing: "Logg inn på A-2 læringsplattform og opne kurset under Kurs.",
+  },
+};
+
+export type ModuleMajorNoticeModule = { title: string; versionMajor: number; shownMajor: number };
+
+/** Én modul: emnet og teksten nevner den. Flere: én e-post med lista (én per kurs og eier). */
+export function getModuleMajorNoticeMessage(
+  locale: SupportedLocale,
+  context: { courseTitle: string; modules: ModuleMajorNoticeModule[] },
+): NotificationMessage {
+  const t = moduleMajorNoticeMessages[locale];
+  const fill = (template: string, module?: ModuleMajorNoticeModule) => {
+    let out = template.split("{course}").join(context.courseTitle).split("{n}").join(String(context.modules.length));
+    if (module) {
+      out = out.split("{module}").join(module.title).split("{major}").join(String(module.versionMajor)).split("{shown}").join(String(module.shownMajor));
+    }
+    return out;
+  };
+  if (context.modules.length === 1) {
+    const [module] = context.modules;
+    return { subject: fill(t.subject, module), nextStepGuidance: [fill(t.intro, module), t.action, t.closing].join("\n\n") };
+  }
+  const list = context.modules.map((module) => fill(t.line, module)).join("\n");
+  return { subject: fill(t.subjectMany), nextStepGuidance: [fill(t.introMany), list, t.actionMany, t.closing].join("\n\n") };
 }
 
 // #1142: ÉN e-post når en deltaker har fått nye kurs (doc/design/PLAN_1142.md, punkt 5). Erstattet e-posten per kurs ved

@@ -256,7 +256,7 @@ module_version_number_fixed` and `409 module_version_outdated`: texts in `partic
 |---|---|---|
 | Module page, «Publiser» (`admin-content-publish.js` `publishLatestDraftInBackground`) | `GET …/publish-preview-versioned` → `#modulePublishDialog` → `POST …/publish-versioned`. A version with a number, or the first publish: no question, sent as minor. **From 2.207.0 (#1140 stage 3a) no course list:** only minor/major for the module and one sentence on the consequence (`#modulePublishConsequence`, from `coursesOnLine`/`coursesWithModule`); always asked when the module is in a course. Guard: `test/e2e/admin-content-module-publish-934-5b.spec.ts` | The preview answers `409 module_versioning_not_active` or 404 → `passed-count` → #997 question → `POST …/publish` |
 | Course, «Publiser» (#1140 etappe 3b, 2.208.0; `openPendingPublishDialog` and the choice per course are gone) | `newVersions` in the detail (no draft) or the draft → `askCourseVersion` → `POST …/draft/publish` | `publish-pending` and `-versioned` answer `409 client_outdated` until 3d |
-| Course, «Publiser kurs» (`commitCoursePublish`) | #1140 etappe 3b (2.208.0): the stop `course_publish_has_republished_modules` is gone. The author's new versions of live items are in the preview (`newVersion: true`) and go out with the cascade | — |
+| Course, «Publiser kurs» (`commitCoursePublish`) | #1140 etappe 3b (2.208.0): the stop `course_publish_has_republished_modules` is gone. The author's new versions of live items are in the preview (`newVersion: true`) and go out with the cascade. 2.210.0: another author's never-published module stops a non-administrator (`item_not_owned`), another author's never-published section stays hidden (`staysHidden`), as in the course's «Publiser» | — |
 
 A rejection at sending: `409 module_versioning_not_active` or 404 → the old way. `400 course_version_required`, `403 course_version_not_owner`, `409 affected_courses_changed`, `409 major_email_confirm_required` (and `pending_versions_changed` for the course) → the dialog again with fresh numbers and a notice, every course back on minor. Any other error is shown; nothing is published. The numbers (`certificateHolders`, `majorEmailRecipients`, `published`) come from the server. A course with no certificate holders has no buttons: it gets a minor version whatever is answered, and an answer for it is not sent, so one that gains a holder after the dialog opened is rejected and asked about.
 
@@ -604,6 +604,7 @@ cascade policy (wording, an escape-hatch option, which items count as publishabl
 | Cascade-publish service | `src/modules/course/coursePublishService.ts` (`getCoursePublishPreview`, `publishCourseCascade`) | Inspects items + per-item publishability (module→`validateModuleVersionForPublish`, section→has content); publishes items then course; 422 if any item un-publishable (I1) |
 | Course publish route | `src/routes/adminCourses.ts` (`GET /:id/publish-preview`, `POST /:id/publish` `{publishItems}`) | 409 needs-confirm / 422 blocked / 200 `{course,publishedItems}`. Agent tokens denied (not in `agentTokenScope` allowlist) |
 | Cascade-publish dialog UI | `public/static/admin-content-courses.js` (`publishCourseInAdmin`→preview, `openCascadePublishDialog`) + `#cascadePublishDialog` in `admin-content-courses.html` | Lists unpublished items; confirm cascades; blocked mode hides confirm (`setHidden`). i18n `adminContent.courses.cascadePublish.*` |
+| Others' content in the cascade (2.210.0, product owner 2026-12-07) | `applyCascadeOwnership` in `coursePublishService.ts` (preview, and again under the lock) → `renderCascadeItemList` (`data-stays-hidden`) | **The same rule as the course's «Publiser» (`assertDraftItemsUsable`, courseEditionPublish.ts). Change both together.** A never-published module someone else owns: `publishable: false`, `item_not_owned` first (text `errors.api.item_not_owned`, link to the module); the server answers `422 course_publish_blocked_by_items`. A never-published section someone else owns: `staysHidden`, not published, does not stop. Administrators own everything. Guards: `test/m2-course-notice-1140-2210.test.ts`, `test/e2e/admin-content-course-notice-1140-2210.spec.ts` |
 | Module commands | `src/modules/adminContent/adminContentCommands.ts` (`unpublishModule`, `archiveModule`) + repo `archiveModule` (auto-unpublish) | G2 on unpublish+archive; delete-in-course guard in `adminContent.ts` route |
 | Course commands | `src/modules/course/courseCommands.ts` (`unpublishCourse`, `archiveCourse`) | G3 on both; archive auto-unpublishes (I3); delete blocked by completions (G4) |
 | Section commands | `src/modules/course/sectionCommands.ts` (`publishSection`/`unpublishSection`/`archiveSection`/`restoreSection`/`deleteSection`) | G2 on unpublish/archive/delete; archive auto-unpublishes |
@@ -1538,6 +1539,9 @@ modul som er ny i utkastet og ikke publisert og som andre eier, stopper publiser
 2.209.0 publiseres en egen ny modul (1.0) sammen med kurset når den står i settet forfatteren bekreftet; er den uferdig, stopper
 den kurset med `422 course_pending_blocked` (produkteier 2026-12-07, se DECISIONS). En upublisert seksjon stopper den ikke fra
 2.181.5 (#1192 punkt 4): den kommer inn skjult for deltakerne, og kursbyggeren merker den. Unntaket fra låsen (`publishingDraft: true`) gis ett sted, i den ruta.
+Fra 2.210.0 følger «Publiser kurs» (kaskaden, et kurs som aldri er publisert) samme regel for andres innhold
+(`applyCascadeOwnership` i coursePublishService.ts): andres upubliserte modul stopper en fagansvarlig, andres upubliserte seksjon
+kommer inn skjult. Endres regelen ett sted, må den endres begge steder.
 
 **Skriver kursets felt eller liste, og stoppes derfor av låsen** (utkast finnes → `409 course_has_draft`). Låsen sitter ETT
 sted, i `claimCourseRevision` (courseVersioning.ts), som alle disse går gjennom:
@@ -1575,6 +1579,7 @@ sletter raden etterpå, og ruta kaller den én gang). Skrivingen holder innholds
 | «Lagre» på et publisert kurs går til utkastet | `saveCourse` (`savesToDraft`); et kurs som ikke er publisert, lagres direkte |
 | «Publiser» (#1140 etappe 3b; var «Publiser utkastet»): når kurset har utkast eller nye versjoner. Versjonsspørsmålet når innholdet er endret og noen har kursbevis; dialogen lister de nye versjonene og andres som står igjen | `publishCourseDraftFromForm`, `commitCourseDraftPublish`, `askCourseVersion`, `courseNewVersionItems` |
 | Radens merknad «Ny hovedversjon tilgjengelig», «Ta i bruk» og «Avbryt» (#1140 etappe 3b) | `courseItemNewerMajor`, `courseItemAdopted`, `courseItemMajors`; knappene `data-adopt` / `data-adopt-cancel`, delegert fra lista |
+| Merket «Ny hovedversjon» i kurslista (#1140 etappe 3c, 2.210.0) | `newerMajorChipHtml` (`data-newer-major`), fra `newerModuleMajors` i `GET /courses` (`countModulesBehindPerCourse`, moduleVersioning.ts). Samme regel som raden: nyeste publiserte hovedversjon over den kurset står på |
 | «Forkast utkast» | `discardCourseDraftFromForm` |
 | Merket, linja «Utkast lagret av …» og merknaden for et avpublisert kurs | `lifecycleBadge` (felles), `courseDraftStateHtml` |
 | Knappene som spør «er kurset ute?» | `isLiveLifecycle`, brukt i kurslista og i `courseDetailActions` |
@@ -1582,6 +1587,18 @@ sletter raden etterpå, og ruta kaller den én gang). Skrivingen holder innholds
 
 **Når en ny knapp eller liste spør om et kurs er publisert:** bruk `isLiveLifecycle`, ikke `=== "published"`. Et kurs med
 utkast er publisert.
+
+**Beskjed til kurseierne om en ny hovedversjon** (#1140 etappe 3c, 2.210.0, `src/modules/course/moduleMajorNotice.ts`):
+
+| Flate | Hvor | Utvalget |
+|---|---|---|
+| Radene (`ModuleMajorNotice`), i publiseringens transaksjon | `createModuleMajorNotices`, kalt bare fra `publishModuleVersion` (adminContentCommands.ts) når modulen blir hovedversjon 2 eller høyere: modulsida med `major` og `publishEditionItems` (kursets «Publiser» og «Publiser kurs» med svaret hoved; kurset selv unntatt via `adoptedByCourseId`) | `findModuleMajorNoticeTargets` |
+| Tallet på modulsida («Eierne av N kurs får beskjed») | `coursesNotified` i `GET …/publish-preview-versioned` → `moduleKindConsequence` (admin-content-publish.js) | samme funksjon |
+| E-posten | `ModuleMajorNoticeMonitor` (workeren, hvert minutt) → `runModuleMajorNoticeSchedule` (høyst én per 20 min; køplassen under låsen `MODULE_MAJOR_NOTICE_QUEUE_LOCK_KEY`) → utboksen `module_major_notice` → `deliverModuleMajorNotice` (én e-post per kurs og eier: de andre ventende radene blir med, `bundled`) → `sendModuleMajorNotice` | regelen `judgeNotice`, sjekket i jobben og rett før sendingen, for hver modul i e-posten |
+| Prod → stage-kopi | `neutralizeModuleMajorNoticesAfterProdCopy`, kalt fra `neutralizeEmailStateAfterProdCopy` | ventende rader → `skipped` |
+
+**Ny vei som publiserer en hovedversjon av en modul:** gå gjennom `publishModuleVersion` med `moduleVersionKind: "major"`, så
+lages radene. Importen med `autoPublish`, kalibreringen og gjenopprettingen gir alltid mindre og lager ingen.
 
 **Når en ny vei skriver kursets felt eller liste:** la den gå gjennom `claimCourseRevision`, så gjelder låsen.
 

@@ -39,7 +39,7 @@ import {
 import { generationLocaleSchema, importBodySchema, normalizeImportPayload, localizedTextPatchSchema, parseRequest, clientRefSchema, agentRunIdSchema } from "../modules/adminContent/adminContentSchemas.js";
 import { publishCourseEdition } from "../modules/course/courseEditionPublish.js";
 import { clientOutdatedForVersionChoice } from "../modules/course/modulePassSwitch.js";
-import { findCourseModuleMajors } from "../modules/adminContent/moduleVersioning.js";
+import { countModulesBehindPerCourse, findCourseModuleMajors } from "../modules/adminContent/moduleVersioning.js";
 import { courseAdminLinks } from "../modules/adminContent/adminUiLinks.js";
 import type { AppRole as AppRoleType } from "@prisma/client";
 import { hasAnyRole, ADMIN_ONLY } from "../auth/roleSets.js";
@@ -284,6 +284,9 @@ adminCoursesRouter.get("/", async (request, response, next) => {
     const draftTitles = withDraft.size > 0 ? await findCourseDraftTitles(prisma, [...withDraft]) : new Map<string, string>();
     // #1153: originalen og antallet kopier, fra radene over (også de arkiverte).
     const copies = copyLinksFor(courses, (c) => localizeContentText(locale, c.title) ?? c.title);
+    // #1140 etappe 3c (punkt 5): merket «Ny hovedversjon» for kurs der en modul har en nyere hovedversjon enn kurset står på.
+    // Bare for kurs forfatteren forvalter og som ikke er arkivert: det er de som kan ta den i bruk (raden i kursbyggeren har samme regel).
+    const behind = await countModulesBehindPerCourse(prisma, courses.filter((c) => !c.archivedAt && manageable.has(c.id)).map((c) => c.id));
     const items: AdminCourseListItem[] = courses.map((c, i) => ({
       id: c.id,
       title: c.title,
@@ -304,6 +307,8 @@ adminCoursesRouter.get("/", async (request, response, next) => {
       themes: themesByCourse.get(c.id) ?? [],
       versionMajor: c.versionMajor,
       versionMinor: c.versionMinor,
+      // #1140 etappe 3c: antall moduler med en nyere hovedversjon enn kurset står på (0: ingen, eller kurset er ikke ditt/arkivert).
+      newerModuleMajors: behind.get(c.id) ?? 0,
       // #1152 skive 4b: bare på arkiverte kurs, og bare når klienten ba om det.
       ...(includeRetention && c.archivedAt ? { retention: retentionByCourse.get(c.id) ?? { unknown: true as const } } : {}),
     }));

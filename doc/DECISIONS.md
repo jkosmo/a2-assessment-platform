@@ -2676,12 +2676,16 @@ med andre forfatteres utkast.
    mangler, før trykket og når tjeneren sier nei.
 2. **«Valget om at underliggende element publiseres samtidig»** er settet dialogen viser og forfatteren bekrefter: forfatterens
    egne nye moduler og seksjoner, også de som aldri er publisert (planens punkt 4: 1.0), og nye versjoner av det som er ute.
-3. **Andres upubliserte modul stopper som før** for en fagansvarlig i kursets «Publiser» (et publisert kurs). En administrator
-   eier alt og tar den med (uendret). ⚠️ «Publiser kurs» for et kurs som aldri er publisert (kaskaden, regel I1) publiserer
-   fortsatt andres upubliserte modul også for en fagansvarlig, slik den gjorde før 3b (QA-porten 2026-12-07). Om regelen skal
-   gjelde begge veier, er et åpent spørsmål til produkteier.
+3. **Andres upubliserte modul stopper** for en fagansvarlig, i begge knappene: eieren bestemmer når modulen går ut. En
+   administrator eier alt og tar den med. Produkteier 2026-12-07 («OK» på anbefalingen, etter QA-porten samme dag): «Publiser
+   kurs» for et kurs som ikke er publisert (kaskaden, regel I1) følger SAMME regel som kursets «Publiser». Før 2.210.0 publiserte
+   kaskaden andres upubliserte modul også for en fagansvarlig. Forhåndsvisningen viser modulen som sperret, med grunnen og lenke
+   til modulen, før trykket, og tjeneren sier nei med `422 course_publish_blocked_by_items` om noen sender likevel.
+   **Andres upubliserte seksjon** publiseres ikke og stopper ikke, i begge knappene: den kommer inn skjult for deltakerne til
+   eieren publiserer den, og dialogen sier det. Er den arkivert eller borte, stopper den.
 
-**Sak:** #1140 · **Dato:** 2026-12-07 · **Status:** avgjort av produkteier; bygget i 2.209.0, ikke på stage.
+**Sak:** #1140 · **Dato:** 2026-12-07 · **Status:** avgjort av produkteier; punkt 1–2 og kursets «Publiser» bygget i 2.209.0,
+kaskaden i 2.210.0. Ikke på stage.
 
 ## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
 

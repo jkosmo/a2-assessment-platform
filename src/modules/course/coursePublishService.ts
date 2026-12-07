@@ -82,6 +82,12 @@ export type CourseUnpublishedItem = {
   blockers: PublishBlocker[];
   /** #1140 etappe 3b: en ny versjon av noe som er levende (forfatterens eget), som går ut med kurset. Utelatt: ikke publisert. */
   newVersion?: true;
+  /**
+   * 2.210.0: en seksjon andre eier, som ikke er publisert. Den publiseres ikke med kurset og stopper det ikke: den kommer inn
+   * skjult for deltakerne til eieren publiserer den, som ved kursets «Publiser» (produkteier 2026-12-07). Ikke med i `allPublished`
+   * eller i det kaskaden publiserer.
+   */
+  staysHidden?: true;
 };
 
 export type CoursePublishPreview = {
@@ -436,6 +442,7 @@ export async function getCoursePublishPreview(courseId: string, reader: PublishR
   }
 
   if (actor) {
+    await applyCascadeOwnership(reader, unpublishedItems, actor);
     const listed = new Set(unpublishedItems.map((item) => item.id));
     const versions = await findCourseEditionVersions(reader, courseId, courseItemInputsOf(items), actor, { skipIds: listed });
     for (const item of versions.items) {
@@ -450,10 +457,52 @@ export async function getCoursePublishPreview(courseId: string, reader: PublishR
   return {
     courseId,
     unpublishedItems,
-    allPublished: unpublishedItems.length === 0,
+    // 2.210.0: en seksjon som blir stående skjult, publiseres ikke; kurset kan publiseres «rett», uten kaskaden, når bare slike står.
+    allPublished: cascadePlanItems(unpublishedItems).length === 0,
     publishable: unpublishedItems.every((item) => item.publishable),
     course: await courseVersionFacts(reader, versionRow),
   };
+}
+
+/** Det kaskaden publiserer: alt i forhåndsvisningen utenom seksjonene som blir stående skjult (`staysHidden`). */
+function cascadePlanItems(items: CourseUnpublishedItem[]): CourseUnpublishedItem[] {
+  return items.filter((item) => !item.staysHidden);
+}
+
+/**
+ * 2.210.0 (produkteier 2026-12-07, «OK» på anbefalingen): «Publiser kurs» følger SAMME regel for andres innhold som kursets
+ * «Publiser» (`assertDraftItemsUsable` i courseEditionPublish.ts):
+ *   - en modul andre eier og som ikke er publisert, stopper for en fagansvarlig: eieren bestemmer når modulen går ut. Den kan ikke
+ *     publiseres herfra (`publishable: false`, `item_not_owned` først blant grunnene), og tjeneren sier nei med
+ *     `422 course_publish_blocked_by_items` om noen sender likevel;
+ *   - en seksjon andre eier og som ikke er publisert, publiseres ikke og stopper ikke: den kommer inn skjult (`staysHidden`). Er den
+ *     arkivert eller borte, stopper den som før (kursets «Publiser» stopper også da).
+ * En administrator eier alt (`listManageableContentIds`) og tar dem med, som før.
+ */
+async function applyCascadeOwnership(reader: PublishReader, items: CourseUnpublishedItem[], actor: PendingVersionsActor): Promise<void> {
+  if (items.length === 0) return;
+  const idsOf = (type: "MODULE" | "SECTION") => items.filter((item) => item.type === type).map((item) => item.id);
+  const [ownedModules, ownedSections] = await Promise.all([
+    listManageableContentIds({ contentType: "MODULE", contentIds: idsOf("MODULE"), actorUserId: actor.userId, roles: actor.roles, reader }),
+    listManageableContentIds({ contentType: "SECTION", contentIds: idsOf("SECTION"), actorUserId: actor.userId, roles: actor.roles, reader }),
+  ]);
+  // Arkivert eller borte stopper uansett eier, med sin egen grunn (som `course_draft_item_unusable` ved kursets «Publiser»).
+  const gone = (item: CourseUnpublishedItem) =>
+    item.blockers.some((blocker) => ["item_archived", "module_not_found", "section_not_found"].includes(blocker.code));
+  for (const item of items) {
+    if (gone(item)) continue;
+    if (item.type === "MODULE" && !ownedModules.has(item.id)) {
+      item.publishable = false;
+      item.blockers = [
+        { code: "item_not_owned", message: "Modulen er ikke publisert, og eies av andre. Eieren må publisere den, eller ta den ut av kurset.", params: {} },
+        ...item.blockers,
+      ];
+    } else if (item.type === "SECTION" && !ownedSections.has(item.id)) {
+      item.publishable = true;
+      item.blockers = [];
+      item.staysHidden = true;
+    }
+  }
 }
 
 /**
@@ -534,7 +583,8 @@ export async function publishCourseCascade(
   // annet (409), og ingenting er publisert.
   // Med versjonen: lagrer noen en ny versjon av et element mens publiseringen venter på låsen, er det ikke den
   // forhåndsvisningen viste (QA-porten 2.131.0, runde 1) — 409 i stedet for å publisere den.
-  const planIds = preview.unpublishedItems.map((item) => `${item.type}:${item.id}:${item.versionId ?? "-"}`).sort();
+  // 2.210.0: uten seksjonene som blir stående skjult (`staysHidden`): de publiseres ikke.
+  const planIds = cascadePlanItems(preview.unpublishedItems).map((item) => `${item.type}:${item.id}:${item.versionId ?? "-"}`).sort();
 
   // Publisering tilskrives en aktør. Ruta garanterer én; en kaller uten HTTP-laget som ikke gjør
   // det, er en programmeringsfeil — og den skal stoppe her, ikke halvveis i en kaskade.
@@ -554,7 +604,8 @@ export async function publishCourseCascade(
       // To samtidige «Publiser kurs» kan begge ha sett forhåndsvisningen. Den andre venter på låsen; så leses det
       // upubliserte på nytt, og har den første publisert det, er svaret gitt på noe annet (409).
       const fresh = await getCoursePublishPreview(courseId, tx, actor);
-      const freshIds = fresh.unpublishedItems.map((item) => `${item.type}:${item.id}:${item.versionId ?? "-"}`).sort();
+      const toPublish = cascadePlanItems(fresh.unpublishedItems);
+      const freshIds = toPublish.map((item) => `${item.type}:${item.id}:${item.versionId ?? "-"}`).sort();
       if (freshIds.length !== planIds.length || freshIds.some((id, index) => id !== planIds[index])) {
         throw new AppError("course_publish_items_changed", 409, "The course changed since publishing was requested. Reload and try again.");
       }
@@ -563,7 +614,7 @@ export async function publishCourseCascade(
       // fantes fordi en slik modul kunne ha beståtte i andre kurs, og det måtte spørres per kurs. Etter vendingen endrer en ny
       // hovedversjon ingen andre kurs, så kursets eget svar er nok.
       const plan: Array<{ type: "SECTION"; id: string } | { type: "MODULE"; id: string; versionId: string }> = [];
-      for (const item of fresh.unpublishedItems) {
+      for (const item of toPublish) {
         if (item.type === "SECTION") {
           plan.push({ type: "SECTION", id: item.id });
           continue;
@@ -583,7 +634,7 @@ export async function publishCourseCascade(
         : "minor";
       const repo = createCourseRepository(tx);
       const snapshot = await repo.snapshotContent(courseId);
-      const published = await publishEditionItems(tx, plan, actorId, courseKind);
+      const published = await publishEditionItems(tx, plan, actorId, courseKind, courseId);
       await applyMinorVersionToCoursesContaining(tx, itemRefs(published.minorItems), actorId, { exceptCourseId: courseId });
       const version = await applyCourseVersionChange(
         tx,
@@ -891,6 +942,8 @@ export async function publishEditionItems(
   plan: ReadonlyArray<{ type: "SECTION"; id: string } | { type: "MODULE"; id: string; versionId: string }>,
   actorId: string | undefined,
   courseKind: CourseVersionChoice,
+  // #1140 etappe 3c: kurset som publiseres. Det tar en modul som blir hovedversjon i bruk selv, og eierne får ingen beskjed om den.
+  courseId: string,
 ): Promise<{ publishedItems: PublishedItemRef[]; madeMajor: Array<{ moduleId: string; major: number }>; minorItems: PublishedItemRef[] }> {
   if (plan.length > 0 && !actorId) {
     throw new AppError("internal_error", 500, "Publishing course items requires an actor; the caller passed none.");
@@ -905,7 +958,7 @@ export async function publishEditionItems(
     } else {
       const kind = await editionModuleKind(tx, item.id, item.versionId, courseKind);
       const before = await tx.moduleVersion.aggregate({ where: { moduleId: item.id }, _max: { versionMajor: true } });
-      const result = await publishModuleVersion(item.id, item.versionId, actorId as string, tx, { courseVersionHandledByCaller: true, moduleVersionKind: kind });
+      const result = await publishModuleVersion(item.id, item.versionId, actorId as string, tx, { courseVersionHandledByCaller: true, moduleVersionKind: kind, adoptedByCourseId: courseId });
       const major = result.versionMajor ?? null;
       if (kind === "major" && major !== null && major > (before._max.versionMajor ?? 0)) madeMajor.push({ moduleId: item.id, major });
       else minorItems.push({ type: "MODULE", id: item.id });

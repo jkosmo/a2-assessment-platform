@@ -614,7 +614,9 @@ function renderCascadeItemList(items, { showBlockers }) {
         : "";
       // #1140 etappe 3b: en ny versjon av noe som alt er ute, går med kurset. Den merkes, så den skilles fra det som er nytt.
       const newVersionNote = item.newVersion ? ` <span class="course-lifecycle-note" data-new-version>${escapeHtml(t("courses.edition.newVersionLabel"))}</span>` : "";
-      return `<li class="cascade-publish-item${item.publishable ? "" : " is-blocked"}"${item.newVersion ? " data-new-version-item" : ""}>${badge} <span class="cascade-publish-item-title">${title}</span>${newVersionNote}${blockerNote}${fixLink}</li>`;
+      // 2.210.0: en seksjon andre eier, som ikke er publisert, publiseres ikke med kurset og kommer inn skjult (som ved kursets «Publiser»).
+      const hiddenNote = item.staysHidden ? ` <span class="course-lifecycle-note" data-stays-hidden>${escapeHtml(t("courses.publish.staysHidden"))}</span>` : "";
+      return `<li class="cascade-publish-item${item.publishable ? "" : " is-blocked"}"${item.newVersion ? " data-new-version-item" : ""}${item.staysHidden ? " data-stays-hidden-item" : ""}>${badge} <span class="cascade-publish-item-title">${title}</span>${newVersionNote}${hiddenNote}${blockerNote}${fixLink}</li>`;
     })
     .join("")}</ul>`;
 }
@@ -941,6 +943,18 @@ function courseRowModel(course) {
   return deriveCourseListRows([course], { localizeTitle: localizedText, formatDate })[0];
 }
 
+/**
+ * #1140 etappe 3c (punkt 5): merket «Ny hovedversjon» i kurslista, når en modul i kurset har en nyere hovedversjon enn kurset står
+ * på. Tallet regnes av tjeneren (`newerModuleMajors`, samme regel som raden i kursbyggeren), og er 0 for kurs du ikke forvalter og for
+ * arkiverte. Teksten sier hva du gjør: åpne kurset og «Ta i bruk» på raden.
+ */
+function newerMajorChipHtml(course) {
+  const n = Number(course?.newerModuleMajors) || 0;
+  if (n <= 0) return "";
+  const hint = n === 1 ? t("courses.list.newerMajorHintOne") : tf("courses.list.newerMajorHintMany", { n });
+  return ` <span class="status-chip" data-newer-major="${n}" title="${escapeHtml(hint)}">${escapeHtml(t("courses.list.newerMajor"))}<span class="sr-only">. ${escapeHtml(hint)}</span></span>`;
+}
+
 function getListPage() {
   if (listPage) return listPage;
   listPage = createListPage({
@@ -988,7 +1002,7 @@ function getListPage() {
         // Alfabetisk står temaene under navnet; etter tema sier overskriften det.
         + (view === "alphabetical" && (c.themes ?? []).length > 0 ? `<span class="list-group-themes">${escapeHtml(c.themes.map((theme) => theme.name).join(" · "))}</span>` : "") },
       // #934 skive 3: versjonen ved statusen («v3.2») — et merke, ikke en kolonne (#1084).
-      { key: "status", label: t("ui.status"), className: "col-status", render: (c, ctx) => lifecycleBadge(c, t, { versionChip: courseVersionChipHtml(c) }) + (ctx.filter === "archived" ? retentionLineHtml(c, "course", t, currentLocale) : "") },
+      { key: "status", label: t("ui.status"), className: "col-status", render: (c, ctx) => lifecycleBadge(c, t, { versionChip: courseVersionChipHtml(c) }) + newerMajorChipHtml(c) + (ctx.filter === "archived" ? retentionLineHtml(c, "course", t, currentLocale) : "") },
       { key: "level", label: t("ui.certLevel"), className: "col-level", render: (c) => certBadge(c.certificationLevel) },
       { key: "moduleCount", label: t("courses.col.moduleCount"), className: "col-module-count", sortValue: (c) => c.moduleCount ?? 0, render: (c) => String(c.moduleCount ?? 0) },
       { key: "inProgress", label: t("courses.col.inProgress"), className: "col-inprogress", title: t("courses.col.inProgressHint"), sortValue: (c) => c.inProgressCount ?? 0, render: (c) => (c.inProgressCount > 0 ? String(c.inProgressCount) : "–") },

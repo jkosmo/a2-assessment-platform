@@ -122,6 +122,8 @@ model User {
   agentAuthoringTokens          AgentAuthoringToken[]    @relation("AgentAuthoringTokens")
   contentOwnerships             ContentOwner[]           @relation("ContentOwnerships")
   courseVersionNotices          CourseVersionNotice[]
+  // #1140 etappe 3c: e-posten til kurseierne om en ny hovedversjon av en modul.
+  moduleMajorNotices            ModuleMajorNotice[]
   // #1142: e-posten om nye kurs, én rad per person og kurs.
   courseAssignmentNotices       CourseAssignmentNotice[]
   // #934 skive 5a-2: beståtte per innlevering.
@@ -278,6 +280,8 @@ model Module {
   // #934 skive 5a-2: beståtte per innlevering, og den laveste hovedversjonen som teller per kurs.
   modulePasses           ModulePass[]
   courseRequirements     CourseModuleRequirement[]
+  // #1140 etappe 3c: e-posten til eierne av kursene som har modulen, om en ny hovedversjon.
+  majorNotices           ModuleMajorNotice[]
   // #1153 (doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md): elementet denne er en kopi av. Settes bare når raden lages, og endres
   // aldri. SetNull: originalen kan slettes (også av slettejobben, #1152) uten å røre kopien, og kopien holder ikke originalen igjen.
   // I motsetning til `archivedWithCourseId` med fremmednøkkel, så en slettet original aldri står som en død id.
@@ -781,6 +785,8 @@ model Course {
   versions           CourseVersion[]
   // #934 skive 4b: e-posten om ny hovedversjon, én rad per person og versjon.
   versionNotices     CourseVersionNotice[]
+  // #1140 etappe 3c: e-posten til kursets eiere om en ny hovedversjon av en modul i kurset.
+  moduleMajorNotices ModuleMajorNotice[]
   // #1142: e-posten om nye kurs, én rad per person og kurs.
   assignmentNotices  CourseAssignmentNotice[]
   sectionReads       CourseSectionRead[]
@@ -939,6 +945,38 @@ model CourseVersionNotice {
 
   @@unique([courseId, versionMajor, userId])
   @@index([status, createdAt])
+}
+
+// #1140 etappe 3c (doc/design/PLAN_1140_E3.md, punkt 5): e-posten til et kurs' eiere når en modul i kurset har fått en ny
+// hovedversjon som kurset ikke står på. Én rad per kurs, modul, hovedversjon og eier (ikke den som publiserte). Radene lages i
+// samme transaksjon som publiseringen (`createModuleMajorNotices`, moduleMajorNotice.ts), og workeren sender dem én og én, med
+// god avstand (sendekvoten). Alt som skriver tabellen, bor i moduleMajorNotice.ts (vakt: test/module-major-notice-write-guard.test.js).
+//
+// status: "waiting" | "queued" | "sending" | "sent" | "skipped" | "uncertain" | "failed", som `CourseVersionNotice`.
+model ModuleMajorNotice {
+  id           String    @id @default(cuid())
+  courseId     String
+  moduleId     String
+  versionMajor Int
+  userId       String
+  status       String    @default("waiting")
+  // Hvorfor raden ble `skipped`, `uncertain` eller `failed`.
+  reason       String?
+  queuedAt     DateTime?
+  sentAt       DateTime?
+  // Raden e-posten ble slått sammen med (`skipped`, grunn `bundled`): én e-post per kurs og eier. Settes tilbake til `waiting`
+  // hvis den sammenslåtte e-posten ikke gikk.
+  bundledIntoId String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  course       Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module       Module    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, moduleId, versionMajor, userId])
+  @@index([status, createdAt])
+  @@index([moduleId])
+  @@index([userId])
 }
 
 // #1142: én rad per person og kurs — e-posten om nye kurs fra en klasse (doc/design/PLAN_1142.md). Raden betyr

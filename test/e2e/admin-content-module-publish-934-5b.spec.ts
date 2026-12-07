@@ -376,3 +376,53 @@ test.describe("#1140 etappe 3a — liten skjerm", () => {
     });
   }
 });
+
+// 2.210.0 (#1140 skive 3c): «Eierne av N kurs får beskjed» er sann. N kommer fra `coursesNotified` (findModuleMajorNoticeTargets: kursene
+// som får e-post), ikke fra alle kursene med modulen. En server uten feltet gir tallet som før (testene over er den kontrollen).
+test.describe("2.210.0 — hoved: tallet er kursene som får beskjed", () => {
+  test("fire kurs med modulen, to får beskjed: setningen sier 2", async ({ page }) => {
+    await setup(page, { previews: [on({ coursesWithModule: 4, coursesNotified: 2 })] });
+    await clickPublish(page);
+    await kind(page, "major").check();
+    await expect(consequence(page)).toHaveText("Ingen kurs endres. Eierne av 2 kurs får beskjed og kan ta den i bruk.");
+  });
+
+  test("ett kurs får beskjed: entall", async ({ page }) => {
+    await setup(page, { previews: [on({ coursesWithModule: 3, coursesNotified: 1 })] });
+    await clickPublish(page);
+    await kind(page, "major").check();
+    await expect(consequence(page)).toHaveText("Ingen kurs endres. Eierne av 1 kurs får beskjed og kan ta den i bruk.");
+  });
+
+  test("kurs med modulen, men ingen får beskjed: setningen sier det, og publiseringen går som vanlig", async ({ page }) => {
+    const calls = await setup(page, { previews: [on({ coursesWithModule: 2, coursesNotified: 0 })] });
+    await clickPublish(page);
+    await kind(page, "major").check();
+    await expect(consequence(page)).toHaveText(
+      "Ingen kurs endres, og ingen får beskjed på e-post: kursene med modulen er dine, arkivert eller uten andre eiere. De viser at den nye versjonen finnes, og den kan tas i bruk der.",
+    );
+    await send(page).click();
+    await expect.poll(() => calls.versioned.length).toBe(1);
+    expect(calls.versioned[0]).toEqual({ moduleVersion: "major" });
+  });
+
+  test("KONTROLL: ikke i noe kurs gir fortsatt «bare nummeret», også med feltet", async ({ page }) => {
+    await setup(page, { previews: [on({ coursesWithModule: 0, coursesOnLine: 0, coursesNotified: 0 })] });
+    await clickPublish(page);
+    await kind(page, "major").check();
+    await expect(consequence(page)).toHaveText("Modulen ligger ikke i noe kurs, så bare nummeret på modulen endres.");
+  });
+
+  for (const [locale, tekst] of [
+    ["en-GB", "No course changes, and nobody is told by e-mail: the courses with the module are yours, archived, or have no other owner. They show that the new version exists, and it can be taken into use there."],
+    ["nn", "Ingen kurs blir endra, og ingen får beskjed på e-post: kursa med modulen er dine, arkiverte eller utan andre eigarar. Dei viser at den nye versjonen finst, og han kan takast i bruk der."],
+  ] as const) {
+    test(`ingen får beskjed, på ${locale}`, async ({ page }) => {
+      await setup(page, { previews: [on({ coursesWithModule: 2, coursesNotified: 0 })], locale });
+      await page.goto(`/admin-content/module/${MODULE}/conversation`);
+      await page.locator('[data-action-key="publish"], button').filter({ hasText: /^(Publish|Publiser)$/ }).first().click();
+      await kind(page, "major").check();
+      await expect(consequence(page)).toHaveText(tekst);
+    });
+  }
+});
