@@ -2664,6 +2664,25 @@ et kurs kan bare gå opp, ikke tilbake til en eldre hovedversjon.
 **Sak:** #1140 · **Dato:** 2026-11-30 · **Status:** avgjort av produkteier (1–5); 1, 3 og 5 bygget i 3b (2.208.0), 2 og 4 i 3a
 (2.207.0); ikke på stage. Valg i byggingen som planen ikke avgjorde: `doc/VERSIONS.md`, 2.207.0 og 2.208.0.
 
+### Uferdig innhold stopper kurset; eget nytt innhold går ut med det (#1140, produkteier 2026-12-07)
+
+Spørsmålet kom fra QA-porten etter 3b (2026-12-05): et eget utkast som ikke kan publiseres, stopper hele kurspubliseringen, også
+en ren navneendring. Produkteier, ordrett: «Vi må tenke enkelt: er ikke de underliggende elementene ferdig så bør ikke et kurs
+kunne publiseres, det må eventuelt være et valg om at underliggende element publiseres samtidig.» Og: en administrator SKAL ta
+med andre forfatteres utkast.
+
+1. **Sperren står.** Et nytt element eller en ny versjon som skulle gått ut med kurset, men ikke er ferdig, stopper kursets
+   «Publiser» og «Publiser kurs» (`422 course_pending_blocked` / `course_publish_blocked_by_items`). Forfatteren skal se hva som
+   mangler, før trykket og når tjeneren sier nei.
+2. **«Valget om at underliggende element publiseres samtidig»** er settet dialogen viser og forfatteren bekrefter: forfatterens
+   egne nye moduler og seksjoner, også de som aldri er publisert (planens punkt 4: 1.0), og nye versjoner av det som er ute.
+3. **Andres upubliserte modul stopper som før** for en fagansvarlig i kursets «Publiser» (et publisert kurs). En administrator
+   eier alt og tar den med (uendret). ⚠️ «Publiser kurs» for et kurs som aldri er publisert (kaskaden, regel I1) publiserer
+   fortsatt andres upubliserte modul også for en fagansvarlig, slik den gjorde før 3b (QA-porten 2026-12-07). Om regelen skal
+   gjelde begge veier, er et åpent spørsmål til produkteier.
+
+**Sak:** #1140 · **Dato:** 2026-12-07 · **Status:** avgjort av produkteier; bygget i 2.209.0, ikke på stage.
+
 ## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
 
 Produkteier 29.11.2026, «1-4 følg anbefaling» (plan: `doc/design/PLAN_1179_FORKAST_UTKAST.md`, planlest):

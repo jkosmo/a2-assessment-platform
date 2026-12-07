@@ -62,10 +62,17 @@ etterpå, så får du tilbud om å fylle inn.
 
 - **«Noen andre har endret utkastet …»** To forfattere har hatt kurset åpent samtidig, og den andre lagret, publiserte eller
   forkastet først. Ingenting av ditt er lagret. Kopier det du skrev, last siden på nytt og gjør endringen igjen.
-- **En rad i innholdslista er merket rødt.** Modulen eller seksjonen er arkivert eller slettet, eller det er en modul som er
-  ny i utkastet og ikke publisert. Publiser den, eller ta den ut av utkastet. Utkastet kan ikke publiseres før det er gjort.
-- **En seksjon er merket «Ikke publisert ennå».** Den stopper ikke publiseringen. Seksjonen kommer inn i kurset, men
-  deltakerne ser den ikke før du publiserer seksjonen (fra 2.181.5).
+- **En rad i innholdslista er merket rødt.** Modulen eller seksjonen er arkivert eller slettet, eller det er en ny modul som
+  ikke er publisert og som eies av andre. Ta den ut av utkastet, eller be eieren publisere den. Utkastet kan ikke publiseres
+  før det er gjort.
+- **En rad sier «Ikke ferdig til å publiseres».** Det er en ny modul eller seksjon som skulle gått ut med kurset, men som ikke
+  er ferdig (for eksempel mangler den en oversettelse). Er ikke innholdet ferdig, kan ikke kurset publiseres (produkteier
+  2026-12-07). Åpne den og rett det som mangler, eller ta den ut av utkastet. Trykker du «Publiser», sier dialogen hva som
+  mangler, og den har en lenke til modulen.
+- **En rad sier «Ikke publisert ennå. Publiseres sammen med kurset.»** Det er din egen nye modul eller seksjon. Den publiseres
+  (som 1.0) når du publiserer kurset, og står i lista i dialogen (fra 2.209.0).
+- **En seksjon er merket «Ikke publisert ennå. Deltakerne ser den ikke …».** Det er en seksjon andre eier. Den stopper ikke
+  publiseringen. Seksjonen kommer inn i kurset, men deltakerne ser den ikke før eieren publiserer den (fra 2.181.5).
 - **«Kurset har et utkast …» når du laster opp en kursfil.** «Oppdater dette kurset» skriver rett i det publiserte kurset,
   og stoppes når kurset har et utkast. Publiser eller forkast utkastet først.
 - **Kurset er avpublisert, og det ligger et utkast igjen.** Publiser kurset igjen for å fortsette på utkastet, eller forkast
@@ -84,6 +91,12 @@ eier, går ikke ut herfra; dialogen sier hvor mange det er. Knappen «Publiser n
 - Får kurset en hovedversjon, blir en ny modulversjon også en hovedversjon. Er bare tittelen eller beskrivelsen endret, blir
   både modulen og kurset en mindre versjon.
 - Lister dialogen noe annet enn det som ligger der når du trykker, publiseres ingenting. Se over og trykk «Publiser» igjen.
+- Er noe av det som skulle gått ut, ikke ferdig, publiseres ingenting. Dialogen viser hva som mangler, før du trykker og
+  hvis noe ble uferdig etter at du åpnet den (fra 2.209.0).
+- Dialogen sier hvor mange **andre kurs** som får det som går ut som mindre versjon. En seksjon og en mindre versjon av en
+  modul er levende i alle kursene som bruker dem (modulene: kursene som står på samme hovedversjon). Svarer du
+  **hovedversjon**, blir de nye modulversjonene hovedversjoner, og da endres ingen andre kurs av dem.
+- Dialogen nevner også nye versjoner som står igjen fordi kurset bruker en eldre hovedversjon av modulen (se under).
 
 ## Ny hovedversjon av en modul: «Ta i bruk»
 

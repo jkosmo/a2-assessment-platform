@@ -16,6 +16,7 @@ import {
   countCertificateHolders,
   countMajorVersionRecipients,
   findAffectedCourses,
+  findMinorVersionReach,
   isCourseEverPublished,
   resolveCourseVersionKind,
   withVersionChoiceRights,
@@ -831,6 +832,22 @@ export async function findCourseEditionVersions(
   }
   out.publishable = out.items.every((item) => item.publishable);
   return out;
+}
+
+/**
+ * 2.209.0 (QA-porten 2026-12-05, funn 3): hvor mange ANDRE kurs de nye versjonene når når de går ut som mindre versjon. SAMME utvalg
+ * som publiseringen (`findMinorVersionReach`, som `applyMinorVersionToCoursesContaining` bruker): en seksjon når alle kurs den står i,
+ * en modul kursene på linja til den aktive versjonen. Modulsida sier det samme («til N kurs»). Svaret hoved gjør modulene til
+ * hovedversjon, og da endres ingen andre kurs av dem; derfor sier dialogen «som mindre versjon». Kjent forskjell: en modul som aldri
+ * er publisert, har ingen linje ennå, og telles mot alle kurs den står i (etter publiseringen er linja 1).
+ */
+export async function countEditionOtherCourses(
+  reader: PublishReader,
+  courseId: string,
+  items: ReadonlyArray<{ type: "MODULE" | "SECTION"; id: string }>,
+): Promise<number> {
+  if (items.length === 0) return 0;
+  return (await findMinorVersionReach(reader, itemRefs([...items]), courseId)).length;
 }
 
 /** Settet klienten sendte (`versionIds`) mot settet under låsen. Et annet sett: svaret er gitt på noe annet, og ingenting publiseres. */

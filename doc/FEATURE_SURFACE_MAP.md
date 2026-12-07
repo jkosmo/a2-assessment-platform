@@ -1534,7 +1534,9 @@ behandler tilstanden som publisert i knappene (`content-status-badge.js`, kursli
 lastet (eller, uten utkast, kursets teller), og at kurset er publisert. Så tas øyeblikksbildet, de nye versjonene publiseres,
 utkastet skrives med `writeCourseEditionFields` uten å røre versjonen, kursets versjon endres én gang, og raden slettes
 (`deletePublishedCourseDraft`), alt i én transaksjon. Et element som er arkivert eller slettet siden utkastet ble lagret, og en
-modul som er ny i utkastet og ikke publisert, stopper publiseringen med navn. En upublisert seksjon stopper den ikke fra
+modul som er ny i utkastet og ikke publisert og som andre eier, stopper publiseringen med navn (`assertDraftItemsUsable`). Fra
+2.209.0 publiseres en egen ny modul (1.0) sammen med kurset når den står i settet forfatteren bekreftet; er den uferdig, stopper
+den kurset med `422 course_pending_blocked` (produkteier 2026-12-07, se DECISIONS). En upublisert seksjon stopper den ikke fra
 2.181.5 (#1192 punkt 4): den kommer inn skjult for deltakerne, og kursbyggeren merker den. Unntaket fra låsen (`publishingDraft: true`) gis ett sted, i den ruta.
 
 **Skriver kursets felt eller liste, og stoppes derfor av låsen** (utkast finnes → `409 course_has_draft`). Låsen sitter ETT

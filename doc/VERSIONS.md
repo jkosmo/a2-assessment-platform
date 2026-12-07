@@ -2,6 +2,96 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.209.0 - 2026-12-07
+
+**#1140: oppfølging av 3b — uferdig innhold stopper kurset, og forfatteren ser hvorfor; en ny modul går ut med kurset.**
+Produkteier 2026-12-07, ordrett: «Vi må tenke enkelt: er ikke de underliggende elementene ferdig så bør ikke et kurs kunne
+publiseres, det må eventuelt være et valg om at underliggende element publiseres samtidig.» En administrator tar med andre
+forfatteres utkast, som før. Avgjørelsen står i `doc/DECISIONS.md`. Plan: `doc/design/PLAN_1140_E3.md`, punkt 4.
+
+> ⚠️ **Ikke til prod uten 3c**, som 2.208.0.
+
+- **Sperren står, og forfatteren ser hva som mangler.** Kan noe som skulle gått ut med kurset, ikke publiseres, stopper kursets
+  «Publiser» (`422 course_pending_blocked`) og «Publiser kurs» (`422 course_publish_blocked_by_items`) som før.
+  - Før trykket: raden i kursbyggeren sier «Ikke ferdig til å publiseres» (utkastets nye `notReady`), og «Publiser» viser den
+    sperrede dialogen med elementet, det som mangler (på tre språk) og en lenke til modulen. Det fantes fra 3b, men uten test.
+  - Når tjeneren sier nei (noe ble uferdig etter at dialogen ble åpnet): samme sperrede dialog, med elementene fra feilen. Før
+    sa kursets «Publiser» «Kurset er endret etter at du åpnet det», og «Publiser kurs» viste tjenerens engelske melding, uten elementene.
+- **En ny modul forfatteren eier, publiseres (1.0) med kursets «Publiser»** (planens punkt 4, QA-funn 4). Den står i settet
+  dialogen viser (`newVersions`, fra 3b), og raden sier «Ikke publisert ennå. Publiseres sammen med kurset.» (utkastets nye
+  `publishesWithCourse`). Før stoppet `course_draft_item_unusable` den, mens dialogen listet den.
+  - Regelen ligger i `publishCourseEdition` (`assertDraftItemsUsable`): ruta finner elementene som ikke kan brukes, og funksjonen
+    slipper gjennom en upublisert modul som står i settet. Settet avhenger av lista som publiseres, så det kan ikke avgjøres i
+    ruta.
+  - Andres upubliserte modul stopper som før for en fagansvarlig (`400 course_draft_item_unusable`, «ikke publisert, eies av
+    andre»). En administrator eier alt og tar den med.
+  - En fane uten `versionIds` har ikke bekreftet noe sett, og da stopper modulen som før.
+  - Seksjoner: en egen ny seksjon gikk alt ut med kurset fra 3b. Raden sier nå det samme som for moduler, i stedet for
+    «Deltakerne ser den ikke før den er publisert». Andres seksjon har den gamle merknaden og stopper ikke.
+- **Dialogen sier hvor de nye versjonene går** (QA-funn 3). `newVersions.otherCourses` er hvor mange andre kurs som får det som
+  går ut som mindre versjon (`countEditionOtherCourses`, samme utvalg som publiseringen og modulsidas «til N kurs»). Dialogen
+  sier det, og nevner nye versjoner som står igjen fordi kurset står på en eldre hovedversjon (`leftOut`, `older_line`), med
+  råd om «Ta i bruk». Både i den enkle dialogen og i versjonsspørsmålet.
+- **Valg planen ikke avgjorde:**
+  - `notReady` og `publishesWithCourse` er nye felt på utkastets elementer, i stedet for at klienten regner det ut av
+    `newVersions`. Tjeneren eier regelen.
+  - Etter den sperrede dialogen ved 422 lastes kurset på nytt, så raden viser det som står nå.
+  - Teksten for en upublisert modul som stopper («Ikke publisert, og eies av andre …») forutsetter at forfatterens egen går ut.
+    Bare en fane uten `versionIds` (fra før 3b) kan få den for en egen modul, og den har sine gamle tekster.
+  - `otherCourses` teller også kurs som aldri er publisert eller er arkivert, som modulsida; de får ingen synlig endring.
+- **Tester:**
+  - Ny: `test/m2-course-edition-1140-2209.test.ts` (4), gjennom rutene, med en kontroll i hver:
+    - egen ny modul: radene merkes, uten `versionIds` 400 (kontroll), med `versionIds` 200, modulen aktiv som 1.0, kravet
+      {1,1}, kurset 1.1 og utkastet slettet;
+    - andres upubliserte modul: 400 og `leftOut` `not_owned` for en fagansvarlig, en administrator tar den med (kontroll);
+    - uferdig ny modul (bare bokmålstittel): `notReady`, `publishable: false` og 422 med `translation_incomplete`, ingenting
+      publisert;
+    - `otherCourses` er 2 (seksjonen i ett kurs, modulen i et annet), et kurs uten felles innhold gir 0 (kontroll), og begge
+      kursene står på 1.1 etterpå.
+  - E2e `admin-content-course-adopt-1140-e3b.spec.ts`, 13 nye (24 i alt): raden «Ikke ferdig» og den sperrede dialogen før
+    trykket på tre språk; 422 fra kursets «Publiser» og fra «Publiser kurs» gir den sperrede dialogen (ingen «kurset er
+    endret»); den sperrede dialogen på 390 og 360 px; egen modul og seksjon «publiseres sammen med kurset», andres modul og
+    seksjon, og at «Publiser» sender modulens versjon; fotnoten med og uten andre kurs og eldre linje, med en kontroll der
+    teksten er nøyaktig den gamle, på tre språk.
+  - Oppdatert for nye felt og tekster: `m2-course-draft-1140-e2` (`publishesWithCourse`, `notReady`) og e2e
+    `course-draft-1140` (teksten for en upublisert modul og banneret).
+  - Kjørt lokalt: build og lint grønne; enhet 293 filer / 3626 tester; DOM 15 / 108; integrasjon (parallell, nullstilt base)
+    201 filer / 1653 tester; admin-content e2e 1449 av 1449.
+- **Mutasjoner** (tretten, alle drept; hver fil gjenopprettet fra en kopi og sjekket mot den med hash):
+  1. En egen ny modul stopper fortsatt: drept av `2209`-testene 1 til 3.
+  2. Andres upubliserte modul slippes gjennom: drept av test 1 og 2.
+  3. Elementene sjekkes ikke i det hele tatt: drept av `e2`-testene «arkivert eller slettet» og «AVPUBLISERT» og `2209` 1–2.
+  4. `publishesWithCourse` alltid usann: drept av test 1–3. 5. `notReady` alltid usann: drept av test 3.
+  6. Rekkevidden uten moduler, og 7. tellingen tar med kurset selv: begge drept av test 4 (før og etter at utvalget ble delt).
+  8. Klienten: 422 fra kursets «Publiser» vises ikke (e2e linje 491), 422 fra «Publiser kurs» vises ikke (514), raden ser
+     bort fra «publiseres sammen» (575), `notReady` ignoreres (436, 462, 478), fotnoten uten andre kurs og uten eldre linje
+     (626, 634, 649, 656), seksjonens merknad fra biblioteket (575) og merknaden «publiseres sammen» borte (575).
+- **Rotårsak etter første runde:** vakta `content-in-use-guard` (enhet) ble rød. Tellingen for andre kurs leste koblingen
+  mellom kurs og elementer med en ny spørring i `coursePublishService.ts`, og vakta tillater bare de kjente leserne. Jeg
+  sjekket ikke vakta for nye lesere (punkt 2 og 3 i oppslagene). Rettet i koden, ikke i vakta: utvalget er trukket ut som
+  `findMinorVersionReach` i `courseVersioning.ts`, og både publiseringen og tellingen bruker det. Ellers var de røde
+  forventede: `m2-course-draft-1140-e2` (nye felt på radene) og e2e `course-draft-1140` (endret tekst).
+- **Kjente mangler:**
+  - Forhåndsvisningen i «Publiser kurs» (kaskaden) viser ikke fotnoten om andre kurs.
+  - `otherCourses` gir flere spørringer i kursdetaljen og utkastets GET. Mål svartiden for store kurs på stage, sammen med
+    `newVersions` fra 3b.
+  - En modul som aldri er publisert, telles mot alle kursene den står i, også der den ikke får noen versjon.
+  - Stage-testene fra 3b er fortsatt ikke oppdatert.
+  - `course-draft-1140` linje 612 er ustabil (fra før, se 2.208.0).
+  - Fortsatt fra 2.208.0: kurslista uten «Publiser» for nye versjoner, eksport og import uten eldre linje, ruter og nøkler
+    til 3d, og spørsmålet om hoved eller mindre også når tjeneren gjør det til mindre.
+  - QA-porten (2026-12-07, GO for stage, sonde mot testbasen):
+    - «Publiser kurs» for et kurs som aldri er publisert, publiserer en kollegas upubliserte modul også når en fagansvarlig
+      trykker (regel I1, fra før). Kursets «Publiser» stopper den samme modulen. Åpent spørsmål til produkteier (DECISIONS).
+    - Modulnavnene i dialogene (`newVersions`, 422-elementene, forhåndsvisningen i kaskaden) står på engelsk for norske lesere:
+      `evaluateModule` flater ut tittelen med engelsk først (fra før).
+    - `otherCourses` teller også kurs som aldri er publisert, og som ikke får noen versjon. Tallet kan bli for høyt.
+    - Raden sier ingenting når en ny versjon av en modul som er ute, ikke er ferdig (`notReady` gjelder bare nye elementer).
+      Dialogen før trykket viser det.
+    - Med svaret hoved får andre levende kurs med en ny 1.0-modul ingen mindre versjon (med svaret mindre får de det). Sjeldent.
+    - `PUT …/items` på et publisert kurs uten utkast godtar en upublisert modul (fra før; kursbyggeren bruker utkastet).
+- **Tilbakerulling:** koden til 2.208.0. Ingen migrering. En modul som er publisert som 1.0 med kurset, står publisert.
+
 ## 2.208.0 - 2026-12-05
 
 **#1140 etappe 3b: «Ta i bruk» og den ene «Publiser».** Plan: `doc/design/PLAN_1140_E3.md`, punkt 3 og 4. Det deltakerne ser i

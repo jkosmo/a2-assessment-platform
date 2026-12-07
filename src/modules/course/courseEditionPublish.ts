@@ -12,7 +12,7 @@
 //   6. utkastet slettes, og mindre versjoner går til de ANDRE kursene på linja.
 // Før 3b skrev `updateCourse` utkastet og tok øyeblikksbildet selv, og «Publiser nye versjoner» var et eget steg med egen økning.
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
-import { AppError } from "../../errors/AppError.js";
+import { AppError, DomainRuleError } from "../../errors/AppError.js";
 import {
   claimCourseEditionForPublish,
   deletePublishedCourseDraft,
@@ -51,8 +51,14 @@ import { findCourseModuleMajors } from "../adminContent/moduleVersioning.js";
 import { isTextOnlyChange } from "../adminContent/moduleTextOnlyChange.js";
 import { assertCourseTextComplete } from "./courseTextGate.js";
 
-/** Det ruta leser ut av utkastet, etter sine sjekker (elementer som ikke kan brukes, slettede tema). */
-export type PreparedCourseDraft = { fields: CourseFieldsInput; items: CourseItemInput[] };
+/**
+ * Et element i utkastet som ikke kan publiseres ut i kurset: slettet, arkivert, eller en ny modul uten publisert versjon. Ruta finner
+ * dem (courseDraft.ts tolker teksten); denne fila avgjør hvilke som stopper, fordi det avhenger av settet som går ut med kurset.
+ */
+export type CourseDraftItemProblem = { type: "MODULE" | "SECTION"; id: string; title: string | null; reason: "missing" | "archived" | "unpublished" };
+
+/** Det ruta leser ut av utkastet, etter sine sjekker (slettede tema), og elementene som ikke kan brukes slik de står. */
+export type PreparedCourseDraft = { fields: CourseFieldsInput; items: CourseItemInput[]; unusable: CourseDraftItemProblem[] };
 
 export type CourseEditionResult = {
   course: Awaited<ReturnType<typeof writeCourseEditionFields>>["course"];
@@ -89,6 +95,7 @@ export async function publishCourseEdition(input: {
     const versions = input.versionIds === undefined
       ? { items: [], leftOut: [], publishable: true }
       : await findCourseEditionVersions(tx, courseId, items, actor);
+    if (prepared) assertDraftItemsUsable(prepared.unusable, versions.items);
     if (input.versionIds !== undefined) assertSameVersionSet(versions.items, input.versionIds);
     assertEditionPublishable(versions);
 
@@ -162,6 +169,27 @@ export async function publishCourseEdition(input: {
     assertCourseTextComplete(after);
     return { course: after, publishedItems: published.publishedItems, version };
   }, { timeout: PENDING_PUBLISH_TX_TIMEOUT_MS });
+}
+
+/**
+ * 2.209.0 (planen, punkt 4, og produkteier 2026-12-07: «er ikke de underliggende elementene ferdig så bør ikke et kurs kunne
+ * publiseres, det må eventuelt være et valg om at underliggende element publiseres samtidig»): en ny modul uten publisert versjon
+ * stopper ikke når den står i settet som går ut med kurset (`goesOut`: forfatterens egen, eller alt for en administrator). Den
+ * publiseres da (1.0) i samme transaksjon, og settet er det forfatteren bekreftet i dialogen (`versionIds`). Andres upubliserte
+ * modul, og alt som er slettet eller arkivert, stopper som før (`400 course_draft_item_unusable`, med navnene). En fane uten
+ * `versionIds` har ikke bekreftet noe sett: da stopper modulen også, som før 2.209.0. Er den nye modulen ikke ferdig, stopper
+ * `assertEditionPublishable` hele publiseringen (`422 course_pending_blocked`, med det som mangler).
+ */
+function assertDraftItemsUsable(unusable: readonly CourseDraftItemProblem[], goesOut: ReadonlyArray<{ type: "MODULE" | "SECTION"; id: string }>) {
+  const out = new Set(goesOut.map((item) => `${item.type}:${item.id}`));
+  const left = unusable.filter((item) => !(item.reason === "unpublished" && out.has(`${item.type}:${item.id}`)));
+  if (left.length > 0) {
+    throw new DomainRuleError(
+      "course_draft_item_unusable",
+      "One or more items in the draft are archived, deleted or not published. Publish them or take them out of the draft, and publish again; nothing was published.",
+      { items: left },
+    );
+  }
 }
 
 /** Tar lista en nyere hovedversjon i bruk enn kurset står på? (Regelen selv sjekkes når lista skrives, steg 4.) */

@@ -426,6 +426,12 @@ async function commitCoursePublish(courseId, publishItems, triggerButton = null,
       showCourseTextGateToast(gateIssues, () => fillCourseTextThenPublish({ courseId, issues: gateIssues, publishItems, triggerButton, versionAnswer }));
       return;
     }
+    // 2.209.0: et element ble uferdig mellom forhåndsvisningen og publiseringen. Samme sperrede dialog som før trykket.
+    if (await showCoursePublishBlocked(err)) {
+      if (triggerButton) triggerButton.disabled = false;
+      returnFocusTo(triggerButton);
+      return;
+    }
     apiErrorToast(err);
     returnFocusTo(triggerButton);
   }
@@ -735,11 +741,25 @@ function newVersionDialogItems(newVersions) {
   return (Array.isArray(newVersions?.items) ? newVersions.items : []).map((item) => ({ ...item, newVersion: item.isNew !== true }));
 }
 
-/** «2 nye versjoner som andre eier, går ikke ut» — tom når det ikke er noen. */
-function newVersionsNotOwnedText(newVersions) {
-  const n = (Array.isArray(newVersions?.leftOut) ? newVersions.leftOut : []).filter((item) => item?.reason === "not_owned").length;
-  if (n === 0) return "";
-  return tf(n === 1 ? "courses.edition.notOwnedOne" : "courses.edition.notOwnedMany", { n });
+/**
+ * Det dialogen sier under lista over det som går ut, som én tekst (tom når det ikke er noe å si):
+ *   - hvor mange ANDRE kurs det som går ut som mindre versjon, også når (`otherCourses`, 2.209.0; modulsida sier det samme);
+ *   - nye versjoner som står igjen fordi kurset bruker en eldre hovedversjon av modulen (`leftOut`, `older_line`, 2.209.0);
+ *   - nye versjoner andre eier, som ikke går ut (`not_owned`).
+ */
+function newVersionsFootnote(newVersions) {
+  const leftOut = Array.isArray(newVersions?.leftOut) ? newVersions.leftOut : [];
+  const count = (reason) => leftOut.filter((item) => item?.reason === reason).length;
+  const parts = [];
+  const others = Number(newVersions?.otherCourses) || 0;
+  if (others > 0 && newVersionDialogItems(newVersions).length > 0) {
+    parts.push(tf(others === 1 ? "courses.edition.otherCoursesOne" : "courses.edition.otherCoursesMany", { n: others }));
+  }
+  const older = count("older_line");
+  if (older > 0) parts.push(tf(older === 1 ? "courses.edition.olderLineOne" : "courses.edition.olderLineMany", { n: older }));
+  const notOwned = count("not_owned");
+  if (notOwned > 0) parts.push(tf(notOwned === 1 ? "courses.edition.notOwnedOne" : "courses.edition.notOwnedMany", { n: notOwned }));
+  return parts.join(" ");
 }
 
 // ---------------------------------------------------------------------------
@@ -853,7 +873,7 @@ function askCourseVersion(course, changes, { saveKey = "courses.version.save", a
     tf("courses.version.intro", { title: localizedText(course.title) || course.id, version: courseVersionLabel(course).slice(1) }),
     courseVersionHoldersText(course),
     parts.length > 0 ? tf("courses.version.changes", { list: parts.join(", ") }) : "",
-    newVersionsNotOwnedText(newVersions),
+    newVersionsFootnote(newVersions),
   ].filter(Boolean).join(" ");
   // #1140 etappe 3b: hvilke nye versjoner som går ut, som lista i publiseringsdialogen.
   const listEl = document.getElementById("courseVersionList");
@@ -2586,14 +2606,23 @@ function courseVersionNumber(course) {
 function courseDraftItemProblem(item) {
   if (item?.missing) return "missing";
   if (item?.archivedAt) return "archived";
+  // 2.209.0 (planen, punkt 4): et nytt element som går ut med kurset (`publishesWithCourse`), men ikke er ferdig, stopper
+  // publiseringen (`422 course_pending_blocked`). Raden sier det før forfatteren trykker «Publiser».
+  if (item?.publishesWithCourse && item.notReady) return "notReady";
   // #1192 punkt 4: en upublisert seksjon stopper ikke publiseringen; den er skjult for deltakerne (`courseDraftItemNote`).
-  if (item?.unpublished && item.type === "MODULE") return "unpublished";
+  // 2.209.0: en ny modul forfatteren eier, publiseres med kurset; bare andres upubliserte modul stopper.
+  if (item?.unpublished && item.type === "MODULE" && !item.publishesWithCourse) return "unpublished";
   return null;
 }
 
-/** En merknad som ikke stopper publiseringen: en ny seksjon uten publisert versjon, som deltakerne ikke ser ennå. */
+/**
+ * En merknad som ikke stopper publiseringen: et nytt element som publiseres sammen med kurset (2.209.0), eller en ny seksjon uten
+ * publisert versjon som deltakerne ikke ser ennå (andres).
+ */
 function courseDraftItemNote(item) {
-  return item?.unpublished && item.type === "SECTION" && !courseDraftItemProblem(item) ? "sectionHidden" : null;
+  if (courseDraftItemProblem(item)) return null;
+  if (item?.publishesWithCourse) return "publishesWithCourse";
+  return item?.unpublished && item.type === "SECTION" ? "sectionHidden" : null;
 }
 
 /**
@@ -2603,6 +2632,8 @@ function courseDraftItemNote(item) {
  */
 function courseItemNote(m) {
   if (m.problem) return null;
+  // 2.209.0: serveren har sagt at elementet går ut med kurset; det gjelder over bibliotekets «ikke publisert».
+  if (m.note === "publishesWithCourse") return m.note;
   if (m.type === "SECTION") {
     const lib = allLibrarySections.find((s) => s.id === m.refId);
     if (lib) return lib.activeVersionId == null ? "sectionHidden" : null;
@@ -2751,7 +2782,7 @@ async function publishCourseDraftFromForm() {
         items: dialogItems,
         audience,
         title: t("courses.publishDialog.draftTitle"),
-        text: [dialogItems.length > 0 ? t("courses.edition.goesOut") : "", newVersionsNotOwnedText(newVersions)].filter(Boolean).join(" "),
+        text: [newVersionsFootnote(newVersions), dialogItems.length > 0 ? t("courses.edition.goesOut") : ""].filter(Boolean).join(" "),
         confirmLabel: t("courses.edition.publishAction"),
       });
       if (!confirmed) return returnFocusTo(trigger());
@@ -2763,7 +2794,24 @@ async function publishCourseDraftFromForm() {
 }
 
 /** Feilene som betyr at det skjemaet viste, ikke lenger er det som står: ingenting er publisert, og sida lastes på nytt. */
-const COURSE_EDITION_STALE = new Set(["pending_versions_changed", "course_nothing_to_publish", "course_pending_blocked"]);
+const COURSE_EDITION_STALE = new Set(["pending_versions_changed", "course_nothing_to_publish"]);
+
+/**
+ * 2.209.0 (produkteier 2026-12-07): noe som skulle gå ut med kurset, er ikke ferdig, og ingenting er publisert. Sperren står; forfatteren
+ * skal se HVA og HVORFOR. Kursets «Publiser» (`422 course_pending_blocked`, `details.items`) og «Publiser kurs»
+ * (`422 course_publish_blocked_by_items`, `details.unpublishedItems`) får samme sperrede dialog som før trykket: elementene med det som
+ * mangler, på leserens språk, og en lenke til modulen. Svarer `true` når dialogen ble vist.
+ */
+async function showCoursePublishBlocked(err) {
+  const code = apiErrorCode(err);
+  const details = apiErrorBody(err)?.details;
+  const items = code === "course_pending_blocked"
+    ? newVersionDialogItems({ items: details?.items })
+    : code === "course_publish_blocked_by_items" && Array.isArray(details?.unpublishedItems) ? details.unpublishedItems : null;
+  if (!items || items.length === 0) return false;
+  await openCoursePublishDialog({ mode: "blocked", items });
+  return true;
+}
 
 async function commitCourseDraftPublish(target, answer, retried = false) {
   const { courseId, course, versionIds, newVersions, changes, audience } = target;
@@ -2789,8 +2837,13 @@ async function commitCourseDraftPublish(target, answer, retried = false) {
       await commitCourseDraftPublish({ ...target, course: asked }, again, true);
       return;
     }
-    // #1140 etappe 3b: de nye versjonene er endret, er borte, eller kan ikke publiseres lenger. Ingenting er publisert; sida viser
-    // det som står nå, og forfatteren trykker «Publiser» på nytt.
+    // 2.209.0: noe som skulle gå ut, er ikke ferdig. Dialogen sier hva og hvorfor; sida viser så det som står nå.
+    if (await showCoursePublishBlocked(err)) {
+      await renderDetailView(courseId);
+      return;
+    }
+    // #1140 etappe 3b: de nye versjonene er endret eller er borte. Ingenting er publisert; sida viser det som står nå, og forfatteren
+    // trykker «Publiser» på nytt.
     if (COURSE_EDITION_STALE.has(apiErrorCode(err))) {
       showToast(t("courses.edition.changed"), "warning");
       await renderDetailView(courseId);

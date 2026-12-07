@@ -27,6 +27,7 @@ import {
   assertCourseItemsUsable,
   getCoursePendingVersions,
   findCourseEditionVersions,
+  countEditionOtherCourses,
   assertCourseItemMajorsAllowed,
   getCourseCascadeDeletePreview,
   cascadeDeleteCourse,
@@ -48,7 +49,7 @@ import { localizedTextCodec } from "../codecs/localizedTextCodec.js";
 import { localizeContentText } from "../i18n/content.js";
 import { copyLinksFor, findCopyDetail } from "../modules/content/copiedFrom.js";
 import { localizeCourseCopy } from "../modules/adminContent/llmContentGenerationService.js";
-import { NotFoundError, AppError, ConflictError, DomainRuleError } from "../errors/AppError.js";
+import { NotFoundError, AppError, ConflictError } from "../errors/AppError.js";
 import type { AdminCourseListItem, AdminCourseDetail } from "../modules/course/index.js";
 import { countCourseInProgressParticipants } from "../modules/course/contentLifecycle.js";
 import { countMajorVersionRecipients } from "../modules/course/courseVersioning.js";
@@ -88,6 +89,7 @@ function actorOf(request: { context?: { userId?: string; roles?: AppRoleType[] }
 /**
  * #1140 etappe 3b: de nye versjonene som går ut med kursets «Publiser» (`findCourseEditionVersions`), slik skjemaet viser dem:
  * titlene på leserens språk. `versionIds` sendes tilbake ved publisering, og settet sammenlignes under låsen.
+ * 2.209.0: `otherCourses` er hvor mange andre kurs de får som mindre versjon (`countEditionOtherCourses`), så dialogen kan si det.
  */
 async function newVersionsView(
   courseId: string,
@@ -101,6 +103,7 @@ async function newVersionsView(
     items: versions.items.map((item) => ({ ...item, title: title(item.title) })),
     leftOut: versions.leftOut.map((item) => ({ ...item, title: title(item.title) })),
     publishable: versions.publishable,
+    otherCourses: await countEditionOtherCourses(prisma, courseId, versions.items),
   };
 }
 
@@ -739,6 +742,20 @@ async function courseDraftView(courseId: string, draft: CourseDraftRow, request:
   const payload = readCourseDraftPayload(draft);
   // Navnet på den som lagret sist, til linja «Utkast lagret av …» i kursbyggeren. Forfatternavn, ikke deltakerdata.
   const savedBy = draft.updatedById ? await prisma.user.findUnique({ where: { id: draft.updatedById }, select: { name: true } }) : null;
+  // #1140 etappe 3b: nye versjoner av eget innhold i utkastets liste, som går ut med «Publiser». Bare for den som kan publisere.
+  const newVersions = (await listManageableContentIds({ contentType: "COURSE", contentIds: [courseId], actorUserId: actorOf(request).userId, roles: actorOf(request).roles })).has(courseId)
+    ? await newVersionsView(courseId, payload.items, request)
+    : null;
+  // 2.209.0: et element uten publisert versjon som står i settet, publiseres (1.0) med kurset. Raden sier det, i stedet for at det
+  // stopper publiseringen (en modul) eller er skjult for deltakerne (en seksjon). Er det ikke ferdig (`notReady`), stopper det hele
+  // publiseringen, og raden sier det også.
+  const goesOutNew = new Map((newVersions?.items ?? []).filter((item) => item.isNew).map((item) => [`${item.type}:${item.id}`, item.publishable]));
+  const described = await describeCourseDraftItems(
+    prisma,
+    payload.items,
+    await courseRepository.findAllCourseItems(courseId),
+    await findCourseModuleMajors(prisma, courseId, payload.items.flatMap((item) => (item.type === "MODULE" ? [item.moduleId] : []))),
+  );
   return {
     id: draft.id,
     revision: draft.revision,
@@ -756,16 +773,11 @@ async function courseDraftView(courseId: string, draft: CourseDraftRow, request:
       sortOrder: payload.sortOrder !== undefined ? payload.sortOrder : course.sortOrder ?? null,
       themeIds: payload.themeIds ?? (await findThemeIdsForCourse(courseId)),
     },
-    items: await describeCourseDraftItems(
-      prisma,
-      payload.items,
-      await courseRepository.findAllCourseItems(courseId),
-      await findCourseModuleMajors(prisma, courseId, payload.items.flatMap((item) => (item.type === "MODULE" ? [item.moduleId] : []))),
-    ),
-    // #1140 etappe 3b: nye versjoner av eget innhold i utkastets liste, som går ut med «Publiser». Bare for den som kan publisere.
-    newVersions: (await listManageableContentIds({ contentType: "COURSE", contentIds: [courseId], actorUserId: actorOf(request).userId, roles: actorOf(request).roles })).has(courseId)
-      ? await newVersionsView(courseId, payload.items, request)
-      : null,
+    items: described.map((item) => {
+      const ready = goesOutNew.get(`${item.type}:${item.moduleId ?? item.sectionId}`);
+      return { ...item, publishesWithCourse: ready !== undefined, notReady: ready === false };
+    }),
+    newVersions,
   };
 }
 
@@ -827,8 +839,11 @@ adminCoursesRouter.delete("/:courseId/draft", requireContentOwnership("COURSE", 
 // #1140 etappe 3b: kursets ene «Publiser» (`publishCourseEdition`): utkastet og forfatterens nye versjoner i kurset, i ÉN transaksjon,
 // med ett svar og én økning. Feiler noe, står kurset, utkastet og versjonene som før.
 //   - Innholdet endret og noen har kursbevis: forfatterens svar kreves (`400 course_version_required`).
-//   - Et element som er arkivert eller borte siden utkastet ble lagret: `400 course_draft_item_unusable`, med navnene.
-//   - De nye versjonene er ikke de skjemaet viste: `409 pending_versions_changed`. En kan ikke publiseres: `422 course_pending_blocked`.
+//   - Et element som er arkivert eller borte siden utkastet ble lagret, eller en ny modul uten publisert versjon som andre eier:
+//     `400 course_draft_item_unusable`, med navnene. En ny modul forfatteren eier (alt, for en administrator), publiseres (1.0) med
+//     kurset når den står i settet (2.209.0, planen punkt 4).
+//   - De nye versjonene er ikke de skjemaet viste: `409 pending_versions_changed`. En kan ikke publiseres: `422 course_pending_blocked`,
+//     med elementene og det som mangler (`details.items[].blockers`).
 //   - Et tema som er slettet siden utkastet ble lagret, tas bort (det stopper ikke publiseringen).
 adminCoursesRouter.post("/:courseId/draft/publish", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
   const parsed = publishCourseDraftBodySchema.safeParse(request.body);
@@ -845,22 +860,16 @@ adminCoursesRouter.post("/:courseId/draft/publish", requireContentOwnership("COU
       versionIds: parsed.data.versionIds,
       version: parsed.data.version,
       confirmEmailRecipients: parsed.data.confirmEmailRecipients,
+      // Hvilke av problemene som stopper, avgjør `publishCourseEdition`: en ny modul i settet som går ut med kurset, gjør det ikke (2.209.0).
       prepareDraft: async (tx, draft) => {
         const payload = readCourseDraftPayload(draft);
         const liveItems = await createCourseRepository(tx).findAllCourseItems(courseId);
         const unusable = (await describeCourseDraftItems(tx, payload.items, liveItems)).flatMap((item) => {
           const reason = draftItemProblem(item);
-          return reason ? [{ type: item.type, id: item.moduleId ?? item.sectionId, title: item.title, reason }] : [];
+          return reason ? [{ type: item.type, id: (item.moduleId ?? item.sectionId) as string, title: item.title, reason }] : [];
         });
-        if (unusable.length > 0) {
-          throw new DomainRuleError(
-            "course_draft_item_unusable",
-            "One or more items in the draft are archived, deleted or not published. Publish them or take them out of the draft, and publish again; nothing was published.",
-            { items: unusable },
-          );
-        }
         const themeIds = payload.themeIds ? await findExistingThemeIds(tx, payload.themeIds) : undefined;
-        return { fields: { ...courseFieldsFromBody(payload), themeIds }, items: payload.items };
+        return { fields: { ...courseFieldsFromBody(payload), themeIds }, items: payload.items, unusable };
       },
     });
     response.json(result);

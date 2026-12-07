@@ -455,11 +455,28 @@ export async function applyMinorVersionToCoursesContaining(
 ): Promise<Array<{ courseId: string; version: CourseVersionBump | null }>> {
   const refs = Array.isArray(ref) ? ref : [ref];
   if (refs.length === 0) return [];
+  const out: Array<{ courseId: string; version: CourseVersionBump | null }> = [];
+  for (const courseId of await findMinorVersionReach(client, refs, options?.exceptCourseId)) {
+    out.push({ courseId, version: await applyCourseVersionChange(client, courseId, { kind: "minor" }, NO_SECTION_SNAPSHOT, actorId) });
+  }
+  return out;
+}
+
+/**
+ * Kursene en mindre versjon av elementene når (`applyMinorVersionToCoursesContaining`), sortert: en seksjon alle kurs den står i, en
+ * modul kursene på linja til den aktive versjonen (`findModuleCourseReach`). 2.209.0: kursets «Publiser» sier tallet i dialogen før
+ * publiseringen (`countEditionOtherCourses`), med SAMME utvalg, så tallet forfatteren ser, er kursene som får versjonen.
+ */
+export async function findMinorVersionReach(
+  client: Pick<DbTransactionClient, "course" | "module" | "courseModuleRequirement">,
+  refs: ReadonlyArray<{ sectionId: string } | { moduleId: string }>,
+  exceptCourseId?: string,
+): Promise<string[]> {
   const reached = new Set<string>();
   const sectionRefs = refs.filter((one): one is { sectionId: string } => "sectionId" in one);
   if (sectionRefs.length > 0) {
     const courses = await client.course.findMany({
-      where: { OR: sectionRefs.map((one) => ({ items: { some: one } })), ...(options?.exceptCourseId ? { id: { not: options.exceptCourseId } } : {}) },
+      where: { OR: sectionRefs.map((one) => ({ items: { some: one } })), ...(exceptCourseId ? { id: { not: exceptCourseId } } : {}) },
       select: { id: true },
     });
     for (const course of courses) reached.add(course.id);
@@ -467,14 +484,10 @@ export async function applyMinorVersionToCoursesContaining(
   for (const { moduleId } of refs.filter((one): one is { moduleId: string } => "moduleId" in one)) {
     const module = await client.module.findUnique({ where: { id: moduleId }, select: { activeVersion: { select: { versionMajor: true } } } });
     // Uten nummer på den aktive (skal ikke finnes etter publiseringen) vet vi ikke linja: alle kurs med modulen, som før vendingen.
-    const { onLine } = await findModuleCourseReach(client, moduleId, module?.activeVersion?.versionMajor ?? null, options?.exceptCourseId);
+    const { onLine } = await findModuleCourseReach(client, moduleId, module?.activeVersion?.versionMajor ?? null, exceptCourseId);
     for (const id of onLine) reached.add(id);
   }
-  const out: Array<{ courseId: string; version: CourseVersionBump | null }> = [];
-  for (const courseId of [...reached].sort()) {
-    out.push({ courseId, version: await applyCourseVersionChange(client, courseId, { kind: "minor" }, NO_SECTION_SNAPSHOT, actorId) });
-  }
-  return out;
+  return [...reached].sort();
 }
 
 /**

@@ -666,8 +666,9 @@ test.describe("#1140 skive 2c — kursbyggeren med utkast", () => {
     await expect(rows.nth(2).locator(".form-row-title")).toHaveText("mod-gone");
     await expect(rows.nth(3).locator("[data-item-problem]")).toHaveCount(0);
     await expect(rows.nth(3).locator("[data-item-note]")).toHaveCount(0);
-    // Kontroll: en upublisert MODUL stopper fortsatt.
-    await expect(rows.nth(4).locator("[data-item-problem]")).toHaveText("Ikke publisert. Publiser den, eller ta den ut av utkastet før du publiserer.");
+    // Kontroll: en upublisert MODUL stopper fortsatt når den ikke går ut med kurset (2.209.0: den eies av andre; forfatterens egen
+    // merkes `publishesWithCourse` og publiseres med kurset, se admin-content-course-adopt-1140-e3b.spec.ts).
+    await expect(rows.nth(4).locator("[data-item-problem]")).toHaveText("Ikke publisert, og eies av andre. Eieren må publisere den, eller ta den ut av utkastet før du publiserer.");
     await expect(rows.nth(4)).toHaveClass(/is-blocked/);
     await expect(rows.nth(0)).toHaveClass(/is-blocked/);
 
@@ -686,7 +687,7 @@ test.describe("#1140 skive 2c — kursbyggeren med utkast", () => {
     await publishDraftAndConfirm(page);
     const banner = page.locator("#formErrorBanner");
     await expect(banner).toContainText("Ett eller flere elementer i utkastet er arkivert, slettet eller ikke publisert.");
-    await expect(banner).toContainText("Dette må rettes: «Modul A» (arkivert), «mod-gone» (slettet), «Modul D» (ikke publisert).");
+    await expect(banner).toContainText("Dette må rettes: «Modul A» (arkivert), «mod-gone» (slettet), «Modul D» (ikke publisert, eies av andre).");
     // Et bilde å se på ved gjennomgang (test-results/ er ikke sporet): merkede rader, banneret, linja og knappene.
     await page.screenshot({ path: "test-results/kursutkast-merkede-elementer.png", fullPage: true });
   });

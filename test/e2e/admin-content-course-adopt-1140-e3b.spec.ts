@@ -19,13 +19,26 @@ const COURSE_URL = "/admin-content/courses/course-1";
 const API = "/api/admin/content/courses/course-1";
 const TITLE = { nb: "Generativ KI", nn: "Generativ KI", "en-GB": "Generative AI" };
 
-type Row = { type: "MODULE" | "SECTION"; id: string; title: string; liveMajor?: number; newestMajor?: number; shownMajor?: number };
+type Row = {
+  type: "MODULE" | "SECTION";
+  id: string;
+  title: string;
+  liveMajor?: number;
+  newestMajor?: number;
+  shownMajor?: number;
+  // 2.209.0: utkastets merker for et element uten publisert versjon (`GET …/draft`).
+  unpublished?: boolean;
+  publishesWithCourse?: boolean;
+  notReady?: boolean;
+};
 type NewVersion = { type: "MODULE" | "SECTION"; id: string; title: string; versionId: string; isNew: boolean; publishable: boolean; blockers: unknown[] };
 type State = {
   course: Record<string, unknown>;
   published: Row[];
   draft: null | { id: string; revision: number; items: Row[] };
   newVersions: NewVersion[];
+  leftOut: unknown[];
+  otherCourses: number;
   requests: Array<{ method: string; path: string; body: unknown }>;
   failPublish: null | { status: number; body: unknown };
 };
@@ -34,7 +47,7 @@ const json = (route: Route, status: number, body: unknown) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
 function newVersionsBody(state: State) {
-  return { items: state.newVersions, leftOut: [], publishable: state.newVersions.every((item) => item.publishable) };
+  return { items: state.newVersions, leftOut: state.leftOut, publishable: state.newVersions.every((item) => item.publishable), otherCourses: state.otherCourses };
 }
 
 function detail(state: State) {
@@ -76,7 +89,13 @@ function draftBody(state: State) {
       sortOrder: null,
       themeIds: [],
     },
-    items: draft.items.map((row, index) => ({ ...itemBody(row, index, row.shownMajor), unpublished: false, missing: false })),
+    items: draft.items.map((row, index) => ({
+      ...itemBody(row, index, row.shownMajor),
+      unpublished: row.unpublished ?? false,
+      missing: false,
+      publishesWithCourse: row.publishesWithCourse ?? false,
+      notReady: row.notReady ?? false,
+    })),
     newVersions: newVersionsBody(state),
   };
 }
@@ -86,7 +105,15 @@ const PUBLISHED: Row[] = [
   { type: "SECTION", id: "sec-b", title: "Seksjon B" },
 ];
 
-type Setup = { holders?: number; draft?: State["draft"]; newVersions?: NewVersion[]; locale?: string; viewport?: { width: number; height: number } };
+type Setup = {
+  holders?: number;
+  draft?: State["draft"];
+  newVersions?: NewVersion[];
+  leftOut?: unknown[];
+  otherCourses?: number;
+  locale?: string;
+  viewport?: { width: number; height: number };
+};
 
 async function openBuilder(page: Page, setup: Setup = {}) {
   const holders = setup.holders ?? 0;
@@ -116,6 +143,8 @@ async function openBuilder(page: Page, setup: Setup = {}) {
     published: PUBLISHED.map((row) => ({ ...row })),
     draft: setup.draft ?? null,
     newVersions: setup.newVersions ?? [],
+    leftOut: setup.leftOut ?? [],
+    otherCourses: setup.otherCourses ?? 0,
     requests: [],
     failPublish: null,
   };
@@ -378,5 +407,256 @@ test.describe("#1140 etappe 3b — kursets ene «Publiser»", () => {
     await page.locator("#cascadePublishConfirmBtn").click();
     await expect(page.locator(".toast__message").first()).toHaveText("Kurset er endret etter at du åpnet det. Ingenting ble publisert. Se over det som står nå, og publiser på nytt.");
     await expect(page.locator("[data-course-draft-error]")).toHaveCount(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 2.209.0 (produkteier 2026-12-07): «er ikke de underliggende elementene ferdig så bør ikke et kurs kunne publiseres, det må
+// eventuelt være et valg om at underliggende element publiseres samtidig». Sperren står; forfatteren skal se HVA og HVORFOR, både
+// før trykket (dialogen og raden) og når tjeneren sier nei (422). En ny modul forfatteren eier, publiseres med kurset. Dialogen sier
+// hvor mange andre kurs en mindre versjon går til, og nevner nye versjoner som står igjen på en eldre linje.
+// Svarene er bygget etter serverkoden: `newVersions.otherCourses` (countEditionOtherCourses), utkastets `publishesWithCourse` og
+// `notReady` (courseDraftView), `422 course_pending_blocked` med `details.items` (assertEditionPublishable) og
+// `422 course_publish_blocked_by_items` med `details.unpublishedItems` (publishCourseCascade).
+// ---------------------------------------------------------------------------
+
+const UNFINISHED_BLOCKER = {
+  code: "translation_incomplete",
+  message: "Modulen mangler oversettelse av «tittel» på nn, en-GB. Åpne modulen og bruk «Oversett det som mangler».",
+  field: "title",
+  missingLocales: ["nn", "en-GB"],
+};
+const NEW_ROW: Row = { type: "MODULE", id: "mod-new", title: "Ny modul", unpublished: true, publishesWithCourse: true };
+const UNFINISHED_ROW: Row = { ...NEW_ROW, notReady: true };
+const UNFINISHED_VERSION: NewVersion = { type: "MODULE", id: "mod-new", title: "Ny modul", versionId: "modv-new-1", isNew: true, publishable: false, blockers: [UNFINISHED_BLOCKER] };
+const READY_VERSION: NewVersion = { ...UNFINISHED_VERSION, publishable: true, blockers: [] };
+const publishPosts = (state: State) => writes(state).filter((r) => r.path === `${API}/draft/publish`);
+
+test.describe("2.209.0 — en ny modul som ikke er ferdig, stopper kurset, og forfatteren ser hvorfor", () => {
+  test("raden sier at modulen ikke er ferdig, og «Publiser» viser den sperrede dialogen med det som mangler. Ingenting sendes", async ({ page }) => {
+    const state = await openBuilder(page, {
+      draft: { id: "draft-1", revision: 2, items: [{ ...PUBLISHED[0] }, { ...UNFINISHED_ROW }] },
+      newVersions: [UNFINISHED_VERSION],
+    });
+    await expect(row(page, "mod-new").locator('[data-item-problem="notReady"]')).toHaveText(
+      "Ikke ferdig til å publiseres. Kurset kan ikke publiseres før den er rettet eller tatt ut av utkastet.",
+    );
+    // KONTROLL: modulen som er ute, har ingen slik merknad.
+    await expect(row(page, "mod-a").locator("[data-item-problem]")).toHaveCount(0);
+
+    await publishButton(page).click();
+    const dialog = page.locator("#cascadePublishDialog");
+    await expect(dialog).toBeVisible();
+    await expect(page.locator("#cascadePublishTitle")).toHaveText("Kan ikke publisere ennå");
+    const item = dialog.locator(".cascade-publish-item.is-blocked");
+    await expect(item).toContainText("Ny modul");
+    await expect(item.locator(".cascade-publish-blocker")).toHaveText("Modulen mangler oversettelse av «tittel» på nn, en-GB. Åpne modulen og bruk «Fyll inn det som mangler».");
+    await expect(item.locator(".cascade-publish-fix")).toHaveText("Åpne modulen");
+    await expect(page.locator("#cascadePublishConfirmBtn")).toBeHidden();
+    await page.locator("#cascadePublishCancelBtn").click();
+    await expect(dialog).toBeHidden();
+    expect(publishPosts(state)).toEqual([]);
+    await expect(publishButton(page)).toBeFocused();
+  });
+
+  test("på engelsk", async ({ page }) => {
+    await openBuilder(page, {
+      locale: "en-GB",
+      draft: { id: "draft-1", revision: 2, items: [{ ...PUBLISHED[0] }, { ...UNFINISHED_ROW }] },
+      newVersions: [UNFINISHED_VERSION],
+    });
+    await expect(row(page, "mod-new").locator('[data-item-problem="notReady"]')).toHaveText(
+      "Not ready to be published. The course cannot be published until it is fixed or taken out of the draft.",
+    );
+    await publishButton(page).click();
+    await expect(page.locator("#cascadePublishTitle")).toHaveText("Cannot publish yet");
+    await expect(page.locator("#cascadePublishDialog .cascade-publish-blocker")).toHaveText(
+      "The module is missing a translation of «title» in nn, en-GB. Open the module and use «Fill in what is missing».",
+    );
+  });
+
+  test("på nynorsk", async ({ page }) => {
+    await openBuilder(page, {
+      locale: "nn",
+      draft: { id: "draft-1", revision: 2, items: [{ ...PUBLISHED[0] }, { ...UNFINISHED_ROW }] },
+      newVersions: [UNFINISHED_VERSION],
+    });
+    await expect(row(page, "mod-new").locator('[data-item-problem="notReady"]')).toHaveText(
+      "Ikkje ferdig til å publiserast. Kurset kan ikkje publiserast før det er retta eller teke ut av utkastet.",
+    );
+    await publishButton(page).click();
+    await expect(page.locator("#cascadePublishTitle")).toHaveText("Kan ikkje publisere enno");
+  });
+
+  test("tjeneren sier nei (422 course_pending_blocked): den sperrede dialogen med det som mangler, ikke «kurset er endret»", async ({ page }) => {
+    // Dialogen så modulen ferdig; noen endret den før trykket nådde fram.
+    const state = await openBuilder(page, {
+      draft: { id: "draft-1", revision: 2, items: [{ ...PUBLISHED[0] }, { ...NEW_ROW }] },
+      newVersions: [READY_VERSION],
+    });
+    state.failPublish = { status: 422, body: { error: "course_pending_blocked", message: "x", details: { items: [UNFINISHED_VERSION] } } };
+    await publishButton(page).click();
+    await expect(page.locator("#cascadePublishDialog")).toBeVisible();
+    await page.locator("#cascadePublishConfirmBtn").click();
+
+    const dialog = page.locator("#cascadePublishDialog");
+    await expect(page.locator("#cascadePublishTitle")).toHaveText("Kan ikke publisere ennå");
+    await expect(dialog.locator(".cascade-publish-item.is-blocked")).toContainText("Ny modul");
+    await expect(dialog.locator(".cascade-publish-blocker")).toContainText("Modulen mangler oversettelse av «tittel» på nn, en-GB.");
+    await expect(page.locator("#cascadePublishConfirmBtn")).toBeHidden();
+    await expect(page.locator(".toast__message", { hasText: "Kurset er endret" })).toHaveCount(0);
+    await expect(page.locator("[data-course-draft-error]")).toHaveCount(0);
+    await page.locator("#cascadePublishCancelBtn").click();
+    await expect(dialog).toBeHidden();
+    expect(publishPosts(state)).toHaveLength(1);
+  });
+
+  test("«Publiser kurs» (kaskaden): 422 course_publish_blocked_by_items ved sending gir den samme sperrede dialogen", async ({ page }) => {
+    const COURSE2 = "/api/admin/content/courses/course-2";
+    await mockCommonApis(page, {
+      courses: [{
+        id: "course-2", title: TITLE, description: null, certificationLevel: "basic", moduleCount: 1, updatedAt: "2026-12-01T12:00:00.000Z",
+        publishedAt: null, archivedAt: null, versionMajor: 1, versionMinor: 0, certificateHolders: 0, majorEmailRecipients: 0, contentRevision: 1,
+        modules: [{ moduleId: "mod-new", sortOrder: 0, moduleTitle: "Ny modul" }],
+      } as never],
+      libraryModules: [],
+    });
+    await page.addInitScript(() => { try { localStorage.setItem("participant.locale", "nb"); } catch { /* ignore */ } });
+    await page.route((url) => url.pathname === `${COURSE2}/publish-preview`, (route) => json(route, 200, {
+      courseId: "course-2",
+      allPublished: false,
+      publishable: true,
+      unpublishedItems: [{ type: "MODULE", id: "mod-new", title: "Ny modul", versionId: "modv-new-1", publishable: true, blockers: [] }],
+    }));
+    const sent: unknown[] = [];
+    await page.route((url) => url.pathname === `${COURSE2}/publish`, async (route) => {
+      sent.push(route.request().postDataJSON());
+      return json(route, 422, {
+        error: "course_publish_blocked_by_items",
+        message: "x",
+        details: { unpublishedItems: [{ type: "MODULE", id: "mod-new", title: "Ny modul", versionId: "modv-new-1", publishable: false, blockers: [UNFINISHED_BLOCKER] }] },
+      });
+    });
+    await page.goto("/admin-content/courses");
+    await page.locator('#coursesTableBody [data-action="publish"]').first().click();
+    const dialog = page.locator("#cascadePublishDialog");
+    await expect(dialog).toBeVisible();
+    await page.locator("#cascadePublishConfirmBtn").click();
+    await expect.poll(() => sent.length).toBe(1);
+    await expect(page.locator("#cascadePublishTitle")).toHaveText("Kan ikke publisere ennå");
+    await expect(dialog.locator(".cascade-publish-blocker")).toContainText("Modulen mangler oversettelse av «tittel» på nn, en-GB.");
+    await expect(page.locator("#cascadePublishConfirmBtn")).toBeHidden();
+  });
+
+  for (const width of [390, 360]) {
+    test(`${width} px: den sperrede dialogen får plass, og Lukk kan trykkes`, async ({ page }) => {
+      await openBuilder(page, {
+        viewport: { width, height: 800 },
+        draft: { id: "draft-1", revision: 2, items: [{ ...PUBLISHED[0] }, { ...UNFINISHED_ROW }] },
+        newVersions: [UNFINISHED_VERSION],
+      });
+      await publishButton(page).click();
+      const dialog = page.locator("#cascadePublishDialog");
+      await expect(dialog).toBeVisible();
+      const box = await dialog.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      const close = page.locator("#cascadePublishCancelBtn");
+      const closeBox = await close.boundingBox();
+      expect(closeBox!.x + closeBox!.width).toBeLessThanOrEqual(width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+      await close.click();
+      await expect(dialog).toBeHidden();
+    });
+  }
+});
+
+test.describe("2.209.0 — en ny modul forfatteren eier, går ut med kurset", () => {
+  test("raden sier at den publiseres med kurset, og «Publiser» sender den i settet. KONTROLL: andres nye modul sier at eieren må publisere den", async ({ page }) => {
+    // Seksjonsbiblioteket sier at begge seksjonene er upublisert (raden leser det derfra, #1192 punkt 4).
+    await page.route("**/api/admin/content/sections", (route: Route) => json(route, 200, {
+      sections: [
+        { id: "sec-new", title: "Ny seksjon", activeVersionId: null, archivedAt: null },
+        { id: "sec-theirs", title: "Andres seksjon", activeVersionId: null, archivedAt: null },
+      ],
+    }));
+    const state = await openBuilder(page, {
+      draft: {
+        id: "draft-1",
+        revision: 2,
+        items: [
+          { ...PUBLISHED[0] },
+          { ...NEW_ROW },
+          { type: "MODULE", id: "mod-theirs", title: "Andres modul", unpublished: true },
+          { type: "SECTION", id: "sec-new", title: "Ny seksjon", unpublished: true, publishesWithCourse: true },
+          { type: "SECTION", id: "sec-theirs", title: "Andres seksjon", unpublished: true },
+        ],
+      },
+      newVersions: [READY_VERSION],
+    });
+    await expect(row(page, "mod-new").locator('[data-item-note="publishesWithCourse"]')).toHaveText("Ikke publisert ennå. Publiseres sammen med kurset.");
+    await expect(row(page, "mod-new").locator("[data-item-problem]")).toHaveCount(0);
+    await expect(row(page, "mod-theirs").locator('[data-item-problem="unpublished"]')).toHaveText(
+      "Ikke publisert, og eies av andre. Eieren må publisere den, eller ta den ut av utkastet før du publiserer.",
+    );
+    // En egen ny seksjon går også ut med kurset; andres er skjult for deltakerne til eieren publiserer den (stopper ikke).
+    await expect(row(page, "sec-new").locator('[data-item-note="publishesWithCourse"]')).toBeVisible();
+    await expect(row(page, "sec-theirs").locator('[data-item-note="sectionHidden"]')).toBeVisible();
+
+    // Uten andres modul: «Publiser» tar den nye med.
+    state.draft = { id: "draft-1", revision: 2, items: [{ ...PUBLISHED[0] }, { ...NEW_ROW }] };
+    await page.reload();
+    await expect(row(page, "mod-new").locator('[data-item-note="publishesWithCourse"]')).toBeVisible();
+    await publishButton(page).click();
+    const dialog = page.locator("#cascadePublishDialog");
+    await expect(dialog).toContainText("Dette går ut med kurset:");
+    await expect(dialog.locator(".cascade-publish-item")).toContainText("Ny modul");
+    // Et nytt element merkes ikke «ny versjon» (det er ikke en ny versjon av noe som er ute).
+    await expect(dialog.locator("[data-new-version-item]")).toHaveCount(0);
+    await page.locator("#cascadePublishConfirmBtn").click();
+    await expect.poll(() => publishPosts(state).length).toBe(1);
+    expect(publishPosts(state)[0].body).toEqual({ loaded: { draftId: "draft-1", revision: 2 }, versionIds: ["modv-new-1"] });
+  });
+});
+
+test.describe("2.209.0 — dialogen sier hvor de nye versjonene går", () => {
+  const SECTION_VERSION: NewVersion = { type: "SECTION", id: "sec-b", title: "Seksjon B", versionId: "secv-2", isNew: false, publishable: true, blockers: [] };
+  const OLDER_LINE = { type: "MODULE", id: "mod-a", title: "Modul A", reason: "older_line", shownMajor: 1, newestMajor: 2 };
+
+  test("uten kursbevis: mindre versjoner går også til 2 andre kurs, og 1 modul står igjen på en eldre linje", async ({ page }) => {
+    await openBuilder(page, { newVersions: [SECTION_VERSION], otherCourses: 2, leftOut: [OLDER_LINE] });
+    await publishButton(page).click();
+    const text = page.locator("#cascadePublishText");
+    await expect(text).toContainText("Det som går ut som mindre versjon, går også til 2 andre kurs som bruker det.");
+    await expect(text).toContainText("1 modul har en ny versjon som ikke går ut, fordi kurset bruker en eldre hovedversjon av den. Bruk «Ta i bruk» på raden først.");
+  });
+
+  test("med kursbevis: det samme står i versjonsspørsmålet", async ({ page }) => {
+    await openBuilder(page, { holders: 2, newVersions: [SECTION_VERSION], otherCourses: 1, leftOut: [OLDER_LINE] });
+    await publishButton(page).click();
+    const text = page.locator("#courseVersionText");
+    await expect(text).toContainText("Det som går ut som mindre versjon, går også til 1 annet kurs som bruker det.");
+    await expect(text).toContainText("1 modul har en ny versjon som ikke går ut");
+  });
+
+  test("KONTROLL: ingen andre kurs og ingen eldre linje, ingen slike setninger", async ({ page }) => {
+    await openBuilder(page, { newVersions: [SECTION_VERSION], otherCourses: 0, leftOut: [] });
+    await publishButton(page).click();
+    const text = page.locator("#cascadePublishText");
+    await expect(text).toHaveText("Dette går ut med kurset:");
+  });
+
+  test("på engelsk", async ({ page }) => {
+    await openBuilder(page, { locale: "en-GB", newVersions: [SECTION_VERSION], otherCourses: 3, leftOut: [OLDER_LINE, { ...OLDER_LINE, id: "mod-c" }] });
+    await publishButton(page).click();
+    await expect(page.locator("#cascadePublishText")).toContainText("What goes out as a minor version also goes to 3 other courses that use it.");
+    await expect(page.locator("#cascadePublishText")).toContainText("2 modules have a new version that does not go out");
+  });
+
+  test("på nynorsk", async ({ page }) => {
+    await openBuilder(page, { locale: "nn", newVersions: [SECTION_VERSION], otherCourses: 3, leftOut: [OLDER_LINE, { ...OLDER_LINE, id: "mod-c" }] });
+    await publishButton(page).click();
+    await expect(page.locator("#cascadePublishText")).toContainText("Det som går ut som mindre versjon, går òg til 3 andre kurs som brukar det.");
+    await expect(page.locator("#cascadePublishText")).toContainText("2 modular har ein ny versjon som ikkje går ut");
   });
 });
