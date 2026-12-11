@@ -80,6 +80,12 @@ av kontraktsteget (regel 13: utvid, så trekk sammen). Én migrering. Ingen nye 
     «last siden på nytt». Ingenting skrives.
   - En modul i et kurs uten kravrad (bare i utkastet, eller kode som legger inn kurselementer uten `syncModuleRequirements`) følger
     fortsatt modulens nyeste. Det er uendret og med vilje.
+  - (QA-porten, GO) I migreringstesten er påstandene om `nullable: "NO"` og CHECK-teksten etter `finally` alltid sanne (`finally`
+    setter NOT NULL selv). Dekningen kommer fra testen «databasen avviser» og tellingen av setninger; mutasjonene over bekrefter
+    det.
+  - (QA-porten) `SET NOT NULL` og CHECK-byttet tar en eksklusiv lås på tabellen. En innholdsskriving i en 2.211.1-container (opptil
+    30 s) kan holde migreringen igjen, og en container som venter på Prismas migreringslås for lenge, kan feile med P1002 og starte
+    på nytt (da er migreringen ferdig). Samme klasse som `ADD COLUMN` i 2.154.0; utrulling på kveldstid.
 - **Tilbakerulling:**
   - Koden til 2.211.x virker: den håndterer et tomt felt, men får det aldri. Skjemaet kan stå.
   - Koden til 2.210.1 eller eldre virker ikke mot denne migreringen (innsettingene utelater feltet). Må man dit, først
