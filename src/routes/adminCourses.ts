@@ -96,12 +96,12 @@ async function newVersionsView(
   items: ReadonlyArray<{ type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string }>,
   request: Parameters<typeof actorOf>[0] & Parameters<typeof requestLocale>[0],
 ) {
-  const versions = await findCourseEditionVersions(prisma, courseId, items, actorOf(request));
-  const locale = requestLocale(request);
-  const title = (stored: string | null) => (stored ? (localizeContentText(locale, stored) ?? stored) : null);
+  // 2.210.1: titlene lokaliseres i tjenesten, med leserens språk. Før kom de hit alt flatet ut med engelsk først, og lokaliseringen
+  // her hadde ingen JSON å velge fra.
+  const versions = await findCourseEditionVersions(prisma, courseId, items, actorOf(request), { locale: requestLocale(request) });
   return {
-    items: versions.items.map((item) => ({ ...item, title: title(item.title) })),
-    leftOut: versions.leftOut.map((item) => ({ ...item, title: title(item.title) })),
+    items: versions.items,
+    leftOut: versions.leftOut,
     publishable: versions.publishable,
     otherCourses: await countEditionOtherCourses(prisma, courseId, versions.items),
   };
@@ -865,6 +865,7 @@ adminCoursesRouter.post("/:courseId/draft/publish", requireContentOwnership("COU
       versionIds: parsed.data.versionIds,
       version: parsed.data.version,
       confirmEmailRecipients: parsed.data.confirmEmailRecipients,
+      locale: requestLocale(request),
       // Hvilke av problemene som stopper, avgjør `publishCourseEdition`: en ny modul i settet som går ut med kurset, gjør det ikke (2.209.0).
       prepareDraft: async (tx, draft) => {
         const payload = readCourseDraftPayload(draft);
@@ -975,7 +976,7 @@ adminCoursesRouter.put("/:courseId/items", requireContentOwnership("COURSE", "co
 adminCoursesRouter.get("/:courseId/publish-preview", async (request, response, next) => {
   try {
     // #1140 etappe 3b: med forfatterens nye versjoner av levende innhold, som går ut med kurset (`newVersion: true`).
-    const preview = await getCoursePublishPreview(request.params.courseId, prisma, actorOf(request));
+    const preview = await getCoursePublishPreview(request.params.courseId, prisma, actorOf(request), requestLocale(request));
     response.json(preview);
   } catch (error) {
     next(error);
@@ -1031,7 +1032,9 @@ adminCoursesRouter.post("/:courseId/publish",requireContentOwnership("COURSE", "
     // #1151: forhåndssjekk, så et arkivert kurs svarer «arkivert» og ikke med elementene sine. Sjekken som gjelder, står etter
     // låsen (`publishCourse`, `publishCourseCascade`).
     await assertNotArchivedBeforeLock({ type: "COURSE", id: request.params.courseId });
-    const preview = await getCoursePublishPreview(request.params.courseId, prisma, actorOf(request));
+    // 2.210.1: titlene i dialogene på leserens språk (forhåndsvisningen, 409 og 422).
+    const locale = requestLocale(request);
+    const preview = await getCoursePublishPreview(request.params.courseId, prisma, actorOf(request), locale);
 
     const askForCascade = (unpublishedItems: unknown, publishable: boolean) => {
       response.status(409).json({
@@ -1047,7 +1050,7 @@ adminCoursesRouter.post("/:courseId/publish",requireContentOwnership("COURSE", "
     // den; har noen lagt et upublisert element inn i mellomtiden, får forfatteren samme spørsmål som her under.
     if (preview.allPublished) {
       try {
-        const course = await publishCourseChecked(request.params.courseId, actorOf(request));
+        const course = await publishCourseChecked(request.params.courseId, actorOf(request), locale);
         response.json({ course, publishedItems: [] });
       } catch (error) {
         if (error instanceof AppError && error.code === "course_has_unpublished_items") {
@@ -1070,6 +1073,7 @@ adminCoursesRouter.post("/:courseId/publish",requireContentOwnership("COURSE", "
     // any item is un-publishable, and never publishes the course unless every item succeeded.
     const result = await publishCourseCascade(request.params.courseId, actorOf(request), parsed.data.courseVersion, {
       confirmEmailRecipients: parsed.data.confirmEmailRecipients,
+      locale,
     });
     response.json(result);
   } catch (error) {
@@ -1082,12 +1086,12 @@ adminCoursesRouter.post("/:courseId/publish",requireContentOwnership("COURSE", "
 // er vaktet som publiseringen den er forspillet til (#943).
 adminCoursesRouter.get("/:courseId/pending-versions", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
   try {
+    // #934 skive 5a-3: `affectedCourses`. Titlene lokaliseres her, som i de andre rutene. 2.210.1: elementenes titler i tjenesten.
+    const locale = requestLocale(request);
     const pending = await getCoursePendingVersions(request.params.courseId, {
       userId: request.context?.userId ?? "",
       roles: request.context?.roles ?? [],
-    });
-    // #934 skive 5a-3: `affectedCourses`. Titlene lokaliseres her, som i de andre rutene.
-    const locale = requestLocale(request);
+    }, prisma, locale);
     response.json({ ...pending, affectedCourses: pending.affectedCourses.map((course) => ({ ...course, title: localizeContentText(locale, course.title) ?? course.title })) });
   } catch (error) {
     next(error);

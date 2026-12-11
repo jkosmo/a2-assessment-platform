@@ -50,6 +50,7 @@ import {
 import { findCourseModuleMajors } from "../adminContent/moduleVersioning.js";
 import { isTextOnlyChange } from "../adminContent/moduleTextOnlyChange.js";
 import { assertCourseTextComplete } from "./courseTextGate.js";
+import type { SupportedLocale } from "../../i18n/locale.js";
 
 /**
  * Et element i utkastet som ikke kan publiseres ut i kurset: slettet, arkivert, eller en ny modul uten publisert versjon. Ruta finner
@@ -79,6 +80,8 @@ export async function publishCourseEdition(input: {
   confirmEmailRecipients?: number;
   /** Ruta leser utkastet gjennom skjemaet og sjekker det (courseDraft.ts tolker teksten). Kalles under låsen. */
   prepareDraft: (tx: ContentWriteTx, draft: CourseDraftRow) => Promise<PreparedCourseDraft>;
+  /** 2.210.1: leserens språk for titlene i `422 course_pending_blocked`. */
+  locale?: SupportedLocale;
 }): Promise<CourseEditionResult> {
   const { courseId, actor } = input;
   const actorId = actor.userId || undefined;
@@ -94,7 +97,7 @@ export async function publishCourseEdition(input: {
     const items: CourseItemInput[] = prepared?.items ?? courseItemInputsFromRows(rows);
     const versions = input.versionIds === undefined
       ? { items: [], leftOut: [], publishable: true }
-      : await findCourseEditionVersions(tx, courseId, items, actor);
+      : await findCourseEditionVersions(tx, courseId, items, actor, { locale: input.locale });
     if (prepared) assertDraftItemsUsable(prepared.unusable, versions.items);
     if (input.versionIds !== undefined) assertSameVersionSet(versions.items, input.versionIds);
     assertEditionPublishable(versions);

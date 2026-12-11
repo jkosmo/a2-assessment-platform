@@ -2,6 +2,68 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.210.1 - 2026-12-11
+
+**#1140: modul- og seksjonsnavn på leserens språk i dialogene for kursets publisering, og norsk dato på nynorsk.** To små
+rettinger fra stage-testen av 2.210.0, til prod sammen med 3a–3c i kveld. Ingen migrering, ingen nye ruter eller felt.
+
+- **Navnene i dialogene står på leserens språk.** På nb og nn sto modul- og seksjonsnavnene på engelsk i forhåndsvisningen i
+  «Publiser kurs», i «Dette går ut med kurset», i lista over nye versjoner i versjonsdialogen og i den sperrede dialogen for
+  uferdig innhold. En modul med bare bokmålstittel viste bokmål: den falt tilbake riktig, men engelsk kom først.
+  - Titlene lages ett sted, `evaluateModule` og `evaluateSection` (coursePublishService.ts), og nå med
+    `localizeContentText(locale, …)` og leserens språk (`displayTitle`). Språket trås gjennom fra ruta (`requestLocale`), som de
+    andre rutene gjør.
+  - Veiene inn (sju, alle prøvd): `GET …/publish-preview`; `POST …/publish` (409 `course_has_unpublished_items`, og 422
+    `course_publish_blocked_by_items` fra `publishCourseCascade`, også etter låsen); `GET …/:courseId` og `GET …/draft`
+    (`newVersions.items` og `leftOut`); `POST …/draft/publish` (422 `course_pending_blocked`); og den gamle `GET …/pending-versions`
+    (til 3d). 409 fra `publishCourseChecked` under låsen får også språket, men er ikke prøvd (krever et kappløp).
+  - `flattenStoredLocalized` (modulePublishGate.ts) er uendret og brukes fortsatt til målingene (lengde, blueprint). En kaller uten
+    språk får den gamle utflatingen, så ingen annen oppførsel endres.
+  - `newVersionsView` i ruta lokaliserte alt, men fikk en tittel som var flatet ut på forhånd, og hadde ingen JSON å velge fra. Den
+    lokaliseringen er fjernet; tjenesten gjør det nå.
+  - `400 course_draft_item_unusable` var riktig fra før: der sender tjeneren den lagrede teksten, og klienten lokaliserer.
+- **Datoen i kurslista på nynorsk er norsk** («11. des. 2026», ikke «Dec 11, 2026»). Chromium kjenner ikke «nn» (heller ikke
+  «nn-NO») i `Intl`, og faller tilbake til amerikansk. Den felles hjelperen `format-display.js` sender nå «nb» for «nn»
+  (`intlLocale`), som `formatRetentionDate` alt gjorde (#1185). Det retter også de andre sidene som bruker hjelperne
+  (`createDateFormatter`, `createDateTimeFormatter`, `createNumberFormatter`): modul- og seksjonslistene, tidspunktene for utkast,
+  resultatsidene, vurderingssida, kalibreringen, profilen, klassestatus og plattformadmin. Tall på nynorsk får dermed norsk
+  skrivemåte («1 234,5»).
+- **Rotårsak — hvorfor slapp dette gjennom:**
+  - Navnene: `flattenStoredLocalized` ble tatt i bruk for visningstitler i #956, da kaskaden fikk samme port som modulsida.
+    Funksjonen er laget for måling og sier det i kommentaren, men navnet sier det ikke. Alle testene av dialogene brukte titler som
+    var like på tre språk (`T(text)`), så engelsk først ga samme tekst. QA-porten for 2.209.0 fant det og det ble ført som kjent
+    mangel. Sjekken som mangler: en fikstur med ULIK tittel per språk. Den nye testen har det; en mekanisk vakt er ikke laget.
+  - Datoen: enhets- og DOM-testene kjører i Node, som kjenner «nn». Samme feil ble rettet for slettedatoen i #1185, men bare der den
+    ble funnet; de felles hjelperne ble ikke sjekket. Lærdommen står nå i `doc/FEATURE_SURFACE_MAP.md`, avsnitt 8.
+- **Tester:**
+  - Ny: `test/m2-course-titles-locale-2210-1.test.ts` (2), gjennom rutene, på nb, nn og en-GB, med titler som er ulike på hvert
+    språk: de sju veiene over, for modul og seksjon, også det som står igjen (`leftOut`, `notOwnedItems`), og en uferdig modul uten
+    nynorsk tittel (faller tilbake som `localizeContentText`). Kontroll: 422 publiserte ingenting.
+  - Ny e2e: `admin-content-date-nn-2210-1.spec.ts` (3): nynorsk «11. des. 2026»; kontroll: bokmål uendret, engelsk «11 Dec 2026».
+  - Ny enhetstest i `test/unit/format-display.test.js`: `intlLocale`.
+  - `SKILL_VERSION` fulgt med til 2.210.1 (`skill-provenance-1033`).
+  - Kjørt lokalt: build og lint grønne; enhet 295 filer / 3646 tester; DOM 15 / 108; integrasjon (parallell, nullstilt base)
+    203 filer / 1666 tester; admin-content e2e 1464 av 1464.
+- **Mutasjoner** (hver fil gjenopprettet fra en kopi og sjekket med hash):
+  - Hele rettingen i tjenesten tilbake (fila fra før): rød på «forhåndsvisningen, egen modul, nb» og «kursdetaljen, nb» (EN i stedet
+    for NB).
+  - Hver vei for seg: ruta `publish-preview` uten språk → rød på «forhåndsvisningen, egen modul, nb»; `POST …/publish` uten språk →
+    «409, egen modul, nb»; `publishCourseCascade` uten språk → «422, kollegas modul, nb»; `newVersionsView` uten språk →
+    «kursdetaljen, nb»; `publishCourseEdition` uten språk → «422, uferdig, nb»; `pending-versions` uten språk → «pending-versions,
+    nb»; seksjonen i forhåndsvisningen uten språk → «forhåndsvisningen, seksjon, nb».
+  - `format-display.js` fra før: e2e rød på nynorsk med «Dec 11, 2026», som på stage; kontrollene grønne.
+- **Kjente mangler:**
+  - Datoer som ikke går gjennom de felles hjelperne, sender fortsatt «nn» rett til `Intl`: kursbeviset (`certificate.js`,
+    «December 11, 2026» på nynorsk), samtykkedatoen (`consent-guard.js`), profilens dato (`profile.js` `formatDate`), tallene på
+    resultatsida (`results.js`), ukedagene i aktiviteten (`participant-activity.js`) og profilstatistikken (`static/profile-stats.js`).
+    Samme retting (`intlLocale`), men hver i sin fil og på sider denne versjonen ikke prøver.
+  - Ingen vakt mot at `flattenStoredLocalized` brukes til visning igjen.
+  - (QA-porten) Sortering etter navn sender også «nn» rett inn (`localeCompare(…, currentLocale)` i `participant-activity.js`,
+    `static/admin-content-courses.js` og `static/list-page.js`); æ, ø og å kan da sorteres feil på nynorsk. Samme feilklasse.
+  - (QA-porten) Testen for titlene regner ut forventet verdi med `localizeContentText` og kjører med `DEFAULT_LOCALE` = en-GB, så
+    den viser ikke at nynorsk uten nn-tittel faller tilbake til bokmål i prod (der `DEFAULT_LOCALE` = nb).
+- **Tilbakerulling:** koden til 2.210.0. Ingen migrering.
+
 ## 2.210.0 - 2026-12-07
 
 **#1140 etappe 3c: beskjed til kurseierne om en ny hovedversjon, og «Publiser kurs» med samme regel for andres innhold som
@@ -147,8 +209,8 @@ anbefalingen etter QA-porten for 2.209.0), og står i `doc/DECISIONS.md` («Ufer
     mutasjonstestet (utvalget som lager radene, er).
   - Teksten «publiser kurset» i e-posten passer ikke helt for et kurs som aldri er publisert («Ta i bruk» lagres der rett i
     kurset).
-  - Fortsatt fra 2.209.0: modulnavn på engelsk i dialogene for norske lesere, `otherCourses` teller aldri publiserte kurs,
-    stage-testene fra 3b er ikke oppdatert.
+  - Fortsatt fra 2.209.0: `otherCourses` teller aldri publiserte kurs, stage-testene fra 3b er ikke oppdatert. (Modulnavnene på
+    engelsk i dialogene for norske lesere: **rettet i 2.210.1**.)
   - «Ta i bruk» lagret i utkastet til et publisert kurs, men ikke publisert, gir fortsatt merket og e-posten: kurset står
     fortsatt på den gamle versjonen til utkastet publiseres.
   - En eier uten forfatterrolle (for eksempel en som har mistet rollen) får e-posten, men kan ikke åpne kursbyggeren.
@@ -247,7 +309,7 @@ forfatteres utkast, som før. Avgjørelsen står i `doc/DECISIONS.md`. Plan: `do
       trykker (regel I1, fra før). Kursets «Publiser» stopper den samme modulen. Åpent spørsmål til produkteier (DECISIONS).
       **Avgjort og rettet i 2.210.0** (samme regel i begge knappene).
     - Modulnavnene i dialogene (`newVersions`, 422-elementene, forhåndsvisningen i kaskaden) står på engelsk for norske lesere:
-      `evaluateModule` flater ut tittelen med engelsk først (fra før).
+      `evaluateModule` flater ut tittelen med engelsk først (fra før). **Rettet i 2.210.1.**
     - `otherCourses` teller også kurs som aldri er publisert, og som ikke får noen versjon. Tallet kan bli for høyt.
     - Raden sier ingenting når en ny versjon av en modul som er ute, ikke er ferdig (`notReady` gjelder bare nye elementer).
       Dialogen før trykket viser det.

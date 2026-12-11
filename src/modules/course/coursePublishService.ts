@@ -27,6 +27,8 @@ import {
 import { findCourseModuleMajors, type ModuleVersionKind } from "../adminContent/moduleVersioning.js";
 import { isTextOnlyChange } from "../adminContent/moduleTextOnlyChange.js";
 import { moduleVersionText } from "../content/moduleTitle.js";
+import { localizeContentText } from "../../i18n/content.js";
+import type { SupportedLocale } from "../../i18n/locale.js";
 
 // #934 skive 4a (kjent hull 2 etter 2.129.0): oppslagene tar klienten som parameter. Inne i en publisering
 // leser de på transaksjonen som holder innholdslåsen — de ser det låsen beskytter, og bruker ikke en forbindelse
@@ -140,11 +142,13 @@ export type CoursePublishResult = {
   version?: CourseVersionBump | null;
 };
 
-// #956: tittelen til visning i kaskadeforhåndsvisningen — én representativ tekst. Selve gaten
-// (lengde, blueprint, oversettelse) ligger i `evaluateModulePublishGate`, felles for alle tre dørene;
-// den gamle no-op-utflatingen her gjorde at lengde- og blueprint-sjekkene målte på rå JSON.
-function flattenLocalized(value: string | null | undefined): string | null {
-  return flattenStoredLocalized(value);
+// #956: tittelen til visning i dialogene. Selve gaten (lengde, blueprint, oversettelse) ligger i `evaluateModulePublishGate`,
+// felles for alle tre dørene; den gamle no-op-utflatingen her gjorde at lengde- og blueprint-sjekkene målte på rå JSON.
+// 2.210.1: med leserens språk (`locale`, fra ruta) lokaliseres tittelen som resten av tjeneren (`localizeContentText`). Før ga
+// `flattenStoredLocalized` engelsk først også for norske lesere: den er laget for MÅLING (finn noe å måle på), ikke for visning.
+// Uten språk (en kaller uten forespørsel) står den gamle utflatingen.
+function displayTitle(value: string | null | undefined, locale?: SupportedLocale): string | null {
+  return locale ? localizeContentText(locale, value) : flattenStoredLocalized(value);
 }
 
 // The cascade preview is server-rendered text (the courses page prints `blocker.message` as-is),
@@ -177,7 +181,7 @@ type ModuleEvaluation = {
   latestVersionId: string | null;
 };
 
-async function evaluateModule(moduleId: string, reader: PublishReader): Promise<ModuleEvaluation> {
+async function evaluateModule(moduleId: string, reader: PublishReader, locale?: SupportedLocale): Promise<ModuleEvaluation> {
   const module = await reader.module.findUnique({
     where: { id: moduleId },
     select: {
@@ -216,7 +220,7 @@ async function evaluateModule(moduleId: string, reader: PublishReader): Promise<
     };
   }
 
-  const title = flattenLocalized(module.title);
+  const title = displayTitle(module.title, locale);
   const unpublished = module.activeVersionId === null;
   const latest = module.versions[0];
   // 2.101.0: en publisert modul med en nyere versjon lagt klar (kursoppdatering, #1095) skal gjennom
@@ -316,7 +320,7 @@ type SectionEvaluation = {
   latestVersionId: string | null;
 };
 
-async function evaluateSection(sectionId: string, reader: PublishReader): Promise<SectionEvaluation> {
+async function evaluateSection(sectionId: string, reader: PublishReader, locale?: SupportedLocale): Promise<SectionEvaluation> {
   const section = await reader.courseSection.findUnique({
     where: { id: sectionId },
     select: { title: true, archivedAt: true, activeVersionId: true },
@@ -333,7 +337,7 @@ async function evaluateSection(sectionId: string, reader: PublishReader): Promis
     };
   }
 
-  const title = flattenLocalized(section.title);
+  const title = displayTitle(section.title, locale);
   const unpublished = section.activeVersionId === null;
   const latest = await reader.courseSectionVersion.findFirst({
     where: { sectionId },
@@ -401,7 +405,13 @@ async function evaluateSection(sectionId: string, reader: PublishReader): Promis
 // #1140 etappe 3b: med `actor` er også forfatterens nye versjoner av levende innhold med (`newVersion: true`), etter samme regel
 // som kursets «Publiser» (`findCourseEditionVersions`): de går ut med kurset. Stoppen for moduler som har vært ute
 // (`course_publish_has_republished_modules`) er borte; den fantes bare fordi det måtte spørres per kurs.
-export async function getCoursePublishPreview(courseId: string, reader: PublishReader = prisma, actor?: PendingVersionsActor): Promise<CoursePublishPreview> {
+// 2.210.1: `locale` er leserens språk for titlene (`displayTitle`). Ruta sender det; uten står den gamle utflatingen.
+export async function getCoursePublishPreview(
+  courseId: string,
+  reader: PublishReader = prisma,
+  actor?: PendingVersionsActor,
+  locale?: SupportedLocale,
+): Promise<CoursePublishPreview> {
   const courseRepository = createCourseRepository(reader);
   const course = await reader.course.findUnique({ where: { id: courseId }, select: { id: true } });
   if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
@@ -415,7 +425,7 @@ export async function getCoursePublishPreview(courseId: string, reader: PublishR
 
   for (const item of items) {
     if (item.itemType === "MODULE" && item.moduleId) {
-      const evaluation = await evaluateModule(item.moduleId, reader);
+      const evaluation = await evaluateModule(item.moduleId, reader, locale);
       if (evaluation.unpublished) {
         unpublishedItems.push({
           type: "MODULE",
@@ -427,7 +437,7 @@ export async function getCoursePublishPreview(courseId: string, reader: PublishR
         });
       }
     } else if (item.itemType === "SECTION" && item.sectionId) {
-      const evaluation = await evaluateSection(item.sectionId, reader);
+      const evaluation = await evaluateSection(item.sectionId, reader, locale);
       if (evaluation.unpublished) {
         unpublishedItems.push({
           type: "SECTION",
@@ -444,7 +454,7 @@ export async function getCoursePublishPreview(courseId: string, reader: PublishR
   if (actor) {
     await applyCascadeOwnership(reader, unpublishedItems, actor);
     const listed = new Set(unpublishedItems.map((item) => item.id));
-    const versions = await findCourseEditionVersions(reader, courseId, courseItemInputsOf(items), actor, { skipIds: listed });
+    const versions = await findCourseEditionVersions(reader, courseId, courseItemInputsOf(items), actor, { skipIds: listed, locale });
     for (const item of versions.items) {
       unpublishedItems.push({ type: item.type, id: item.id, title: item.title, versionId: item.versionId, publishable: item.publishable, blockers: item.blockers, newVersion: true });
     }
@@ -511,10 +521,10 @@ async function applyCascadeOwnership(reader: PublishReader, items: CourseUnpubli
  * det ville stått levende med noe deltakeren ikke kan åpne (I1). Samme svar som ruta gir når det er upubliserte
  * elementer: `409 course_has_unpublished_items` med forhåndsvisningen, så dialogen kan spørre.
  */
-export async function publishCourseChecked(courseId: string, actor: PendingVersionsActor) {
+export async function publishCourseChecked(courseId: string, actor: PendingVersionsActor, locale?: SupportedLocale) {
   const actorId = actor.userId || undefined;
   return runContentWrite(async (tx) => {
-    const fresh = await getCoursePublishPreview(courseId, tx, actor);
+    const fresh = await getCoursePublishPreview(courseId, tx, actor, locale);
     if (!fresh.allPublished) {
       throw new ConflictError(
         "course_has_unpublished_items",
@@ -543,15 +553,17 @@ export async function publishCourseCascade(
   courseId: string,
   actor: PendingVersionsActor,
   courseVersion?: CourseVersionChoice,
-  options?: { confirmEmailRecipients?: number },
+  // 2.210.1: `locale` er leserens språk for titlene i feilene (`course_publish_blocked_by_items`, `course_has_unpublished_items`).
+  options?: { confirmEmailRecipients?: number; locale?: SupportedLocale },
 ): Promise<CoursePublishResult> {
   const actorId = actor.userId || undefined;
-  const preview = await getCoursePublishPreview(courseId, prisma, actor);
+  const locale = options?.locale;
+  const preview = await getCoursePublishPreview(courseId, prisma, actor, locale);
 
   if (preview.allPublished) {
     // Nothing to cascade — plain publish (still enforces G1: at least one module). #934 skive 4a: sjekket på nytt
     // etter låsen.
-    const course = await publishCourseChecked(courseId, actor);
+    const course = await publishCourseChecked(courseId, actor, locale);
     return { course, publishedItems: [] };
   }
 
@@ -603,7 +615,7 @@ export async function publishCourseCascade(
       // elementene som alt er publisert i transaksjonen, rulles tilbake.
       // To samtidige «Publiser kurs» kan begge ha sett forhåndsvisningen. Den andre venter på låsen; så leses det
       // upubliserte på nytt, og har den første publisert det, er svaret gitt på noe annet (409).
-      const fresh = await getCoursePublishPreview(courseId, tx, actor);
+      const fresh = await getCoursePublishPreview(courseId, tx, actor, locale);
       const toPublish = cascadePlanItems(fresh.unpublishedItems);
       const freshIds = toPublish.map((item) => `${item.type}:${item.id}:${item.versionId ?? "-"}`).sort();
       if (freshIds.length !== planIds.length || freshIds.some((id, index) => id !== planIds[index])) {
@@ -710,7 +722,12 @@ export type CoursePendingVersions = {
 
 export type PendingVersionsActor = { userId: string; roles: string[] };
 
-export async function getCoursePendingVersions(courseId: string, actor: PendingVersionsActor, reader: PublishReader = prisma): Promise<CoursePendingVersions> {
+export async function getCoursePendingVersions(
+  courseId: string,
+  actor: PendingVersionsActor,
+  reader: PublishReader = prisma,
+  locale?: SupportedLocale,
+): Promise<CoursePendingVersions> {
   const courseRepository = createCourseRepository(reader);
   const course = await reader.course.findUnique({
     where: { id: courseId },
@@ -730,7 +747,7 @@ export async function getCoursePendingVersions(courseId: string, actor: PendingV
   const notOwnedItems: CoursePendingVersions["notOwnedItems"] = [];
   for (const item of courseItems) {
     if (item.itemType === "MODULE" && item.moduleId) {
-      const evaluation = await evaluateModule(item.moduleId, reader);
+      const evaluation = await evaluateModule(item.moduleId, reader, locale);
       if (!evaluation.pending) continue;
       if (!ownedModules.has(item.moduleId)) {
         notOwnedItems.push({ type: "MODULE", id: item.moduleId, title: evaluation.title });
@@ -749,7 +766,7 @@ export async function getCoursePendingVersions(courseId: string, actor: PendingV
         passedCount,
       });
     } else if (item.itemType === "SECTION" && item.sectionId) {
-      const evaluation = await evaluateSection(item.sectionId, reader);
+      const evaluation = await evaluateSection(item.sectionId, reader, locale);
       if (!evaluation.pending) continue;
       if (!ownedSections.has(item.sectionId)) {
         notOwnedItems.push({ type: "SECTION", id: item.sectionId, title: evaluation.title });
@@ -823,7 +840,8 @@ export async function findCourseEditionVersions(
   courseId: string,
   items: ReadonlyArray<{ type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string }>,
   actor: PendingVersionsActor,
-  options: { skipIds?: ReadonlySet<string> } = {},
+  // 2.210.1: `locale` er leserens språk for titlene (`displayTitle`).
+  options: { skipIds?: ReadonlySet<string>; locale?: SupportedLocale } = {},
 ): Promise<CourseEditionVersions> {
   const moduleIds = items.flatMap((item) => (item.type === "MODULE" ? [item.moduleId] : []));
   const sectionIds = items.flatMap((item) => (item.type === "SECTION" ? [item.sectionId] : []));
@@ -837,7 +855,7 @@ export async function findCourseEditionVersions(
     const id = item.type === "MODULE" ? item.moduleId : item.sectionId;
     if (options.skipIds?.has(id)) continue;
     if (item.type === "MODULE") {
-      const evaluation = await evaluateModule(id, reader);
+      const evaluation = await evaluateModule(id, reader, options.locale);
       if (!evaluation.pending) continue;
       if (!ownedModules.has(id)) {
         out.leftOut.push({ type: "MODULE", id, title: evaluation.title, reason: "not_owned" });
@@ -863,7 +881,7 @@ export async function findCourseEditionVersions(
         passedCount: 0,
       });
     } else {
-      const evaluation = await evaluateSection(id, reader);
+      const evaluation = await evaluateSection(id, reader, options.locale);
       if (!evaluation.pending) continue;
       if (!ownedSections.has(id)) {
         out.leftOut.push({ type: "SECTION", id, title: evaluation.title, reason: "not_owned" });

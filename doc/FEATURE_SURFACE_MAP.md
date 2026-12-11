@@ -467,6 +467,18 @@ Initial-locale resolution is now **single-source** (`public/static/i18n-locale.j
 
 **Guard:** `test/unit/i18n-locale.test.js`.
 
+**`nn` in `Intl` (2.210.1):** Chromium does not know `nn` (nor `nn-NO`) and falls back to US English («Dec 11, 2026»,
+«1,234.5»). Node knows it, so unit and DOM tests cannot see this. Pass the page locale through `intlLocale` (format-display.js:
+`nn` → `nb`) before any `Intl`/`toLocale*String` call. The shared formatters (`createDateFormatter`, `createDateTimeFormatter`,
+`createNumberFormatter`) do; `formatRetentionDate` (content-status-badge.js) has its own mapping. Still passing `currentLocale`
+straight to `Intl` (known, not fixed in 2.210.1): `certificate.js`, `consent-guard.js`, `profile.js` `formatDate`,
+`results.js` (number), `participant-activity.js` (weekday), `static/profile-stats.js`. Guard: e2e `admin-content-date-nn-2210-1`.
+
+**Server-rendered content titles:** a title shown to a reader is localized with `localizeContentText(requestLocale(request), raw)`.
+`flattenStoredLocalized` (modulePublishGate.ts) picks English first and is for MEASURING only (length, blueprint). 2.210.1 fixed
+the course-publish dialogs, which used it for display (`displayTitle` in coursePublishService.ts). Guard:
+`test/m2-course-titles-locale-2210-1.test.ts`.
+
 ## 9. Shared display primitives — single source of truth (#596, EPIC #595)
 
 These were each duplicated across many page scripts and are now one module + unit test. **Use the
