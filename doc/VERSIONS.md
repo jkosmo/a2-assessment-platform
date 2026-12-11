@@ -100,8 +100,15 @@ Første halvdel av kontraktsteget. Ingen migrering. Ingen nye ruter eller felt, 
   - Eierskapet til seksjonene slått opp utenom transaksjonen i `findCourseEditionVersions`: den flyttede 4a-testen rød.
 - **Kjente mangler:**
   - En fane fra før 2.208.0 som sender `publish-pending*`, får nå 404 i stedet for `409 client_outdated`. Ingenting skrives.
-  - Uten snarveien kjøres tilgangsoppslaget også for moduler der ingen kurs har lås. Kostnaden er ikke målt.
-- **Tilbakerulling:** koden til 2.210.1. Ingen migrering.
+  - Uten snarveien kjøres tilgangsoppslaget også for moduler der ingen kurs har lås. QA-porten: oppslaget er et fast antall
+    spørringer (5–6) uansett antall moduler, og etter tilbakefyllingen i 3a kjørte den gamle koden det nesten alltid. Ikke målt.
+  - (QA-porten) Vakta `participant-module-version-guard` sjekker hvem som skriver feltet, ikke at hver innsetting setter det. En
+    ny innsetting i en annen fil uten feltet slipper gjennom til 3e, der NOT NULL stopper den i integrasjonstestene.
+  - (QA-porten) Uten språk, og dermed nettleserens: sorteringen av modulkortene (`participant-console-state.js`) og tooltipen
+    «Publisert …» på versjonsmerket (`participant.js`). Fra før, ikke nynorsk-spesifikt.
+- **Rekkefølge mot 3e:** 3e (NOT NULL) går ikke til prod før 2.211.x kjører på både web og worker. Kommer de i samme pakke, er
+  2.210.1 den gamle containeren under utrullingen, og hver lagring av kurslista feiler til den er ferdig.
+- **Tilbakerulling:** koden til 2.210.1. Ingen migrering. Virker ikke etter 3e.
 
 ## 2.210.1 - 2026-12-11
 
