@@ -1,4 +1,5 @@
 import { resolveInitialLocale } from "/static/i18n-locale.js";
+import { intlLocale } from "/static/format-display.js";
 import { localizeCertLevel as sharedLocalizeCertLevel } from "/static/cert-level.js";
 import { showToast } from "/static/toast.js";
 import { describeApiError } from "/static/api-error.js";
@@ -50,7 +51,7 @@ function applyTranslations() {
 function formatDate(value) {
   if (!value) return "-";
   try {
-    return new Intl.DateTimeFormat(currentLocale, { dateStyle: "long" }).format(new Date(value));
+    return new Intl.DateTimeFormat(intlLocale(currentLocale), { dateStyle: "long" }).format(new Date(value));
   } catch {
     return String(value);
   }

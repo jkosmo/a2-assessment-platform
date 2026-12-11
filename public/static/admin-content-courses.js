@@ -1,4 +1,4 @@
-import { createDateFormatter, createDateTimeFormatter } from "./format-display.js";
+import { createDateFormatter, createDateTimeFormatter, intlLocale } from "./format-display.js";
 const formatDate = createDateFormatter(() => currentLocale);
 const formatDateTime = createDateTimeFormatter(() => currentLocale, "");
 import { pickLocalizedText, resolveInitialLocale, createTranslator } from "/static/i18n-locale.js";
@@ -936,7 +936,7 @@ function courseThemesInList(courses) {
   for (const course of courses) {
     for (const theme of course.themes ?? []) if (theme?.id && !seen.has(theme.id)) seen.set(theme.id, { id: theme.id, name: theme.name ?? theme.id });
   }
-  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, currentLocale, { numeric: true, sensitivity: "base" }));
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, intlLocale(currentLocale), { numeric: true, sensitivity: "base" }));
 }
 
 function courseRowModel(course) {
@@ -3325,7 +3325,7 @@ async function loadAvailableThemes() {
   try {
     const body = await apiFetch("/api/admin/content/themes", getHeaders);
     const themes = (body.themes ?? []).map((theme) => ({ id: theme.id, name: localizedText(theme.name) || theme.name }));
-    return themes.sort((a, b) => a.name.localeCompare(b.name, currentLocale, { numeric: true, sensitivity: "base" }));
+    return themes.sort((a, b) => a.name.localeCompare(b.name, intlLocale(currentLocale), { numeric: true, sensitivity: "base" }));
   } catch {
     return null;
   }

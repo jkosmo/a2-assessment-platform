@@ -469,10 +469,13 @@ Initial-locale resolution is now **single-source** (`public/static/i18n-locale.j
 
 **`nn` in `Intl` (2.210.1):** Chromium does not know `nn` (nor `nn-NO`) and falls back to US English («Dec 11, 2026»,
 «1,234.5»). Node knows it, so unit and DOM tests cannot see this. Pass the page locale through `intlLocale` (format-display.js:
-`nn` → `nb`) before any `Intl`/`toLocale*String` call. The shared formatters (`createDateFormatter`, `createDateTimeFormatter`,
-`createNumberFormatter`) do; `formatRetentionDate` (content-status-badge.js) has its own mapping. Still passing `currentLocale`
-straight to `Intl` (known, not fixed in 2.210.1): `certificate.js`, `consent-guard.js`, `profile.js` `formatDate`,
-`results.js` (number), `participant-activity.js` (weekday), `static/profile-stats.js`. Guard: e2e `admin-content-date-nn-2210-1`.
+`nn` → `nb`) before any `Intl`/`toLocale*String`/`localeCompare` call (sorting too: without it æ, ø and å sort as a, o and
+ae). The shared formatters (`createDateFormatter`, `createDateTimeFormatter`, `createNumberFormatter`) do;
+`formatRetentionDate` (content-status-badge.js) has its own mapping. #1199 fixed the pages that called `Intl` themselves
+(certificate, consent banner, profile, results, activity, profile stats, the course list's themes, list-page sorting).
+Guards: `test/intl-locale-guard.test.js` (reads every line in `public/` that calls Intl with the user's locale; one line at a
+time, so a locale on the next line is not seen), e2e `admin-content-date-nn-2210-1` and `nn-intl-1199` (certificate date,
+sort order). Weekday and month names on nynorsk come out in bokmål («man.», not «må.»); accepted.
 
 **Server-rendered content titles:** a title shown to a reader is localized with `localizeContentText(requestLocale(request), raw)`.
 `flattenStoredLocalized` (modulePublishGate.ts) picks English first and is for MEASURING only (length, blueprint). 2.210.1 fixed

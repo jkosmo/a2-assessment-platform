@@ -5,7 +5,7 @@ import { applyIdentityDefaults as delApplyIdentityDefaults } from "/static/ident
 import { showToast } from "/static/toast.js";
 import { lagLokalisertRessurs } from "/static/localized-resource.js";
 import { describeApiError } from "/static/api-error.js";
-import { createDateTimeFormatter } from "/static/format-display.js";
+import { createDateTimeFormatter, intlLocale } from "/static/format-display.js";
 const formatDateTime = createDateTimeFormatter(() => currentLocale, "—");
 import { resolveInitialLocale } from "/static/i18n-locale.js";
 import { escapeHtml as escapeHtmlR } from "/static/html-escape.js";
@@ -121,7 +121,7 @@ function pct(value) {
 
 function formatScore(value) {
   if (typeof value !== "number") return "—";
-  return new Intl.NumberFormat(currentLocale, {
+  return new Intl.NumberFormat(intlLocale(currentLocale), {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   }).format(value);

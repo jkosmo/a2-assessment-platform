@@ -2,6 +2,27 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.211.1 - 2026-12-11
+
+**#1199: nynorsk dato, tall og sortering også utenom de felles hjelperne.** Chromium kjenner ikke «nn» i `Intl` og faller
+tilbake til amerikansk. 2.210.1 rettet de felles hjelperne i `format-display.js`; denne versjonen retter stedene som kalte `Intl`
+selv. Bare klientkode, ingen migrering.
+
+- **Rettet:** kursbevisets dato (`certificate.js`, «December 11, 2026» → «11. desember 2026»), samtykkebanneret
+  (`consent-guard.js`), profilens dato (`profile.js`), tallene på resultatsida (`results.js`), ukedagene i aktiviteten og
+  sorteringen der (`participant-activity.js`), profilstatistikken (`static/profile-stats.js`), temaene i kurslista
+  (`static/admin-content-courses.js`) og sorteringen i de felles listene (`static/list-page.js`). Alle sender språket gjennom
+  `intlLocale` (nn → nb). Uten det sorteres æ, ø og å som ae, o og a.
+- **Ny vakt:** `test/intl-locale-guard.test.js` leser hver linje i `public/` som kaller `Intl`, `toLocale*String` eller
+  `localeCompare` med brukerens språk, og krever `intlLocale`. To unntak med grunn (de sender aldri «nn»). Leser én linje om
+  gangen: står språket på neste linje, ser den det ikke.
+- **Ny e2e:** `nn-intl-1199.spec.ts` (4): kursbeviset på nynorsk og engelsk (kontroll), og kurslista sortert «Apple, Zebra, Ærlig,
+  Øving, Ålesund» på nynorsk og bokmål (kontroll).
+- **Mutasjoner** (filene gjenopprettet fra kopi, sjekksum lik): `certificate.js` og `list-page.js` fra før → e2e rød på
+  nynorsk («December 11, 2026»; «Ærlig, Ålesund, Apple, Øving, Zebra»), kontrollene grønne; vakta rød på de tre linjene.
+- **Kjent mangel:** ukedager og månedsnavn på nynorsk blir bokmål («man.», ikke «må.»): Chromium har ikke nynorsk.
+- **Tilbakerulling:** koden til 2.211.0.
+
 ## 2.211.0 - 2026-12-11
 
 **#1140 etappe 3d: hver ny kravrad får `shownModuleMajor` når den lages, og det som ble stående etter vendingen, er fjernet.**

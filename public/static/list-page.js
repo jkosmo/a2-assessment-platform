@@ -25,6 +25,7 @@
 // nås gjennom `onAction`, `onClick` og `afterRender`.
 
 import { escapeHtml } from "./html-escape.js";
+import { intlLocale } from "./format-display.js";
 import { rowActionsHtml, slotActionsHtml, installRowMoreMenus } from "./row-actions.js";
 import { matchesLifecycleFilter } from "./content-status-badge.js";
 import { readViewState, writeViewState } from "./view-state.js";
@@ -175,7 +176,7 @@ export function createListPage(config) {
         if (va == null && vb == null) return 0;
         if (va == null) return 1;
         if (vb == null) return -1;
-        const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), locale());
+        const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), intlLocale(locale()));
         return cmp * dir;
       });
     }
@@ -189,7 +190,7 @@ export function createListPage(config) {
         if (c && c.id && !seen.has(c.id)) seen.set(c.id, c.title ?? c.id);
       }
     }
-    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1], locale()));
+    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1], intlLocale(locale())));
   }
 
   function headerHtml() {
