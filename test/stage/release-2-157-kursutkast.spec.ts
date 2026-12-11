@@ -16,10 +16,11 @@ import { arkiverKurs } from "./arkiver.js";
 //   - kurset står som «published_with_draft» i detaljen og i lista, med navnet på den som lagret;
 //   - med utkast stoppes direkte lagring og kursimport (`409 course_has_draft`);
 //   - en fane med utdatert teller får `409 course_draft_changed`;
-//   - «Publiser utkastet» sender utkastet ut: deltakeren ser det nye, og versjonen øker;
+//   - «Publiser» (fra 2.208.0 én knapp for utkastet og nye versjoner, `POST …/draft/publish`) sender utkastet ut: deltakeren ser
+//     det nye, og versjonen øker;
 //   - «Forkast utkast» fjerner et utkast uten å endre kurset;
-//   - den EKTE kursbyggeren: «Lagre» går til utkastet, merket «Nyere utkast» og linja vises, og «Publiser utkastet» og
-//     «Forkast utkast» virker fra knappene.
+//   - den EKTE kursbyggeren: «Lagre» går til utkastet, merket «Nyere utkast» og linja vises, og «Publiser» og «Forkast utkast»
+//     virker fra knappene.
 //
 // Det testen skriver på stage: tre seksjoner og ett kurs («Stage-test 2.157 …»). De arkiveres etterpå, og testen feiler hvis
 // ryddingen feiler. ⚠️ Tokenet leses fra den gitignorerte `.stage-service-auth.json` og skal ALDRI logges.
@@ -213,7 +214,7 @@ test("utkastet lagres uten at deltakeren ser noe; kurset er låst for annet; pub
   expect([gammelFane.status, gammelFane.json.error]).toEqual([409, "course_draft_changed"]);
   expect((await deltakerenSer()).seksjoner).toEqual([s1, s2]);
 
-  // Publiser utkastet: ingen har kursbevis, så ingen spørsmål. Deltakeren ser det nye, og versjonen øker.
+  // Publiser: ingen har kursbevis, så ingen spørsmål. Deltakeren ser det nye, og versjonen øker.
   const publiser = await api("fagansvarlig", "POST", `${kurssti()}/draft/publish`, { loaded: { draftId: lastet.draftId, revision: 2 } });
   noter("publiser utkastet", { status: publiser.status, error: publiser.json.error });
   expect(publiser.status, publiser.tekst.slice(0, 300)).toBe(200);
@@ -236,7 +237,7 @@ test("utkastet lagres uten at deltakeren ser noe; kurset er låst for annet; pub
   expect((await deltakerenSer()).seksjoner).toEqual([s2, s1, s3]);
 });
 
-test("den ekte kursbyggeren: «Lagre» går til utkastet, merket og linja vises, og «Publiser utkastet» og «Forkast utkast» virker", async ({ page }) => {
+test("den ekte kursbyggeren: «Lagre» går til utkastet, merket og linja vises, og «Publiser» og «Forkast utkast» virker", async ({ page }) => {
   test.setTimeout(300_000);
   test.skip(!tilstand.kursId, "kurset ble ikke laget");
   await forberedSide(page);
@@ -260,11 +261,13 @@ test("den ekte kursbyggeren: «Lagre» går til utkastet, merket og linja vises,
   await page.locator("#formSaveBtn").click();
   await expect(page.locator(".toast__message").first()).toHaveText("Utkast lagret.", { timeout: 45_000 });
   await expect(page.locator(".form-page-state .status-badge")).toHaveText("Publisert");
-  await expect(page.locator(".form-page-state .status-chip").first()).toHaveText("Nyere utkast");
+  // 2.193.0 (#1169): hodet har også versjonsbrikken («v1.2»), som står først; merket finnes på teksten.
+  await expect(page.locator(".form-page-state .status-chip", { hasText: "Nyere utkast" })).toHaveCount(1);
   await expect(page.locator("[data-course-draft-line]")).toContainText("Utkast lagret av");
   await expect(page.locator("[data-course-draft-line]")).toContainText("til utkastet er publisert.");
   await expect(page.locator('[data-action="publish-draft"]')).toBeVisible();
-  await expect(page.locator('[data-action="discard-draft"]')).toBeVisible();
+  // 2.193.0 (#1169): «Forkast utkast» står i hodets «Mer»-meny.
+  await expect(page.locator('[data-action="discard-draft"]')).toHaveCount(1);
   await expect(page.locator('.form-page-actions [data-action="unpublish"], .form-page-actions .row-more [data-action="unpublish"]')).toHaveCount(1);
   noter("kursbyggeren: lagre", kall.filter((k) => k.sti === "/draft"));
   expect(kall.filter((k) => k.metode === "PUT")).toEqual([{ metode: "PUT", sti: "/draft", status: 200 }]);
@@ -279,20 +282,23 @@ test("den ekte kursbyggeren: «Lagre» går til utkastet, merket og linja vises,
   await rad.scrollIntoViewIfNeeded();
   await bilde(page, "kursliste-nyere-utkast");
 
-  // Publiser utkastet fra knappen (ingen kursbevis: ingen spørsmål om versjon).
+  // Publiser fra knappen (ingen kursbevis: ingen spørsmål om versjon). 2.208.0 (#1140 3b): knappen heter «Publiser» og tar med
+  // utkastet og forfatterens nye versjoner i kurset.
   await page.goto(`${BASE}/admin-content/courses/${tilstand.kursId}`, { waitUntil: "domcontentloaded" });
   await expect(page.locator("#title-nb")).toHaveValue(navnFraSkjemaet, { timeout: 45_000 });
+  await expect(page.locator('[data-action="publish-draft"]')).toHaveText("Publiser");
   await page.locator('[data-action="publish-draft"]').click();
-  // #1164 (2.164.0): knappen åpner dialogen «Publisere utkastet?» med hvem som ser kurset. Ingenting publiseres før den er bekreftet.
+  // #1164 (2.164.0): knappen åpner dialogen med hvem som ser kurset. Ingenting publiseres før den er bekreftet. Tittelen er
+  // «Publisere endringene?» fra 2.208.0 (var «Publisere utkastet?»).
   const publiser = page.locator("#cascadePublishDialog");
   await expect(publiser).toBeVisible({ timeout: 45_000 });
-  await expect(page.locator("#cascadePublishTitle")).toHaveText("Publisere utkastet?");
+  await expect(page.locator("#cascadePublishTitle")).toHaveText("Publisere endringene?");
   await expect(publiser.locator("[data-publish-audience]")).toHaveCount(1);
   expect(kall.filter((k) => k.sti === "/draft/publish")).toEqual([]);
   await bilde(page, "kursbygger-publiser-dialog-1280");
   await page.locator("#cascadePublishConfirmBtn").click();
   await expect(publiser).toBeHidden({ timeout: 45_000 });
-  await expect(page.locator(".toast__message").first()).toHaveText("Utkastet er publisert.", { timeout: 45_000 });
+  await expect(page.locator(".toast__message").first()).toHaveText("Endringene er publisert.", { timeout: 45_000 });
   await expect(page.locator(".form-page-state .status-chip", { hasText: "Nyere utkast" })).toHaveCount(0);
   noter("kursbyggeren: publiser", kall.filter((k) => k.sti === "/draft/publish"));
   expect(kall.filter((k) => k.sti === "/draft/publish")).toEqual([{ metode: "POST", sti: "/draft/publish", status: 200 }]);
@@ -302,8 +308,12 @@ test("den ekte kursbyggeren: «Lagre» går til utkastet, merket og linja vises,
   // Et nytt utkast, forkastet fra knappen.
   await page.locator("#title-nb").fill(`${KURSNAVN}, skal forkastes`);
   await page.locator("#formSaveBtn").click();
-  await expect(page.locator('[data-action="discard-draft"]')).toBeVisible({ timeout: 45_000 });
-  await page.locator('[data-action="discard-draft"]').click();
+  const forkast = page.locator('[data-action="discard-draft"]');
+  await expect(forkast).toHaveCount(1, { timeout: 45_000 });
+  // Knappen står i «Mer»-menyen (#1169): åpne den først.
+  const meny = forkast.locator("xpath=ancestor::details[contains(@class, 'row-more')]");
+  if ((await meny.count()) > 0 && !(await meny.first().evaluate((el) => (el as HTMLDetailsElement).open))) await meny.first().locator("summary").click();
+  await forkast.click();
   await expect(page.locator(".toast__message", { hasText: "Utkastet er forkastet." }).first()).toBeVisible({ timeout: 45_000 });
   await expect(page.locator("#title-nb")).toHaveValue(navnFraSkjemaet, { timeout: 45_000 });
   await expect(page.locator('[data-action="discard-draft"]')).toHaveCount(0);

@@ -12,7 +12,7 @@ import { arkiverKurs } from "./arkiver.js";
 //   1. Kurslista: raden har Åpne · hovedhandling · «Mer» (Døp om · Dupliser · Eksporter · Avpubliser · Arkiver).
 //   2. «Dupliser» fra lista: kopien heter « (kopi)», er begrenset og upublisert, har de samme elementene, og jeg er eier.
 //   3. «Døp om» kopien (upublisert): navnet endres med en gang; meldingen nederst, ikke over knappene.
-//   4. «Døp om» det publiserte kurset: navnet i utkastet, raden «Nyere utkast»; «Publiser utkastet» i hodet: bare navnet endres
+//   4. «Døp om» det publiserte kurset: navnet i utkastet, raden «Nyere utkast»; «Publiser» i hodet (2.208.0): bare navnet endres
 //      (samme hovedversjon), og tråden på seksjonen står fortsatt på seksjonen.
 //   5. Merkene: publisert kurs «Publisert · vX.Y», kopien «Utkast» uten versjon; en ny side viser ikke «Alt lagret».
 //   6. Kursbyggeren: en modul uten publisert versjon matcher søket og forklares.
@@ -219,7 +219,7 @@ test("3: «Døp om» kopien i lista (upublisert) — navnet endres med en gang; 
   expect(JSON.parse(kopi.title).nb).toBe(`${navn} kopi med nytt navn`);
 });
 
-test("4: «Døp om» det publiserte kurset — utkast; «Publiser utkastet» endrer bare navnet, og tråden står på seksjonen", async ({ page }) => {
+test("4: «Døp om» det publiserte kurset — utkast; «Publiser» endrer bare navnet, og tråden står på seksjonen", async ({ page }) => {
   test.setTimeout(300_000);
   await forberedSide(page);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -242,6 +242,7 @@ test("4: «Døp om» det publiserte kurset — utkast; «Publiser utkastet» end
   const publiser = page.locator("#publishCourseDraftBtn");
   await expect(publiser).toBeVisible({ timeout: 60_000 });
   await expect(publiser).toHaveClass(/is-primary/);
+  await expect(publiser).toHaveText("Publiser");
   await publiser.click();
   // Sidas publiseringsdialog, med «hvem ser kurset» fra tjeneren (kan ta litt tid). Ingen spørsmål om hovedversjon: lista er lik.
   const dialog = page.locator("#cascadePublishDialog");
