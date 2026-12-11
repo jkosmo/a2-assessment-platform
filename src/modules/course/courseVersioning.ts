@@ -367,7 +367,7 @@ export async function findModuleCourseReach(
  *
  * #1140 etappe 3 (punkt 2): en MODUL når bare kursene som står på linja til versjonen som nettopp ble aktiv
  * (`filterCoursesOnModuleLine`). Et kurs på en eldre hovedversjon viser ikke den nye versjonen, og får ingen kursversjon. Et kurs
- * uten låst hovedversjon følger nyeste og er med. Seksjoner er urørt (etappe 5). Dette er den ENE veien for en mindre versjon av
+ * uten kravrad for modulen følger nyeste og er med. Seksjoner er urørt (etappe 5). Dette er den ENE veien for en mindre versjon av
  * en modul: modulsida, det gamle endepunktet, modulimporten, kalibreringen, og de andre kursene ved «Publiser kurs».
  * Svarer med kursene som fikk en versjon.
  */

@@ -23,7 +23,7 @@ async function aapneModulMedNyereUtkast(page: Page) {
   // Teller bare selve publiseringen (POST), ikke forhåndsvisningen før den (QA 2026-11-23: testen talte forhåndsvisningen).
   const publiseringer: string[] = [];
   await page.route("**/api/admin/content/modules/*/module-versions/*/publish-preview-versioned", async (route: Route) => {
-    // Formen tjeneren sender (2.211.0). Ikke i noe kurs og ingen har bestått: publiseringen går rett gjennom uten spørsmål om versjon.
+    // Formen tjeneren sender (2.212.0). Ikke i noe kurs og ingen har bestått: publiseringen går rett gjennom uten spørsmål om versjon.
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -36,7 +36,6 @@ async function aapneModulMedNyereUtkast(page: Page) {
         coursesWithModule: 0,
         coursesOnLine: 0,
         coursesNotified: 0,
-        courses: [],
       }),
     });
   });

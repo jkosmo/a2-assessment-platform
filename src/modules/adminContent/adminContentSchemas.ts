@@ -968,23 +968,16 @@ export const importBodySchema = z.object({
   { message: "targetId is required when mode is replaceExisting", path: ["targetId"] },
 );
 
-// #934 skive 5a-3: de nye endepunktene med svar per kurs. `strict`: et felt serveren ikke kjenner, avvises. Forrige gang fjernet
-// skjemaet `courseVersions` uten å si fra, og forfatterens valg ville forsvunnet.
+// #934 skive 5a-3: `strict`: et felt serveren ikke kjenner, avvises. Forrige gang fjernet skjemaet `courseVersions` uten å si fra,
+// og forfatterens valg ville forsvunnet.
 const versionChoiceSchema = z.enum(["major", "minor"]);
-const courseVersionsSchema = z.record(z.string().min(1), versionChoiceSchema);
-const expectedCourseIdsSchema = z.array(z.string().min(1)).max(1000);
-// Tallet dialogen viste per kurs, da forfatteren sa ja til e-post til mange (4b).
-const emailConfirmationsSchema = z.record(z.string().min(1), z.number().int().min(0));
 
-// #1140 etappe 3a: modulsida spør bare mindre eller hoved for modulen. Feltene per kurs godtas av skjemaet bare for å kunne svare en
-// gammel fane med `409 client_outdated` (`publishModuleVersioned`), i stedet for en 400 som ikke sier at siden må lastes på nytt.
-// Står til 3e, som `courses: []` i forhåndsvisningen (doc/design/PLAN_1140_E3.md, «3d delt i to»).
+// #1140 etappe 3a: modulsida spør bare mindre eller hoved for modulen. 2.212.0 (#1140 3e): feltene per kurs fra før 3a
+// (`courseVersions`, `expectedCourseIds`, `confirmEmailRecipients`) er tatt ut. Ingen klient har sendt dem siden 2.207.0; en fane
+// som likevel gjør det, får `400 validation_error` fra det strenge skjemaet, og ingenting skrives.
 export const publishModuleVersionedBodySchema = z
   .object({
     moduleVersion: versionChoiceSchema,
-    courseVersions: courseVersionsSchema.optional(),
-    expectedCourseIds: expectedCourseIdsSchema.optional(),
-    confirmEmailRecipients: emailConfirmationsSchema.optional(),
   })
   .strict();
 

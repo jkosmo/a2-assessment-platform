@@ -714,8 +714,8 @@ async function describeCourseDraftItems(
 
 /**
  * #1140 etappe 3b: hovedversjonene kursbyggerens rad trenger. `liveShownMajor`: det kurset står på nå (publisert). `shownMajor`: det
- * lista står på («Ta i bruk» i utkastet, ellers som nå). `newestMajor`: den nyeste publiserte. `null`: ingen lås (følger nyeste),
- * eller en modul som aldri har vært ute.
+ * lista står på («Ta i bruk» i utkastet, ellers som nå). `newestMajor`: den nyeste publiserte. `null`: ingen kravrad (modulen er
+ * bare i utkastet, og følger nyeste), eller en modul som aldri har vært ute. Et tomt felt finnes ikke fra 2.212.0 (#1140 3e).
  */
 function moduleMajorsView(known: { shownMajor: number | null; newestMajor: number | null } | undefined, asked?: number) {
   const live = known?.shownMajor ?? null;

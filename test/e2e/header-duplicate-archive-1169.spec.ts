@@ -113,7 +113,7 @@ async function openWithPublishFlag(page: Page) {
   await mockCommonApis(page, { modules: [{ id: "module-1", title: "Frihet under ansvar", activeVersion: { versionNo: 1 } }], moduleExports: { "module-1": bunt } });
   await nb(page);
   await page.route("**/api/admin/content/modules/*/module-versions/*/publish-preview-versioned", (r: Route) =>
-    // Formen tjeneren sender (2.211.0). Ikke i noe kurs og ingen har bestått: ingen spørsmål om versjon.
+    // Formen tjeneren sender (2.212.0). Ikke i noe kurs og ingen har bestått: ingen spørsmål om versjon.
     r.fulfill(json({
       moduleId: "module-1",
       moduleVersion: { id: "v2", versionNo: 2, versionMajor: null, versionMinor: null },
@@ -123,7 +123,6 @@ async function openWithPublishFlag(page: Page) {
       coursesWithModule: 0,
       coursesOnLine: 0,
       coursesNotified: 0,
-      courses: [],
     })));
   const published: string[] = [];
   await page.route("**/api/admin/content/modules/*/module-versions/*/publish-versioned", (r: Route) => {

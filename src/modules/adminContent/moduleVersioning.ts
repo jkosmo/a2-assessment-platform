@@ -254,8 +254,8 @@ export async function raiseModuleRequirementInCourse(locked: ContentWriteTx, cou
 
 /**
  * #1140 etappe 3 (doc/design/PLAN_1140_E3.md, punkt 1): skriveren av `shownModuleMajor` for rader som FINNES, hovedversjonen
- * kurset viser av modulen. Løfter bare: et tomt felt (rad fra en gammel container under utrullingen) eller en lavere verdi settes
- * til `major`; en høyere står. Kalleren sørger for at `major` er minst kravet (CHECK-en i databasen sier det samme).
+ * kurset viser av modulen. Løfter bare: en lavere verdi settes til `major`; en høyere står. (Feltet er påkrevd fra 2.212.0, #1140
+ * 3e, så et tomt felt finnes ikke lenger.) Kalleren sørger for at `major` er minst kravet (CHECK-en i databasen sier det samme).
  *
  * Kalles fra `raiseModuleRequirementInCourse` (kurset fikk hovedversjon på grunn av modulen) og (3b) `adoptModuleMajorsInCourse`
  * («Ta i bruk»). Nye rader får feltet i selve innsettingen (2.211.0, #1140 3d): `syncModuleRequirements` og
@@ -264,15 +264,16 @@ export async function raiseModuleRequirementInCourse(locked: ContentWriteTx, cou
 export async function setShownModuleMajor(locked: ContentWriteTx, courseId: string, entries: Array<{ moduleId: string; major: number }>): Promise<void> {
   for (const { moduleId, major } of entries) {
     await locked.courseModuleRequirement.updateMany({
-      where: { courseId, moduleId, OR: [{ shownModuleMajor: null }, { shownModuleMajor: { lt: major } }] },
+      where: { courseId, moduleId, shownModuleMajor: { lt: major } },
       data: { shownModuleMajor: major },
     });
   }
 }
 
 /**
- * #1140 etappe 1 (doc/DESIGN_1140.md): hovedversjonen kursene VISER av modulene. Bare kurs som har låst en hovedversjon, er med;
- * et kurs som mangler her, følger modulens nyeste. Den ENE leseren av `shownModuleMajor` (vakt: participant-module-version-guard).
+ * #1140 etappe 1 (doc/DESIGN_1140.md): hovedversjonen kursene VISER av modulene. Hver kravrad har en (påkrevd fra 2.212.0, #1140
+ * 3e); et kurs som mangler her, har ingen rad for modulen og følger modulens nyeste. Den ENE leseren av `shownModuleMajor`
+ * (vakt: participant-module-version-guard).
  * Regelen for hvem som får hva, bor i `participantModuleVersion.ts`. Etappe 3 bruker den også til filteret for mindre versjoner
  * (`filterCoursesOnModuleLine`) og arven ved «Dupliser kurs» (`syncModuleRequirements`).
  */
@@ -285,12 +286,11 @@ export async function findShownModuleMajors(
   const rows = await client.courseModuleRequirement.findMany({
     where: {
       ...(where.moduleIds ? { moduleId: { in: where.moduleIds } } : {}),
-      shownModuleMajor: { not: null },
       ...(where.courseIds ? { courseId: { in: where.courseIds } } : {}),
     },
     select: { courseId: true, moduleId: true, shownModuleMajor: true },
   });
-  return rows.flatMap((row) => (row.shownModuleMajor === null ? [] : [{ courseId: row.courseId, moduleId: row.moduleId, shownModuleMajor: row.shownModuleMajor }]));
+  return rows;
 }
 
 /**
@@ -307,7 +307,7 @@ export async function findNewestModuleMajors(client: Pick<DbTransactionClient, "
   return new Map(rows.flatMap((row) => (row._max.versionMajor === null ? [] : [[row.moduleId, row._max.versionMajor] as const])));
 }
 
-/** Hovedversjonen kurset står på av modulen (`null`: følger nyeste, ingen lås), og den nyeste som finnes. */
+/** Hovedversjonen kurset står på av modulen (`null`: ingen kravrad for modulen i kurset, følger nyeste), og den nyeste som finnes. */
 export type CourseModuleMajor = { shownMajor: number | null; newestMajor: number | null };
 
 /**
@@ -331,7 +331,7 @@ export type ModuleMajorProblem = { moduleId: string; title: string | null; major
 
 /**
  * #1140 etappe 3b (punkt 3): regelen for `shownMajor` i elementlista. Bare opp, og ikke høyere enn modulens nyeste publiserte
- * hovedversjon. Grunnlinja er det kurset står på nå; en modul uten lås (eller ny i kurset) følger nyeste, så der er grunnlinja den
+ * hovedversjon. Grunnlinja er det kurset står på nå; en modul uten kravrad (ny i kurset) følger nyeste, så der er grunnlinja den
  * nyeste. Svarer med problemene, eller en tom liste. Ren lesing: lagringen av utkastet sjekker med denne, og skrivingen
  * (`adoptModuleMajorsInCourse`) sjekker det samme på nytt under låsen.
  */
@@ -369,8 +369,8 @@ export function moduleMajorInvalidError(problems: ModuleMajorProblem[]) {
  * #1140 etappe 3b (punkt 3): «Ta i bruk». Kurset går over til en nyere hovedversjon av modulene. Kalles der elementene skrives
  * (`writeCourseItemRows`, etter `syncModuleRequirements`), i samme transaksjon, under innholdslåsen. Regelen sjekkes her på nytt
  * (`findModuleMajorProblems`): en feil gir `400 course_item_major_invalid`, og ingenting er skrevet (transaksjonen rulles tilbake).
- * Svarer med modulene kurset faktisk gikk opp på: de som var låst på en lavere hovedversjon. En rad uten lås følger alt nyeste; den
- * låses, men det er ingen endring for deltakerne.
+ * Svarer med modulene kurset faktisk gikk opp på: de som var låst på en lavere hovedversjon. `syncModuleRequirements` har gått
+ * først, så hver modul i lista har en rad; uten rad (`null` under) er ingenting å løfte.
  */
 export async function adoptModuleMajorsInCourse(
   locked: ContentWriteTx,
@@ -391,8 +391,8 @@ export async function adoptModuleMajorsInCourse(
 
 /**
  * #1140 etappe 3 (punkt 2): kursene av `courseIds` som står på linja `major` av modulen, og derfor får en mindre versjon av den.
- * Et kurs på en eldre hovedversjon er fryst og får ingenting. Et kurs UTEN lås (en rad med tomt felt fra en gammel container
- * under utrullingen, eller ingen rad) følger modulens nyeste, og står derfor på linja. Samme lesing som deltakerregelen.
+ * Et kurs på en eldre hovedversjon er fryst og får ingenting. Et kurs UTEN kravrad for modulen følger modulens nyeste, og står
+ * derfor på linja. Samme lesing som deltakerregelen. (Et tomt felt finnes ikke fra 2.212.0, #1140 3e.)
  */
 export async function filterCoursesOnModuleLine(
   client: Pick<DbTransactionClient, "courseModuleRequirement">,
@@ -410,7 +410,7 @@ export async function filterCoursesOnModuleLine(
 
 /**
  * #1140 etappe 3c (punkt 5): kursene av `courseIds` som står på en hovedversjon av modulen LAVERE enn `major`. De har en nyere
- * tilgjengelig og må ta den i bruk selv («Ta i bruk»). Et kurs uten lås følger modulens nyeste og er ikke med. Utvalget for e-posten
+ * tilgjengelig og må ta den i bruk selv («Ta i bruk»). Et kurs uten kravrad for modulen følger modulens nyeste og er ikke med. Utvalget for e-posten
  * til kurseierne (moduleMajorNotice.ts): radene lages for disse kursene, tallet på modulsida er det samme, og jobben sjekker det
  * samme rett før sendingen (kurset har tatt den i bruk i mellomtiden: ingen e-post).
  */
@@ -520,8 +520,8 @@ export async function findModulesPublishedBefore(client: Pick<DbTransactionClien
  * stedet for modulens nåværende hovedversjon. Ellers kunne et eldre bestått telle i kilden, men ikke i kopien.
  *
  * #1140 etappe 3 (punkt 1): en ny rad får også hovedversjonen kurset VISER:
- * modulens nåværende hovedversjon, eller kildens ved «Dupliser kurs» (som kravet, avgjørelse 10 fra 28.11). Viser kilden ingen
- * låst hovedversjon (en rad fra før vendingen), følger den modulens nyeste, og kopien får den nåværende. Aldri under kravet.
+ * modulens nåværende hovedversjon, eller kildens ved «Dupliser kurs» (som kravet, avgjørelse 10 fra 28.11). Har kilden ingen
+ * kravrad for modulen, følger den modulens nyeste, og kopien får den nåværende. Aldri under kravet.
  *
  * 2.211.0 (#1140 3d): den viste står i selve innsettingen. Alle radene her er nye, så `setShownModuleMajor` trengs ikke etterpå.
  */

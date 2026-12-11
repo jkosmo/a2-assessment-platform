@@ -8,13 +8,13 @@ import { buildMockModuleExport, mockCommonApis } from "./admin-content-helpers.j
 //     (hoved). Tallene kommer fra serveren (`coursesOnLine`, `coursesWithModule`, `coursesNotified`).
 //   - Avgjørelse 4 (produkteier 2026-11-30): ligger modulen i et kurs, spørres det ALLTID, også når ingen har bestått.
 //   - En gammel server (404) eller bryteren av (409 module_versioning_not_active) gir den gamle veien, som før.
-//   - 2.211.0 (#1140 3d): sida krever ikke `courses` i forhåndsvisningen. Tjeneren sender den tom til 3e; mocken her har den
-//     slik tjeneren sender den i dag, og én test viser at dialogen virker uten den (tilstanden etter 3e).
+//   - 2.211.0 (#1140 3d): sida krever ikke `courses` i forhåndsvisningen. 2.212.0 (#1140 3e): tjeneren sender den ikke lenger, og
+//     mocken her har samme form.
 
 const MODULE = "module-1";
 const VERSION = "module-1-version-2";
 
-/** Forhåndsvisningen slik tjeneren sender den i 2.211.0. `coursesNotified` følger `coursesWithModule` når testen ikke setter den. */
+/** Forhåndsvisningen slik tjeneren sender den i 2.212.0. `coursesNotified` følger `coursesWithModule` når testen ikke setter den. */
 const preview = (overrides: Record<string, unknown> = {}) => {
   const body: Record<string, unknown> = {
     moduleId: MODULE,
@@ -24,7 +24,6 @@ const preview = (overrides: Record<string, unknown> = {}) => {
     textOnly: false,
     coursesWithModule: 4,
     coursesOnLine: 3,
-    courses: [],
     ...overrides,
   };
   return { coursesNotified: body.coursesWithModule, ...body };
@@ -219,10 +218,10 @@ test.describe("#1140 etappe 3a — modulsidas dialog uten kursliste", () => {
   });
 
   // 2.211.0 (#1140 3d): testen av en server fra før vendingen (lista per kurs, uten tallene) er tatt ut. Ingen slik tjener finnes
-  // lenger (prod er på 2.210.1), og sida krever nå tallene, ikke lista. Denne testen er tilstanden etter 3e: ingen `courses`.
-  test("forhåndsvisning uten `courses` (etter 3e): det spørres, følgen står, og bare valget for modulen sendes", async ({ page }) => {
-    const utenListe: Record<string, unknown> = { ...preview({ anyonePassed: false }) };
-    delete utenListe.courses;
+  // lenger, og sida krever tallene, ikke lista. 2.212.0 (#1140 3e): tjeneren sender ikke `courses`; mocken har ikke feltet.
+  test("forhåndsvisning uten `courses` (2.212.0): det spørres, følgen står, og bare valget for modulen sendes", async ({ page }) => {
+    const utenListe = preview({ anyonePassed: false });
+    expect(utenListe).not.toHaveProperty("courses");
     const calls = await setup(page, { previews: [{ status: 200, body: utenListe }], passedCount: 3 });
     await clickPublish(page);
     await expect(dialog(page)).toBeVisible();

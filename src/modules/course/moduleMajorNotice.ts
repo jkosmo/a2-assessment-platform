@@ -147,7 +147,7 @@ function judgeNotice(notice: { versionMajor: number }, facts: NoticeFacts): Noti
   if (!facts.course) return { kind: "skip", reason: "course_gone" };
   if (facts.course.archivedAt !== null) return { kind: "skip", reason: "course_archived" };
   if (!facts.moduleInCourse) return { kind: "skip", reason: "module_removed" };
-  // Kurset har tatt den (eller en nyere) i bruk, eller har ingen lås og følger nyeste: ingenting å gjøre.
+  // Kurset har tatt den (eller en nyere) i bruk, eller har ingen kravrad for modulen og følger nyeste: ingenting å gjøre.
   if (facts.shownMajor === null || facts.shownMajor >= notice.versionMajor) return { kind: "skip", reason: "adopted" };
   // En nyere hovedversjon er kommet: e-posten om den gjelder (den har egen rad).
   if (facts.newestMajor !== null && facts.newestMajor > notice.versionMajor) return { kind: "skip", reason: "newer_version" };

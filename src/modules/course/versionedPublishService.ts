@@ -7,12 +7,8 @@ import { NotFoundError } from "../../errors/AppError.js";
 import { publishModuleVersion } from "../adminContent/adminContentCommands.js";
 import type { ModuleVersionKind } from "../adminContent/moduleVersioning.js";
 import { PENDING_PUBLISH_TX_TIMEOUT_MS, type PendingVersionsActor } from "./coursePublishService.js";
-import { applyMinorVersionToCoursesContaining, type CourseVersionBump, type CourseVersionChoice } from "./courseVersioning.js";
-import { clientOutdatedForVersionChoice } from "./modulePassSwitch.js";
+import { applyMinorVersionToCoursesContaining, type CourseVersionBump } from "./courseVersioning.js";
 import { isTextOnlyChange } from "../adminContent/moduleTextOnlyChange.js";
-
-export type CourseVersionAnswers = Record<string, CourseVersionChoice>;
-export type EmailConfirmations = Record<string, number>;
 
 export type CoursePublishOutcome = { courseId: string; version: CourseVersionBump | null };
 
@@ -23,23 +19,15 @@ export type CoursePublishOutcome = { courseId: string; version: CourseVersionBum
  *     (`applyMinorVersionToCoursesContaining`). Kurs på en eldre hovedversjon er fryst og røres ikke.
  *   - Hoved for modulen: modulen publiseres, og INGEN kurs endres: ingen kursversjon, intet krav hevet, ingen e-post. Kurseierne tar
  *     den nye hovedversjonen i bruk selv (3b), og får beskjed (3c).
- * Svarene per kurs fra før vendingen (`courseVersions`, `expectedCourseIds`, `confirmEmailRecipients`) kommer bare fra en gammel
- * fane: `409 client_outdated`, og ingenting er skrevet. Uten den ville en forfatter trodd at hen hadde valgt for kursene.
+ * Svarene per kurs fra før vendingen (`courseVersions`, `expectedCourseIds`, `confirmEmailRecipients`) ga `409 client_outdated` til
+ * 2.212.0 (#1140 3e). Nå avvises de av det strenge skjemaet i ruta (`400 validation_error`), og ingenting er skrevet.
  */
 export async function publishModuleVersioned(
   moduleId: string,
   moduleVersionId: string,
   actor: PendingVersionsActor,
-  input: {
-    moduleVersion: ModuleVersionKind;
-    courseVersions?: CourseVersionAnswers;
-    expectedCourseIds?: string[];
-    confirmEmailRecipients?: EmailConfirmations;
-  },
+  input: { moduleVersion: ModuleVersionKind },
 ): Promise<{ moduleVersion: Awaited<ReturnType<typeof publishModuleVersion>>; courses: CoursePublishOutcome[] }> {
-  if (input.courseVersions !== undefined || input.expectedCourseIds !== undefined || input.confirmEmailRecipients !== undefined) {
-    throw clientOutdatedForVersionChoice({ moduleId });
-  }
   return runContentWrite(async (tx) => {
     const module = await tx.module.findUnique({ where: { id: moduleId }, select: { activeVersionId: true } });
     if (!module) throw new NotFoundError("Module", "module_not_found", "Module not found.");

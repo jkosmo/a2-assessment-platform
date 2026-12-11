@@ -2,6 +2,90 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.212.0 - 2026-12-11
+
+**#1140 etappe 3e: `shownModuleMajor` er påkrevd, og det som sto igjen for gamle faner og tomme felt, er fjernet.** Andre halvdel
+av kontraktsteget (regel 13: utvid, så trekk sammen). Én migrering. Ingen nye ruter eller felt. Plan: `doc/design/PLAN_1140_E3.md`,
+«3d delt i to».
+
+- **Rekkefølge, viktigst:** denne versjonen går ikke til et miljø (stage eller prod) før `/version` der viser 2.211.x på både web og
+  worker. Er den gamle containeren under utrullingen 2.210.1 eller eldre, feiler hver lagring av kurslista til utrullingen er
+  ferdig: de lager kravraden uten feltet og fyller det i neste setning, og NOT NULL stopper den første. 2.211.x setter feltet i
+  selve innsettingen og får aldri den feilen.
+- **Hvorfor:** fra 2.211.0 (3d) setter begge innsettingene feltet. Et tomt felt kunne da bare komme fra en container fra før
+  2.211.0. Med feltet påkrevd kan leserne slutte å håndtere tomt felt, og en ny innsetting uten feltet feiler i testene i stedet
+  for å slippe gjennom (QA-portens kjente mangel fra 2.211.0).
+- **Migreringen** `20261211120000_course_module_shown_major_required`:
+  - fyller først på nytt, med de samme to setningene som 3a (`20261204120000_course_module_shown_major_fill`), tegn for tegn: en
+    kravrad for hver modul i et kurs som mangler en, og den viste hovedversjonen der feltet er tomt (den aktive, den som var aktiv
+    før arkiveringen, den høyeste publiserte, ellers kravet; aldri under kravet);
+  - så `ALTER COLUMN "shownModuleMajor" SET NOT NULL`;
+  - så CHECK-en `CourseModuleRequirement_shown_not_below_min` uten `IS NULL OR` (byttes i én setning, samme navn).
+  - Kan kjøres på nytt. Er et felt fortsatt tomt, stopper migreringen på NOT NULL.
+  - `prisma/schema.prisma`: `shownModuleMajor Int`.
+- **Null-grenene hos leserne er fjernet:**
+  - `findShownModuleMajors` filtrerer ikke lenger på `{ not: null }` og har ikke lenger en `=== null`-gren. Radene sendes som de er.
+  - `setShownModuleMajor` løfter bare en lavere verdi (`OR: [{ shownModuleMajor: null }, …]` er ute).
+  - Ellers fantes det ingen null-grener på selve feltet. TypeScript fant bare disse to etter skjemaendringen.
+- **Står med vilje, fordi det gjelder «ingen rad», ikke «tomt felt»:**
+  - `CourseModuleMajor.shownMajor: number | null` og `null` i `findCourseModuleMajors`: modulen har ingen kravrad i kurset (en
+    modul som bare ligger i kursets utkast). Leses av `moduleMajorsView` (`liveShownMajor`), `findModuleMajorProblems`,
+    `adoptModuleMajorsInCourse`, `willAdopt`, `findCourseEditionVersions` og e-postsjekken (`judgeNotice`).
+  - `lock === undefined` i `filterCoursesOnModuleLine` og `filterCoursesBehindModuleMajor`, `major === undefined` i
+    `highestShownMajors` og `findCourseShownModuleTexts`, og `inheritedShown.get(…) ?? current` i `syncModuleRequirements`: et
+    kurs uten kravrad for modulen følger nyeste.
+  - `Number.isInteger(liveMajor)` i kursbyggeren (`admin-content-courses.js`): samme «ingen rad».
+  - Kommentarene som sa «tomt felt» eller «uten lås», sier nå «ingen kravrad».
+- **Fjernet for gamle faner:**
+  - `courses: []` i `GET …/publish-preview-versioned`. Ingen side har lest den siden 2.211.0.
+  - Feltene per kurs fra før 3a på `POST …/publish-versioned` (`courseVersions`, `expectedCourseIds`, `confirmEmailRecipients`), i
+    skjemaet og i tjenesten, med typene `CourseVersionAnswers` og `EmailConfirmations`. Skjemaet er strengt (`.strict()`), så en
+    fane som likevel sender dem, får `400 validation_error` (`unrecognized_keys`) i stedet for `409 client_outdated`. Ingenting
+    skrives, og ingen publisering skjer stille med feil regel. Ingen klient har sendt dem siden 2.207.0.
+  - Står: `clientOutdatedForVersionChoice` (#997-avkrysningen på `POST …/publish`), og `courses` i svaret fra
+    `publish-versioned` (testene leser hvilke kurs som fikk mindre versjon).
+- **Tester:**
+  - Ny i `m2-module-publish-turn-1140-e3`: databasen avviser en rad uten feltet (23502) og en rad under kravet (23514), en gyldig
+    rad går inn; utfyllingen i 3e er de samme setningene som i 3a.
+  - Tilbakefyllingstesten fra 3a er skrevet om til å kjøre hele 3e-migreringen: den slipper NOT NULL, lager tomme felt og en
+    manglende rad, kjører migreringen, sjekker verdiene, at feltet er påkrevd og CHECK-en, og kjører den på nytt. `finally` setter
+    NOT NULL tilbake om testen feiler.
+  - Testene som satte feltet tomt (`// 3e: fjernes når feltet er påkrevd`), er skrevet om:
+    - «uten lås» er nå «uten kravrad» (`m2-participant-module-version-1140`, `m2-course-notice-1140-2210`, «Dupliser kurs» i e3);
+    - kurset C i `fourCourses` (e3) står på 2, satt direkte;
+    - kontrollen i `m2-module-title-readers-1177` er et kurs på hovedversjon 2;
+    - «Publiser på en rad med tomt felt» (e3) er fjernet; tilstanden finnes ikke lenger, og «kurs uten rad» står.
+  - Forhåndsvisningen: fire integrasjonstester sjekker at `courses` ikke er med. De gamle feltene: 400 `unrecognized_keys` per
+    felt, og ingenting skrevet (`m2-module-pass-per-course-934-5a3`, enhetstesten av skjemaet). Linjen om gamle felt i
+    `m2-archived-readonly-1151` er fjernet.
+  - Vakta `participant-module-version-guard` krever ikke lenger `{ not: null }` i leseren, og nekter det.
+  - e2e-mockene av forhåndsvisningen har ikke `courses` (934-5b, 1189, 1169). Stage-testene 2.136 og 2.198: kommentarene rettet.
+  - Migreringen er også kjørt med `prisma migrate deploy` mot testdatabasen med rester som en gammel container lager: en rad med
+    tomt felt og en modul i et kurs uten rad. Etterpå: begge fylt, ingen tomme felt, ingen manglende rader, feltet påkrevd.
+  - Kjørt lokalt:
+    - build og lint grønne;
+    - enhet 296 filer / 3650 tester, DOM 15 / 108;
+    - integrasjon, de seks berørte filene: 158 av 158;
+    - hele integrasjonssuiten (`test:integration:parallel`, nullstilt base med den nye migreringen): 203 filer / 1660 tester;
+    - e2e, de tre berørte specene: 57 av 57.
+- **Mutasjoner** (hver fil satt tilbake fra en kopi og sjekket med hash):
+  - `SET NOT NULL` tatt ut av migreringen, databasen bygget på nytt med den: testen av NOT NULL rød (`nullable: 'YES'`), og
+    migreringstesten rød (tre setninger, ikke fire).
+  - Utfyllingen (`UPDATE`) tatt ut: «tegn for tegn» og migreringstesten røde (tre setninger).
+  - Utfyllingen gjort virkningsløs (`AND false`), fire setninger: migreringen feiler på NOT NULL (23502) i migreringstesten. Slik
+    ville også `prisma migrate deploy` stoppet i et miljø med tomme felt.
+  - `courses: []` tilbake i forhåndsvisningen: fire tester røde (to i e3, to i 934-5a3).
+- **Kjente mangler:**
+  - En fane fra før 2.207.0 som sender feltene per kurs, får nå `400 validation_error`, som sidene viser som en vanlig feil, ikke
+    «last siden på nytt». Ingenting skrives.
+  - En modul i et kurs uten kravrad (bare i utkastet, eller kode som legger inn kurselementer uten `syncModuleRequirements`) følger
+    fortsatt modulens nyeste. Det er uendret og med vilje.
+- **Tilbakerulling:**
+  - Koden til 2.211.x virker: den håndterer et tomt felt, men får det aldri. Skjemaet kan stå.
+  - Koden til 2.210.1 eller eldre virker ikke mot denne migreringen (innsettingene utelater feltet). Må man dit, først
+    `ALTER TABLE "CourseModuleRequirement" ALTER COLUMN "shownModuleMajor" DROP NOT NULL;`. CHECK-en kan stå.
+  - 3a-merknaden `SET "shownModuleMajor" = NULL` virker ikke lenger.
+
 ## 2.211.1 - 2026-12-11
 
 **#1199: nynorsk dato, tall og sortering også utenom de felles hjelperne.** Chromium kjenner ikke «nn» i `Intl` og faller

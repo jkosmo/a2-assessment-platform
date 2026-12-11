@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 //   - #1140 etappe 3a (doc/design/PLAN_1140_E3.md, punkt 1): ÉN LESER, FÅ SKRIVERE, ALLE I moduleVersioning.ts.
 //     `CourseModuleRequirement.shownModuleMajor` leses bare av `findShownModuleMajors`. Fra 2.211.0 (#1140 3d) skrives feltet
 //     bare i tre funksjoner: `setShownModuleMajor` (rader som finnes), og i selve innsettingen i `syncModuleRequirements` og
-//     `raiseModuleRequirementInCourse` (nye rader; da kan 3e gjøre feltet påkrevd uten at en gammel container får feil).
+//     `raiseModuleRequirementInCourse` (nye rader). Feltet er påkrevd fra 2.212.0 (#1140 3e).
 //   - `findShownModuleMajors` kalles fra participantModuleVersion.ts (regelen) og, i moduleVersioning.ts, fra filteret for mindre
 //     versjoner (`filterCoursesOnModuleLine`), arven ved «Dupliser kurs» (`syncModuleRequirements`) og (3b) kursbyggerens
 //     oppslag av vist og nyeste hovedversjon (`findCourseModuleMajors`). `setShownModuleMajor` kalles fra
@@ -77,7 +77,9 @@ describe("#1140: vakt for hvilken modulversjon en deltaker får", () => {
     expect(textOf("modules/module/participantModuleVersion.ts")).not.toMatch(/courseModuleRequirement\s*\./);
     const text = textOf("modules/adminContent/moduleVersioning.ts");
     // KONTROLL: vakta finner leseren og de tre skriverne, og hver av dem setter feltet.
-    expect(fnText(text, "findShownModuleMajors")).toMatch(/shownModuleMajor: \{ not: null \}/);
+    // 2.212.0 (#1140 3e): feltet er påkrevd, så leseren filtrerer ikke lenger bort tomme felt; den velger feltet.
+    expect(fnText(text, "findShownModuleMajors")).toMatch(/select: \{[^}]*shownModuleMajor: true[^}]*\}/);
+    expect(fnText(text, "findShownModuleMajors")).not.toMatch(/\{ not: null \}|=== null/);
     expect(fnText(text, "setShownModuleMajor")).toMatch(/data: \{ shownModuleMajor: major \}/);
     expect(fnText(text, "raiseModuleRequirementInCourse")).toMatch(/createMany\(\{\s*data: \[\{[^\]]*shownModuleMajor: major[^\]]*\]/);
     expect(fnText(text, "syncModuleRequirements")).toMatch(/data\.push\(\{[^)]*shownModuleMajor:/);

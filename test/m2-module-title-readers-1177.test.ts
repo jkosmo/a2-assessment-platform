@@ -69,15 +69,15 @@ async function moduleWithVersions(name: string, numbers: Array<[number, number]>
 
 /**
  * Et kurs med modulen. `shown` utelatt: modulens høyeste publiserte hovedversjon (det tilbakefyllingen i 3a ga, og det en ny rad
- * får). `null` er det ulåste tilfellet (en rad fra en gammel container under utrullingen). 3e: fjernes når feltet er påkrevd.
+ * får). Feltet er påkrevd fra 2.212.0 (#1140 3e), så det finnes ikke lenger et ulåst tilfelle med tomt felt.
  */
-async function courseWith(moduleId: string, shown?: number | null) {
+async function courseWith(moduleId: string, shown?: number) {
   const newest = (await prisma.moduleVersion.aggregate({ where: { moduleId, publishedAt: { not: null } }, _max: { versionMajor: true } }))._max.versionMajor;
   const course = await prisma.course.create({
     data: {
       title: J(tag("kurs")), enrollmentPolicy: "OPEN", publishedAt: new Date(),
       items: { create: [{ itemType: "MODULE", moduleId, sortOrder: 0 }] },
-      moduleRequirements: { create: [{ moduleId, minModuleMajor: 1, shownModuleMajor: shown === undefined ? (newest ?? 1) : shown }] },
+      moduleRequirements: { create: [{ moduleId, minModuleMajor: 1, shownModuleMajor: shown ?? newest ?? 1 }] },
     },
     select: { id: true },
   });
@@ -130,8 +130,8 @@ describe("#1177 skive 2: deltakerne ser tittelen i versjonen", () => {
     expect(item?.title).toBe(m.nb(1));
     expect((detail.body.course.modules as Array<{ moduleId: string; title: string }>).find((x) => x.moduleId === m.moduleId)?.title).toBe(m.nb(1));
 
-    // KONTROLL: et kurs uten lås viser den aktive (v2).
-    const open = await courseWith(m.moduleId, null); // 3e: fjernes når feltet er påkrevd
+    // KONTROLL: et kurs på hovedversjon 2 viser den aktive (v2).
+    const open = await courseWith(m.moduleId);
     const openDetail = await request(app).get(`/api/courses/${open}`).set(headers);
     expect((openDetail.body.course.items as Array<{ moduleId?: string; title: string }>).find((x) => x.moduleId === m.moduleId)?.title).toBe(m.nb(2));
   });

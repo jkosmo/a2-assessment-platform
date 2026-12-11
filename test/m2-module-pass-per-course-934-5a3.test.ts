@@ -699,10 +699,10 @@ describe("#1140 etappe 3b: «Publiser» i ett kurs tar forfatterens nye versjone
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     const d = await newCourse([m1.moduleId]);
     expect(await requirementOf(d, m1.moduleId)).toBe(2);
-    // #1140 etappe 3a: forhåndsvisningen på modulsida teller kursene (a, b og d har M1), og lista per kurs er tom.
+    // #1140 etappe 3a: forhåndsvisningen på modulsida teller kursene (a, b og d har M1). Lista per kurs er ute (2.212.0, #1140 3e).
     const preview = await request(app).get(`/api/admin/content/modules/${m1.moduleId}/module-versions/${m1.versionId}/publish-preview-versioned`).set(admin());
     expect(preview.body.coursesWithModule).toBe(3);
-    expect(preview.body.courses).toEqual([]);
+    expect(preview.body).not.toHaveProperty("courses");
   });
 
   it("en seksjon delt med et annet kurs: den går ut med A, og B får en mindre versjon. Modulene heves ikke av en seksjon", async () => {
@@ -764,20 +764,21 @@ describe("#934 5a-3: modulens egen dialog (#1140 etappe 3a: uten svar per kurs)"
     expect([await requirementOf(a, moduleId), await requirementOf(b, moduleId)]).toEqual([1, 1]);
   });
 
-  // #1140 etappe 3a: svar per kurs kommer bare fra en gammel fane. 409 client_outdated, og ingenting er skrevet. Et felt serveren ikke
-  // kjenner, er fortsatt 400 (skjemaet er strengt).
+  // #1140 etappe 3a: svar per kurs kommer bare fra en gammel fane. Til 2.212.0 (#1140 3e) ga de 409 client_outdated; nå er feltene ute
+  // av det strenge skjemaet, og svaret er 400 validation_error. Ingenting er skrevet i noen av tilfellene.
   for (const [navn, body] of [
     ["courseVersions", { moduleVersion: "minor", courseVersions: {} }],
     ["expectedCourseIds", { moduleVersion: "major", expectedCourseIds: [] }],
     ["confirmEmailRecipients", { moduleVersion: "major", confirmEmailRecipients: {} }],
   ] as const) {
-    it(`felt fra før vendingen (${navn}): 409 client_outdated, og ingenting er skrevet`, async () => {
+    it(`felt fra før vendingen (${navn}): 400 validation_error, og ingenting er skrevet`, async () => {
       const { moduleId, a, b } = await twoCoursesWithCertificates();
       const [fromA, fromB] = [await versionOf(a), await versionOf(b)];
       const v2 = await newVersion(moduleId);
       const response = await publishVersioned(moduleId, v2, body);
-      expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(409);
-      expect(response.body.error).toBe("client_outdated");
+      expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(400);
+      expect(response.body.error).toBe("validation_error");
+      expect(response.body.issues?.[0]).toMatchObject({ code: "unrecognized_keys", keys: [navn] });
       expect(await activeVersionOf(moduleId)).not.toBe(v2);
       expect(await numberOf(v2)).toBeNull();
       expect([await versionOf(a), await versionOf(b)]).toEqual([fromA, fromB]);
@@ -792,7 +793,7 @@ describe("#934 5a-3: modulens egen dialog (#1140 etappe 3a: uten svar per kurs)"
     expect(await activeVersionOf(moduleId)).not.toBe(v2);
   });
 
-  it("forhåndsvisningen teller kursene (også avpubliserte og utkast) og har en tom liste per kurs", async () => {
+  it("forhåndsvisningen teller kursene (også avpubliserte og utkast), uten lista per kurs (2.212.0, #1140 3e)", async () => {
     const { moduleId, versionId, b } = await twoCoursesWithCertificates();
     await newCourse([moduleId], { publish: false });
     expect((await request(app).post(`/api/admin/content/courses/${b}/unpublish`).set(admin())).status).toBe(200);
@@ -800,11 +801,13 @@ describe("#934 5a-3: modulens egen dialog (#1140 etappe 3a: uten svar per kurs)"
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect(response.body.currentMajor).toBe(1);
     expect(response.body.anyonePassed).toBe(true);
-    expect(response.body).toMatchObject({ coursesWithModule: 3, coursesOnLine: 3, courses: [] });
+    expect(response.body).toMatchObject({ coursesWithModule: 3, coursesOnLine: 3 });
+    expect(response.body).not.toHaveProperty("courses");
     const nobody = await publishedModule();
     const none = await request(app).get(`/api/admin/content/modules/${nobody.moduleId}/module-versions/${nobody.versionId}/publish-preview-versioned`).set(admin());
     expect(none.body.anyonePassed).toBe(false);
-    expect(none.body).toMatchObject({ coursesWithModule: 0, coursesOnLine: 0, courses: [] });
+    expect(none.body).toMatchObject({ coursesWithModule: 0, coursesOnLine: 0 });
+    expect(none.body).not.toHaveProperty("courses");
     const missing = await request(app).get(`/api/admin/content/modules/${moduleId}/module-versions/finnes-ikke/publish-preview-versioned`).set(admin());
     expect(missing.status).toBe(404);
   });

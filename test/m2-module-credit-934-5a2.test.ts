@@ -73,7 +73,7 @@ async function publishOk(moduleId: string, moduleVersionId: string, body: Record
  * står i forhåndsvisningen. Ingen av dem har kursbevis her, så ingen svar trengs, og kravet heves ikke (svar d).
  * #997-avkrysningen gir 409 siden regelen om beståtte per kurs ble slått på (2026-11-06).
  * #1140 etappe 3a: modulsida sender bare valget for modulen, og en hovedversjon endrer ingen kurs. Kursettet (`expectedCourseIds`)
- * er `409 client_outdated`.
+ * ga `409 client_outdated` til 2.212.0 (#1140 3e); nå er det et ukjent felt (400).
  */
 async function publishMajor(moduleId: string, moduleVersionId: string) {
   const preview = await request(app).get(`/api/admin/content/modules/${moduleId}/module-versions/${moduleVersionId}/publish-preview-versioned`).set(admin());

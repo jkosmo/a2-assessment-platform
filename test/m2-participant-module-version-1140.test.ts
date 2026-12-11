@@ -79,8 +79,8 @@ async function moduleWithVersions(name: string, numbers: Array<[number, number]>
 }
 
 /**
- * Et kurs med modulen. `shown` er hovedversjonen kurset har låst (utelatt = følger modulens nyeste).
- * 3e: fjernes når feltet er påkrevd (utelatt `shown` gir en rad med tomt felt; bare testene av det ulåste tilfellet utelater den).
+ * Et kurs med modulen. `shown` er hovedversjonen kurset har låst. Utelatt: kurset får ingen kravrad for modulen, og følger modulens
+ * nyeste. (Til 2.212.0, #1140 3e, var dette en rad med tomt felt; feltet er nå påkrevd, og «uten lås» er bare «uten rad».)
  */
 async function courseWith(
   moduleId: string,
@@ -93,7 +93,7 @@ async function courseWith(
       publishedAt: options.published === false ? null : new Date(),
       archivedAt: options.archived ? new Date() : null,
       items: { create: [{ itemType: "MODULE", moduleId, sortOrder: 0 }] },
-      moduleRequirements: { create: [{ moduleId, minModuleMajor: 1, shownModuleMajor: options.shown ?? null }] },
+      ...(options.shown === undefined ? {} : { moduleRequirements: { create: [{ moduleId, minModuleMajor: 1, shownModuleMajor: options.shown }] } }),
     },
     select: { id: true },
   });
@@ -142,7 +142,7 @@ describe("#1140 etappe 1: uten låst hovedversjon er alt som før", () => {
     const { headers, userId } = await learner();
     const alone = await moduleWithVersions("alene", [[1, 0], [2, 0]]);
     const inCourse = await moduleWithVersions("i kurs", [[1, 0], [2, 0]]);
-    await courseWith(inCourse.moduleId); // 3e: fjernes når feltet er påkrevd
+    await courseWith(inCourse.moduleId);
 
     await expectShown(headers, alone.moduleId, alone.v("2.0"));
     await expectShown(headers, inCourse.moduleId, inCourse.v("2.0"));
@@ -178,7 +178,7 @@ describe("#1140 etappe 1: kurset modulen åpnes fra, bestemmer", () => {
     const { headers } = await learner();
     const module = await moduleWithVersions("ulåst og låst", [[1, 0], [2, 0]]);
     const locked = await courseWith(module.moduleId, { shown: 1 });
-    const follows = await courseWith(module.moduleId); // 3e: fjernes når feltet er påkrevd
+    const follows = await courseWith(module.moduleId);
     await expectShown(headers, module.moduleId, module.v("1.0"), locked);
     await expectShown(headers, module.moduleId, module.v("2.0"), follows);
   });
@@ -210,7 +210,7 @@ describe("#1140 etappe 1: kurset modulen åpnes fra, bestemmer", () => {
   it("uten noen låser endrer kurset ingenting: modulens aktive, som før", async () => {
     const { headers } = await learner();
     const module = await moduleWithVersions("ingen lås", [[1, 0], [2, 0]]);
-    const courseId = await courseWith(module.moduleId); // 3e: fjernes når feltet er påkrevd
+    const courseId = await courseWith(module.moduleId);
     await expectShown(headers, module.moduleId, module.v("2.0"), courseId);
     expect((await submit(headers, module.moduleId, module.v("2.0"), courseId)).status).toBe(201);
   });
@@ -256,7 +256,7 @@ describe("#1140 etappe 1: reserven — et kurs som har låst en hovedversjon, ut
     const { headers, userId } = await learner();
     const module = await moduleWithVersions("blandet", [[1, 0], [2, 0]]);
     await courseWith(module.moduleId, { shown: 1 });
-    await courseWith(module.moduleId); // 3e: fjernes når feltet er påkrevd
+    await courseWith(module.moduleId);
     await expectShown(headers, module.moduleId, module.v("2.0"));
     expect((await submit(headers, module.moduleId, module.v("2.0"))).status).toBe(201);
     expect((await submissions(userId, module.moduleId)).map((s) => s.moduleVersionId)).toEqual([module.v("2.0")]);
@@ -389,9 +389,9 @@ describe("#1140 etappe 1: grensetilfeller som er notert, ikke løst", () => {
 describe("#1140 etappe 1: kursene endres mens innleveringen er på vei", () => {
   it("en lås som dukker opp i et kurs fra forberedelsen, leses under låsen", async () => {
     const module = await moduleWithVersions("kappløp", [[1, 0], [2, 0]]);
-    const courseId = await courseWith(module.moduleId); // 3e: fjernes når feltet er påkrevd
+    const courseId = await courseWith(module.moduleId);
     expect(await resolveShownMajorForScope(prisma, module.moduleId, [courseId])).toBeNull();
-    await prisma.courseModuleRequirement.updateMany({ where: { courseId, moduleId: module.moduleId }, data: { shownModuleMajor: 1 } });
+    await prisma.courseModuleRequirement.create({ data: { courseId, moduleId: module.moduleId, minModuleMajor: 1, shownModuleMajor: 1 } });
     expect(await resolveShownMajorForScope(prisma, module.moduleId, [courseId])).toBe(1);
   });
 

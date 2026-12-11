@@ -1231,9 +1231,6 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
         major: (highest._max.versionMajor ?? 0) + 1,
         publisherId: actorId,
       })).length,
-      // Tom til 3e (fjernes der; modulsida krever den ikke fra 2.211.0): uten feltet faller en fane fra før 3a tilbake til den gamle
-      // ruta og publiserer mindre uten å spørre. Med en tom liste spør den, og et svar per kurs gir `409 client_outdated`.
-      courses: [],
     });
   } catch (error) {
     if (error instanceof AppError) {
@@ -1245,7 +1242,8 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
 });
 
 // #934 skive 5a-3: publisering med svar per kurs (doc/DESIGN_934.md, «5a-3»). #1140 etappe 3a: bare mindre eller hoved for
-// modulen; svar per kurs gir `409 client_outdated` (`publishModuleVersioned`). Rollen settes av monteringen av /api/admin/content,
+// modulen. 2.212.0 (#1140 3e): feltene per kurs fra før 3a er ute av skjemaet, og skjemaet er strengt, så en fane som sender dem,
+// får `400 validation_error` og ingenting skrives. Rollen settes av monteringen av /api/admin/content,
 // eierskapet her. Agent-tokenet slipper ikke til (`agentTokenScope.ts`). En gammel server svarer 404, så ingenting lagres med feil regel.
 adminContentRouter.post("/modules/:moduleId/module-versions/:moduleVersionId/publish-versioned", async (request, response) => {
   const actorId = request.context?.userId;

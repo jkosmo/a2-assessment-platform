@@ -466,7 +466,7 @@ export function createPublishFlow(ctx) {
     try {
       const preview = await apiFetch(versionUrl(moduleId, moduleVersionId, "publish-preview-versioned"), getHeaders);
       // Et svar uten tallet på kurs med modulen er ikke dette endepunktet. 2.211.0 (#1140 3d): sida krever ikke lenger `courses`
-      // (lista per kurs fra før vendingen); tjeneren sender den tom til 3e, for faner fra før 3a.
+      // (lista per kurs fra før vendingen). Tjeneren sender den ikke fra 2.212.0 (#1140 3e).
       return { preview: preview?.moduleVersion && Number.isInteger(preview.coursesWithModule) ? preview : null };
     } catch (err) {
       return versioningNotHere(err) ? { preview: null } : { error: err };

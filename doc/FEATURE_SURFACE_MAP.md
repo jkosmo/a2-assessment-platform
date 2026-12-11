@@ -1507,7 +1507,8 @@ versjon. Forfatter- og administratorlesing (`adminFacing`), biblioteket, publise
 
 **Vendingen (#1140 etappe 3a, 2.207.0): få skrivere, én leser.** Låsen leses bare av `findShownModuleMajors`. Den skrives bare i
 `moduleVersioning.ts`: av `setShownModuleMajor` på rader som finnes, og fra 2.211.0 (#1140 3d) i selve innsettingen av nye rader
-(`syncModuleRequirements`, `raiseModuleRequirementInCourse`), så feltet kan bli påkrevd i 3e. Veiene inn:
+(`syncModuleRequirements`, `raiseModuleRequirementInCourse`). Fra 2.212.0 (#1140 3e) er feltet påkrevd (NOT NULL), så hver kravrad
+er en lås; «uten lås» betyr at kurset ikke har noen kravrad for modulen (som en modul som bare ligger i kursets utkast). Veiene inn:
 
 | Vei inn | Hvor | Hva låsen blir |
 |---|---|---|
@@ -1516,10 +1517,11 @@ versjon. Forfatter- og administratorlesing (`adminFacing`), biblioteket, publise
 | Kursets «Publiser» med hoved (modulene tatt i bruk, og moduler som ble hovedversjon) | `applyCourseVersionChange` → `raiseModuleRequirementInCourse` | den nye hovedversjonen, i samme skriving som kravet (heves aldri ned) |
 | «Ta i bruk» (#1140 etappe 3b): `shownMajor` i lista fra `PUT …/content`, `…/items` og publiseringen av utkastet | `writeCourseItemRows` → `adoptModuleMajorsInCourse` | hovedversjonen lista ber om: bare opp, ikke over den nyeste publiserte (`400 course_item_major_invalid`). `PUT …/draft` sjekker det samme ved lagring (`assertCourseItemMajorsAllowed`) |
 | Migreringen `20261204120000_course_module_shown_major_fill` | én gang, idempotent | den aktive versjonens hovedversjon, ellers den høyeste publiserte, aldri under kravet |
+| Migreringen `20261211120000_course_module_shown_major_required` (2.212.0, #1140 3e) | én gang, idempotent | samme utfylling på nytt, så NOT NULL og CHECK-en uten `IS NULL OR` |
 
 Lesere utenom deltakerregelen: `filterCoursesOnModuleLine` (hvilke kurs en mindre versjon går til) og arven ved «Dupliser kurs».
 En **mindre** versjon fra modulsida, det gamle endepunktet, importen og kalibreringen går gjennom
-`applyMinorVersionToCoursesContaining` og når bare kurs på linja (eller uten lås). En **hoved**versjon fra modulsida endrer
+`applyMinorVersionToCoursesContaining` og når bare kurs på linja (eller uten kravrad for modulen). En **hoved**versjon fra modulsida endrer
 ingen kurs. En eldre mindre versjon i samme hovedversjon settes ikke live igjen (`assertNotOlderMinorOfLine`, kalt av
 kommandoen `publishModuleVersion`, ikke av skriveren, så gjenopprettingen virker som før). Gjennom rutene:
 `test/m2-module-publish-turn-1140-e3.test.ts`.

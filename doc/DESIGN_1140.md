@@ -40,7 +40,8 @@ Da bor de to tingene kurset bestemmer om en modul, på samme sted: hva nye delta
 Vist versjon er alltid minst like høy som kravet.
 
 Feltet står tomt til kurset tar en hovedversjon i bruk, og tomt betyr «følger modulens nyeste», som i dag. Alt ser likt ut
-dagen etter innføringen, uten at noe må fylles inn. Ved vendingen (etappe 3) settes feltet for alle kurs.
+dagen etter innføringen, uten at noe må fylles inn. Ved vendingen (etappe 3) settes feltet for alle kurs. (Bygget: fylt i 3a,
+2.207.0, og påkrevd fra 2.212.0, #1140 3e. Et kurs uten rad for modulen følger fortsatt modulens nyeste.)
 
 ### 2. Hvilken versjon en deltaker får
 

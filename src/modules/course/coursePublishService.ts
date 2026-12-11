@@ -750,7 +750,7 @@ export async function findCourseEditionVersions(
         continue;
       }
       // Linja: den nyeste hovedversjonen modulen har (en ny versjon får nummer der), mot det kurset står på etter «Ta i bruk».
-      // Uten lås, eller ny i lista, følger kurset nyeste.
+      // Uten kravrad (modulen er ny i lista) følger kurset nyeste.
       const known = majors.get(id);
       const newest = known?.newestMajor ?? null;
       const shown = Math.max(known?.shownMajor ?? newest ?? 1, item.shownMajor ?? 0);

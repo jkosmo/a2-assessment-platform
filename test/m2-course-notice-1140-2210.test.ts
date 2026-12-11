@@ -224,9 +224,10 @@ describe("2.210.0 B: en ny hovedversjon gir beskjed til eierne av kursene som li
     const z = await course(owner, [{ type: "MODULE", moduleId: m.moduleId }]);
     const w = await course(third, [{ type: "MODULE", moduleId: m.moduleId }], { publish: false });
     await prisma.course.update({ where: { id: z }, data: { archivedAt: new Date() } });
-    // V: uten lås (en rad fra en gammel container) følger kurset nyeste, og trenger ingen beskjed.
+    // V: uten kravrad for modulen følger kurset nyeste, og trenger ingen beskjed. (Til 2.212.0, #1140 3e, var dette en rad med tomt
+    // felt; feltet er nå påkrevd, og «ingen lås» er bare «ingen rad».)
     const v = await course(owner, [{ type: "MODULE", moduleId: m.moduleId }]);
-    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: v, moduleId: m.moduleId } }, data: { shownModuleMajor: null } }); // 3e: fjernes når feltet er påkrevd
+    await prisma.courseModuleRequirement.delete({ where: { courseId_moduleId: { courseId: v, moduleId: m.moduleId } } });
     // U: eieren er deaktivert og kan ikke nås.
     const gone = smo();
     const u = await course(gone, [{ type: "MODULE", moduleId: m.moduleId }]);
@@ -254,7 +255,7 @@ describe("2.210.0 B: en ny hovedversjon gir beskjed til eierne av kursene som li
     expect(new Set(rows.map((row) => row.courseId)).size, "tallet forfatteren så, er kursene som fikk rader").toBe(preview.body.coursesNotified);
     // Ingen kurs endret (vendingen): alle står fortsatt på 1.
     for (const courseId of [x, y, z, w, u]) expect(await shownOf(courseId, m.moduleId)).toBe(1);
-    expect(await shownOf(v, m.moduleId)).toBeNull();
+    expect(await prisma.courseModuleRequirement.findUnique({ where: { courseId_moduleId: { courseId: v, moduleId: m.moduleId } } })).toBeNull();
 
     // Merket i kurslista: eieren ser 1 på X. KONTROLL: den tredje ser X uten merke (forvalter det ikke); Z er arkivert.
     const listed = async (as: Headers) => new Map(((await request(app).get(C).set(as)).body.courses as Array<{ id: string; newerModuleMajors: number }>).map((c) => [c.id, c.newerModuleMajors]));

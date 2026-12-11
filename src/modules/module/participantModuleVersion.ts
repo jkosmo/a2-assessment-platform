@@ -14,7 +14,8 @@
 // en høyere hovedversjon gitt ALLE den, også i kurs som har låst en lavere (planlesingen 2026-11-11).
 //
 // Hvert kurs kan låse hovedversjonen det viser (`CourseModuleRequirement.shownModuleMajor`). Fra etappe 3a (2.207.0) har alle kurs
-// en lås (tilbakefyllingen), og den ene skriveren er `setShownModuleMajor`. Deltakerflyten leser gjennom denne fila: modullista
+// en lås (tilbakefyllingen), og fra 2.212.0 (#1140 3e) er feltet påkrevd: hver kravrad er en lås. «Uten lås» under betyr at kurset
+// ikke har noen kravrad for modulen. Feltet skrives bare i moduleVersioning.ts (vakt: participant-module-version-guard). Deltakerflyten leser gjennom denne fila: modullista
 // og enkeltoppslaget (moduleService.ts), og innleveringen (submissionService.ts). Alt ETTER innleveringen (flervalg, vurdering,
 // vedtak, resultat, bestått) følger innleveringens egen versjon og spør ikke her. Derfor er åpning og levering de eneste stedene
 // som trenger kurset. En bestått teller i et kurs etter kravet der (`minModuleMajor`, en terskel), uansett hvilket kurs modulen

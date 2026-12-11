@@ -75,7 +75,7 @@ async function publiserSomDialogen(versjonId: string) {
     return api("POST", `${modulsti()}/${versjonId}/publish`, { supersedesEarlierPasses: false });
   }
   expect(forhånd.status, forhånd.tekst.slice(0, 300)).toBe(200);
-  // 2.211.0 (#1140 3d): sida slipper gjennom et svar med tallet på kurs, ikke lista per kurs (som er tom til 3e).
+  // 2.211.0 (#1140 3d): sida slipper gjennom et svar med tallet på kurs, ikke lista per kurs. 2.212.0 (#1140 3e): lista er ute av svaret.
   expect(Number.isInteger(forhånd.json.coursesWithModule)).toBe(true);
   tilstand.bryterPå = true;
   return api("POST", `${modulsti()}/${versjonId}/publish-versioned`, { moduleVersion: "minor" });

@@ -139,13 +139,16 @@ describe("#934 5a-3: skjemaene", () => {
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "kanskje" } }).success).toBe(false);
   });
 
-  it("#1140 etappe 3a: modulen sender bare valget sitt; de gamle feltene slipper gjennom skjemaet og avvises av tjenesten (409 client_outdated)", () => {
+  it("#1140 3e (2.212.0): modulen sender bare valget sitt; feltene per kurs fra før 3a avvises av skjemaet (400), ikke strippet", () => {
     // Hoved trenger ikke lenger settet dialogen viste: en hovedversjon endrer ingen kurs.
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major" }).success).toBe(true);
-    // De gamle feltene står i skjemaet til 3e, så en gammel klient får 409 client_outdated fra tjenesten, ikke 400 her.
-    // Tjenestens 409 er målt i test/m2-module-pass-per-course-934-5a3.test.ts.
-    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", expectedCourseIds: [] }).success).toBe(true);
-    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "major" } }).success).toBe(true);
+    // Til 2.212.0 slapp de gjennom skjemaet og ga 409 client_outdated fra tjenesten. Nå er de ukjente felt. Ruta svarer 400, målt i
+    // test/m2-module-pass-per-course-934-5a3.test.ts.
+    for (const old of [{ expectedCourseIds: [] }, { courseVersions: { c: "major" } }, { confirmEmailRecipients: { c: 1 } }]) {
+      const parsed = publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", ...old });
+      expect(parsed.success, JSON.stringify(old)).toBe(false);
+      expect(parsed.error?.issues[0]?.code).toBe("unrecognized_keys");
+    }
     // KONTROLL: skjemaet er fortsatt strengt mot ukjente felt og ukjente verdier.
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", annet: 1 }).success).toBe(false);
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "stor" }).success).toBe(false);
