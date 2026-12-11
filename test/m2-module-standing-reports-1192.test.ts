@@ -104,7 +104,8 @@ describe("#1192 punkt 1: modulrapportene følger ståstedet, ikke bare siste for
     courseId = course.id;
     made.courses.push(courseId);
     await prisma.courseItem.create({ data: { courseId, itemType: "MODULE", moduleId: revidert.moduleId, sortOrder: 0 } });
-    await prisma.courseModuleRequirement.create({ data: { courseId, moduleId: revidert.moduleId, minModuleMajor: 1 } });
+    // Kurset viser hovedversjon 2 (den aktive), men krever 1.
+    await prisma.courseModuleRequirement.create({ data: { courseId, moduleId: revidert.moduleId, minModuleMajor: 1, shownModuleMajor: 2 } });
   });
 
   afterAll(async () => {

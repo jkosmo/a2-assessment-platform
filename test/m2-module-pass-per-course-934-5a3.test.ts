@@ -502,7 +502,8 @@ describe("#934 5a-3: alle tre veiene til et kursbevis bruker regelen", () => {
       data: {
         title: L(tag("kurs")), certificationLevel: "basic", publishedAt: new Date(), slug: `a3-${RUN}-${seq++}`,
         items: { create: [{ itemType: "MODULE", moduleId, sortOrder: 0 }, { itemType: "SECTION", sectionId: section.id, sortOrder: 1 }] },
-        moduleRequirements: { create: [{ moduleId, minModuleMajor: 2 }] },
+        // Vist kan ikke være under kravet (CHECK-en). Modulen får 2.x senere i testen.
+        moduleRequirements: { create: [{ moduleId, minModuleMajor: 2, shownModuleMajor: 2 }] },
       },
       select: { id: true },
     });
@@ -714,7 +715,7 @@ describe("#1140 etappe 3b: «Publiser» i ett kurs tar forfatterens nye versjone
         data: {
           title: L(tag("kurs")), certificationLevel: "basic", publishedAt: new Date(), slug: `a3-${RUN}-${seq++}`,
           items: { create: [...(withModule ? [{ itemType: "MODULE" as const, moduleId: m.moduleId, sortOrder: 1 }] : []), { itemType: "SECTION" as const, sectionId: section.id, sortOrder: 0 }] },
-          ...(withModule ? { moduleRequirements: { create: [{ moduleId: m.moduleId, minModuleMajor: 1 }] } } : {}),
+          ...(withModule ? { moduleRequirements: { create: [{ moduleId: m.moduleId, minModuleMajor: 1, shownModuleMajor: 1 }] } } : {}),
         },
         select: { id: true },
       });
@@ -958,99 +959,8 @@ describe("#934 5a-3 bevis: de gamle kontraktene etter bryteren", () => {
     });
   }
 
-  /** Ett kurs med kursbevis og en modul med ny versjon klar. Et annet kurs har modulen, uten kursbevis. */
-  async function pendingOldContract() {
-    const { moduleId, versionId } = await publishedModule();
-    const a = await newCourse([moduleId]);
-    const u = await learner();
-    await takeModule(u.headers, moduleId);
-    await openCertificates(u.headers);
-    const b = await newCourse([moduleId]);
-    const v2 = await newVersion(moduleId);
-    return { moduleId, versionId, a, b, u, v2 };
-  }
-  const pendingOld = (courseId: string, body: Record<string, unknown>) =>
-    request(app).post(`/api/admin/content/courses/${courseId}/publish-pending`).set(admin()).send(body);
-
-  it("«Publiser nye versjoner» på det gamle endepunktet med avkrysning: 409 client_outdated, og ingenting er skrevet", async () => {
-    const { moduleId, a, u, v2 } = await pendingOldContract();
-    const response = await pendingOld(a, { versionIds: [v2], supersedesEarlierPasses: true, courseVersion: "minor" });
-    expect(response.status).toBe(409);
-    expect(response.body.error).toBe("client_outdated");
-    expect(await activeVersionOf(moduleId)).not.toBe(v2);
-    expect(await statusOf(u.userId, moduleId)).toBe("ACTIVE");
-  });
-
-  it("det gamle endepunktet, og et annet kurs med kursbevis er berørt: 409 client_outdated, og ingenting er skrevet", async () => {
-    const { moduleId, a, b, v2 } = await pendingOldContract();
-    const other = await learner();
-    await prisma.courseCompletion.create({ data: { userId: other.userId, courseId: b, versionMajor: 1, versionMinor: 0, moduleSnapshotJson: "[]" } });
-    const response = await pendingOld(a, { versionIds: [v2], courseVersion: "minor" });
-    expect(response.status).toBe(409);
-    expect(response.body.error).toBe("client_outdated");
-    expect(await activeVersionOf(moduleId)).not.toBe(v2);
-    expect(await versionOf(a)).toMatch(/^1\./);
-  });
-
-  it("det gamle endepunktet med avkrysning, uten at noen har bestått og uten andre kurs: også 409", async () => {
-    const { moduleId } = await publishedModule();
-    const courseId = await newCourse([moduleId]);
-    const v2 = await newVersion(moduleId);
-    const response = await pendingOld(courseId, { versionIds: [v2], supersedesEarlierPasses: true });
-    expect(response.status).toBe(409);
-    expect(response.body.error).toBe("client_outdated");
-    expect(await activeVersionOf(moduleId)).not.toBe(v2);
-  });
-
-  it("det gamle endepunktet, hovedversjon av kurset med en ny modul: 409 client_outdated, for valget kan ikke heve kravet per kurs", async () => {
-    const { moduleId, a, u, v2 } = await pendingOldContract();
-    const response = await pendingOld(a, { versionIds: [v2], courseVersion: "major" });
-    expect(response.status).toBe(409);
-    expect(response.body.error).toBe("client_outdated");
-    expect(await activeVersionOf(moduleId)).not.toBe(v2);
-    expect(await versionOf(a)).toMatch(/^1\./);
-    expect(await statusOf(u.userId, moduleId)).toBe("ACTIVE");
-  });
-
-  // #1140 etappe 3b: «Publiser nye versjoner» er borte fra skjemaet. Begge de gamle endepunktene svarer 409 client_outdated i én
-  // utrulling (en fane fra før 3b), og fjernes i 3d. Også det som gikk før, en seksjon alene og en mindre versjon, avvises nå.
-  it("det gamle endepunktet, hovedversjon med bare en seksjon i settet: 409 client_outdated, og ingenting er skrevet", async () => {
-    const section = await prisma.courseSection.create({ data: { title: L(tag("seksjon")) }, select: { id: true } });
-    const active = await prisma.courseSectionVersion.create({ data: { sectionId: section.id, versionNo: 1, bodyMarkdown: L("Tekst."), publishedAt: new Date() }, select: { id: true } });
-    await prisma.courseSection.update({ where: { id: section.id }, data: { activeVersionId: active.id } });
-    const next = await prisma.courseSectionVersion.create({ data: { sectionId: section.id, versionNo: 2, bodyMarkdown: L("Ny tekst.") }, select: { id: true } });
-    const course = await prisma.course.create({
-      data: { title: L(tag("kurs")), certificationLevel: "basic", publishedAt: new Date(), slug: `a3-${RUN}-${seq++}`, items: { create: [{ itemType: "SECTION", sectionId: section.id, sortOrder: 0 }] } },
-      select: { id: true },
-    });
-    const holder = await learner();
-    await prisma.courseCompletion.create({ data: { userId: holder.userId, courseId: course.id, versionMajor: 1, versionMinor: 0, moduleSnapshotJson: "[]" } });
-    const response = await pendingOld(course.id, { versionIds: [next.id], courseVersion: "major", confirmEmailRecipients: 1 });
-    expect(response.status).toBe(409);
-    expect(response.body.error).toBe("client_outdated");
-    expect(await versionOf(course.id)).toBe("1.0");
-    expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: section.id } })).activeVersionId).toBe(active.id);
-  });
-
-  it("det gamle endepunktet ellers, og det med svar per kurs: 409 client_outdated, og ingenting er skrevet", async () => {
-    const { moduleId, a, b, u, v2 } = await pendingOldContract();
-    const before = [await versionOf(a), await versionOf(b)];
-    const response = await pendingOld(a, { versionIds: [v2], courseVersion: "minor" });
-    expect(response.status).toBe(409);
-    expect(response.body.error).toBe("client_outdated");
-    const versioned = await request(app).post(`/api/admin/content/courses/${a}/publish-pending-versioned`).set(admin())
-      .send({ versionIds: [v2], courseVersions: { [a]: "minor", [b]: "minor" }, expectedCourseIds: [a, b] });
-    expect(versioned.status).toBe(409);
-    expect(versioned.body.error).toBe("client_outdated");
-    expect(await activeVersionOf(moduleId)).not.toBe(v2);
-    expect(await numberOf(v2)).toBeNull();
-    expect([await versionOf(a), await versionOf(b)]).toEqual(before);
-    expect(await statusOf(u.userId, moduleId)).toBe("ACTIVE");
-    // Kontroll: den samme versjonen går ut med kursets «Publiser».
-    const ok = await publishEdition(a, { versionIds: [v2], version: "minor" });
-    expect(ok.status, JSON.stringify(ok.body).slice(0, 300)).toBe(200);
-    expect(await numberOf(v2)).toBe("1.1");
-  });
+  // 2.211.0 (#1140 3d): `POST …/publish-pending` og `…/publish-pending-versioned` er fjernet (de svarte 409 client_outdated i én
+  // utrulling). Testene av dem er tatt ut; nye versjoner går ut med kursets «Publiser» (`publishEdition`, over).
 });
 
 describe("#934 5a-3: hull mutasjonene viste", () => {

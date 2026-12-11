@@ -1,7 +1,6 @@
 // #934 skive 5a-3 (doc/DESIGN_934.md, «5a-3»): modulsidas publisering med valget mindre eller hoved. #1140 etappe 3a: modulsida spør
-// ikke lenger per kurs (`publishModuleVersioned`, under). #1140 etappe 3b: «Publiser nye versjoner» med svar per kurs
-// (`publishCoursePendingVersioned`) er fjernet; nye versjoner går ut med kursets «Publiser» (courseEditionPublish.ts), og ruta svarer
-// `409 client_outdated` til 3d.
+// ikke lenger per kurs (`publishModuleVersioned`, under). #1140 etappe 3b: «Publiser nye versjoner» med svar per kurs er fjernet;
+// nye versjoner går ut med kursets «Publiser» (courseEditionPublish.ts). Rutene for det gamle steget ble fjernet i 2.211.0 (3d).
 import { runContentWrite } from "../../db/contentLock.js";
 import { assertNotArchived } from "../content/archivedGuard.js";
 import { NotFoundError } from "../../errors/AppError.js";

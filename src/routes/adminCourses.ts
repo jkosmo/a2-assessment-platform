@@ -25,7 +25,6 @@ import {
   publishCourseChecked,
   courseFormOutdatedError,
   assertCourseItemsUsable,
-  getCoursePendingVersions,
   findCourseEditionVersions,
   countEditionOtherCourses,
   assertCourseItemMajorsAllowed,
@@ -38,7 +37,6 @@ import {
 } from "../modules/course/index.js";
 import { generationLocaleSchema, importBodySchema, normalizeImportPayload, localizedTextPatchSchema, parseRequest, clientRefSchema, agentRunIdSchema } from "../modules/adminContent/adminContentSchemas.js";
 import { publishCourseEdition } from "../modules/course/courseEditionPublish.js";
-import { clientOutdatedForVersionChoice } from "../modules/course/modulePassSwitch.js";
 import { countModulesBehindPerCourse, findCourseModuleMajors } from "../modules/adminContent/moduleVersioning.js";
 import { courseAdminLinks } from "../modules/adminContent/adminUiLinks.js";
 import type { AppRole as AppRoleType } from "@prisma/client";
@@ -984,8 +982,8 @@ adminCoursesRouter.get("/:courseId/publish-preview", async (request, response, n
 });
 
 // #1164: hvem som ser kurset etter publiseringen — teksten i dialogen før «Publiser» og «Publiser utkastet». `?draft=1`: med
-// synligheten i kursets lagrede utkast. Vaktet som publiseringen den er forspillet til (#943-mønsteret, som `pending-versions`):
-// den lister klassene kurset er tildelt.
+// synligheten i kursets lagrede utkast. Vaktet som publiseringen den er forspillet til (#943-mønsteret): den lister klassene
+// kurset er tildelt.
 adminCoursesRouter.get("/:courseId/publish-audience", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
   try {
     // `?draft=1`: synligheten i kursets lagrede utkast, det som gjelder etter «Publiser utkastet». Et utkast som ikke kan leses,
@@ -1081,31 +1079,9 @@ adminCoursesRouter.post("/:courseId/publish",requireContentOwnership("COURSE", "
   }
 });
 
-// 2.101.0: nye versjoner som ligger klar i kurset (etter en kursoppdatering, #1095, eller lagret
-// én og én), med det revisjonsspørsmålet trenger: hvor mange som har bestått hvilke moduler. Lesingen
-// er vaktet som publiseringen den er forspillet til (#943).
-adminCoursesRouter.get("/:courseId/pending-versions", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
-  try {
-    // #934 skive 5a-3: `affectedCourses`. Titlene lokaliseres her, som i de andre rutene. 2.210.1: elementenes titler i tjenesten.
-    const locale = requestLocale(request);
-    const pending = await getCoursePendingVersions(request.params.courseId, {
-      userId: request.context?.userId ?? "",
-      roles: request.context?.roles ?? [],
-    }, prisma, locale);
-    response.json({ ...pending, affectedCourses: pending.affectedCourses.map((course) => ({ ...course, title: localizeContentText(locale, course.title) ?? course.title })) });
-  } catch (error) {
-    next(error);
-  }
-});
-
-// #1140 etappe 3b: «Publiser nye versjoner» som eget steg er borte. Nye versjoner går ut med kursets «Publiser» (`POST …/draft/publish`)
-// eller med «Publiser kurs». Bare en fane fra før 3b kaller disse to: `409 client_outdated`, og ingenting er skrevet. Rutene slettes i
-// 3d (planen, «Dette fjernes»). Vaktet som før, så en annens kurs svarer 403.
-for (const route of ["/:courseId/publish-pending", "/:courseId/publish-pending-versioned"]) {
-  adminCoursesRouter.post(route, requireContentOwnership("COURSE", "courseId"), (request, _response, next) => {
-    next(clientOutdatedForVersionChoice({ courseId: request.params.courseId }));
-  });
-}
+// 2.211.0 (#1140 3d): `GET …/pending-versions`, `POST …/publish-pending` og `POST …/publish-pending-versioned` er fjernet. Nye
+// versjoner går ut med kursets «Publiser» (`POST …/draft/publish`) eller «Publiser kurs»; lista over dem står i kursdetaljen
+// (`newVersions`) og i `GET …/draft`.
 
 // #705: avpubliser et kurs (motstykke til publish). G3-vakt (påbegynt deltaker) i kommandolaget.
 adminCoursesRouter.post("/:courseId/unpublish", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {

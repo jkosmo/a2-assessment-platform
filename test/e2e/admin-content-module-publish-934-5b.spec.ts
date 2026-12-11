@@ -5,24 +5,30 @@ import { buildMockModuleExport, mockCommonApis } from "./admin-content-helpers.j
 // HVA som sendes og hva dialogen SIER, ikke på at dialogen finnes.
 //   - Dialogen spør bare mindre eller hoved for modulen. Ingen liste med valg per kurs, og ingen svar per kurs i kallet.
 //   - Én setning om følgen: «Går til N kurs» (mindre, kursene på linja) / «Ingen kurs endres. Eierne av N kurs får beskjed …»
-//     (hoved). Tallene kommer fra serveren (`coursesOnLine`, `coursesWithModule`).
+//     (hoved). Tallene kommer fra serveren (`coursesOnLine`, `coursesWithModule`, `coursesNotified`).
 //   - Avgjørelse 4 (produkteier 2026-11-30): ligger modulen i et kurs, spørres det ALLTID, også når ingen har bestått.
 //   - En gammel server (404) eller bryteren av (409 module_versioning_not_active) gir den gamle veien, som før.
+//   - 2.211.0 (#1140 3d): sida krever ikke `courses` i forhåndsvisningen. Tjeneren sender den tom til 3e; mocken her har den
+//     slik tjeneren sender den i dag, og én test viser at dialogen virker uten den (tilstanden etter 3e).
 
 const MODULE = "module-1";
 const VERSION = "module-1-version-2";
 
-const preview = (overrides: Record<string, unknown> = {}) => ({
-  moduleId: MODULE,
-  moduleVersion: { id: VERSION, versionNo: 2, versionMajor: null, versionMinor: null },
-  currentMajor: 2,
-  anyonePassed: true,
-  textOnly: false,
-  coursesWithModule: 4,
-  coursesOnLine: 3,
-  courses: [],
-  ...overrides,
-});
+/** Forhåndsvisningen slik tjeneren sender den i 2.211.0. `coursesNotified` følger `coursesWithModule` når testen ikke setter den. */
+const preview = (overrides: Record<string, unknown> = {}) => {
+  const body: Record<string, unknown> = {
+    moduleId: MODULE,
+    moduleVersion: { id: VERSION, versionNo: 2, versionMajor: null, versionMinor: null },
+    currentMajor: 2,
+    anyonePassed: true,
+    textOnly: false,
+    coursesWithModule: 4,
+    coursesOnLine: 3,
+    courses: [],
+    ...overrides,
+  };
+  return { coursesNotified: body.coursesWithModule, ...body };
+};
 
 type Answer = { status: number; body: unknown };
 const off: Answer = { status: 409, body: { error: "module_versioning_not_active", message: "x" } };
@@ -212,17 +218,22 @@ test.describe("#1140 etappe 3a — modulsidas dialog uten kursliste", () => {
     expect(calls.versioned[0]).toEqual({ moduleVersion: "major" });
   });
 
-  test("en server fra før vendingen (lista per kurs, uten tallene): det spørres, og bare valget for modulen sendes", async ({ page }) => {
-    const gammel = { courseId: "a", title: "Kurs A", published: true, archived: false, versionMajor: 3, versionMinor: 1, certificateHolders: 10, majorEmailRecipients: 12, canChooseVersion: true };
-    const calls = await setup(page, { previews: [on({ coursesWithModule: undefined, coursesOnLine: undefined, anyonePassed: false, courses: [gammel] })] });
+  // 2.211.0 (#1140 3d): testen av en server fra før vendingen (lista per kurs, uten tallene) er tatt ut. Ingen slik tjener finnes
+  // lenger (prod er på 2.210.1), og sida krever nå tallene, ikke lista. Denne testen er tilstanden etter 3e: ingen `courses`.
+  test("forhåndsvisning uten `courses` (etter 3e): det spørres, følgen står, og bare valget for modulen sendes", async ({ page }) => {
+    const utenListe: Record<string, unknown> = { ...preview({ anyonePassed: false }) };
+    delete utenListe.courses;
+    const calls = await setup(page, { previews: [{ status: 200, body: utenListe }], passedCount: 3 });
     await clickPublish(page);
     await expect(dialog(page)).toBeVisible();
-    await expect(consequence(page)).toHaveText("");
+    await expect(consequence(page)).toHaveText("Går til 3 kurs.");
     await kind(page, "major").check();
-    await expect(consequence(page)).toHaveText("Ingen kurs endres. Eierne av 1 kurs får beskjed og kan ta den i bruk.");
+    await expect(consequence(page)).toHaveText("Ingen kurs endres. Eierne av 4 kurs får beskjed og kan ta den i bruk.");
     await send(page).click();
     await expect.poll(() => calls.versioned.length).toBe(1);
     expect(calls.versioned[0]).toEqual({ moduleVersion: "major" });
+    expect(calls.old).toEqual([]);
+    expect(calls.passedCount).toBe(0);
   });
 
   test("en versjon som har nummer: ikke noe valg, den sendes som mindre", async ({ page }) => {
@@ -378,7 +389,7 @@ test.describe("#1140 etappe 3a — liten skjerm", () => {
 });
 
 // 2.210.0 (#1140 skive 3c): «Eierne av N kurs får beskjed» er sann. N kommer fra `coursesNotified` (findModuleMajorNoticeTargets: kursene
-// som får e-post), ikke fra alle kursene med modulen. En server uten feltet gir tallet som før (testene over er den kontrollen).
+// som får e-post), ikke fra alle kursene med modulen. Testene over sender det samme tallet for begge (mocken), så her skiller de seg.
 test.describe("2.210.0 — hoved: tallet er kursene som får beskjed", () => {
   test("fire kurs med modulen, to får beskjed: setningen sier 2", async ({ page }) => {
     await setup(page, { previews: [on({ coursesWithModule: 4, coursesNotified: 2 })] });

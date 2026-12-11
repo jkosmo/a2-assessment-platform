@@ -37,7 +37,7 @@ export function createCertificationRepository(client: CertificationRepositoryCli
     },
 
     // #1192 punkt 1 (2026-11-24): `findPassedCertificationsForModule` er fjernet. Tallet til publiseringsdialogene
-    // (`GET …/passed-count` og `passedCount` i `pending-versions`) leses nå fra `ModulePass` (`countCurrentModulePasses`).
+    // (`GET …/passed-count`) leses nå fra `ModulePass` (`countCurrentModulePasses`). `pending-versions` er fjernet (2.211.0).
 
     // #997: funksjonen som skrev `SUPERSEDED` er fjernet 2026-11-08: den kunne bare nås med bryteren for #934
     // 5a-3 av, og den har vært på i prod siden 2026-11-06. Gamle `SUPERSEDED`-rader står og leses av nummereringen av historikken.

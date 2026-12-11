@@ -234,11 +234,17 @@ export async function resolvePublishNumber(
  *
  * #1140 etappe 3 (planlesingen, MÅ 2): den viste hovedversjonen løftes i samme skriving, og FØR kravet: CHECK-en (vist ≥ krav)
  * sjekkes straks. Kravet kan dermed aldri passere den viste, heller ikke fra «Publiser nye versjoner» mens 3a står alene.
+ *
+ * 2.211.0 (#1140 3d): en ny rad får den viste i selve innsettingen, så feltet kan bli påkrevd (3e) uten at en gammel container
+ * under utrullingen får feil. En rad som fantes, løftes av `setShownModuleMajor` som før.
  */
 export async function raiseModuleRequirementInCourse(locked: ContentWriteTx, courseId: string, moduleId: string, major: number): Promise<boolean> {
-  const created = await locked.courseModuleRequirement.createMany({ data: [{ courseId, moduleId, minModuleMajor: major }], skipDuplicates: true });
-  await setShownModuleMajor(locked, courseId, [{ moduleId, major }]);
+  const created = await locked.courseModuleRequirement.createMany({
+    data: [{ courseId, moduleId, minModuleMajor: major, shownModuleMajor: major }],
+    skipDuplicates: true,
+  });
   if (created.count > 0) return true;
+  await setShownModuleMajor(locked, courseId, [{ moduleId, major }]);
   const raised = await locked.courseModuleRequirement.updateMany({
     where: { courseId, moduleId, minModuleMajor: { lt: major } },
     data: { minModuleMajor: major },
@@ -247,13 +253,13 @@ export async function raiseModuleRequirementInCourse(locked: ContentWriteTx, cou
 }
 
 /**
- * #1140 etappe 3 (doc/design/PLAN_1140_E3.md, punkt 1): DEN ENE SKRIVEREN av `shownModuleMajor`, hovedversjonen kurset viser av
- * modulen. Løfter bare: et tomt felt (rad fra en gammel container under utrullingen, eller nettopp laget) eller en lavere verdi
- * settes til `major`; en høyere står. Kalleren sørger for at `major` er minst kravet (CHECK-en i databasen sier det samme).
+ * #1140 etappe 3 (doc/design/PLAN_1140_E3.md, punkt 1): skriveren av `shownModuleMajor` for rader som FINNES, hovedversjonen
+ * kurset viser av modulen. Løfter bare: et tomt felt (rad fra en gammel container under utrullingen) eller en lavere verdi settes
+ * til `major`; en høyere står. Kalleren sørger for at `major` er minst kravet (CHECK-en i databasen sier det samme).
  *
- * Kalles fra `syncModuleRequirements` (ny modul i kurset: modulens nåværende hovedversjon, eller kildens ved «Dupliser kurs»),
- * `raiseModuleRequirementInCourse` (kurset fikk hovedversjon på grunn av modulen) og (3b) `adoptModuleMajorsInCourse` («Ta i bruk»).
- * Vakt: test/participant-module-version-guard.test.js.
+ * Kalles fra `raiseModuleRequirementInCourse` (kurset fikk hovedversjon på grunn av modulen) og (3b) `adoptModuleMajorsInCourse`
+ * («Ta i bruk»). Nye rader får feltet i selve innsettingen (2.211.0, #1140 3d): `syncModuleRequirements` og
+ * `raiseModuleRequirementInCourse`. Bare disse tre skriver feltet. Vakt: test/participant-module-version-guard.test.js.
  */
 export async function setShownModuleMajor(locked: ContentWriteTx, courseId: string, entries: Array<{ moduleId: string; major: number }>): Promise<void> {
   for (const { moduleId, major } of entries) {
@@ -513,9 +519,11 @@ export async function findModulesPublishedBefore(client: Pick<DbTransactionClien
  * `requirementsFrom` (produkteier 28.11.2026, «Dupliser kurs»): et kurs som lages som kopi, tar kildens krav for hver modul i
  * stedet for modulens nåværende hovedversjon. Ellers kunne et eldre bestått telle i kilden, men ikke i kopien.
  *
- * #1140 etappe 3 (punkt 1): en ny rad får også hovedversjonen kurset VISER, gjennom den ene skriveren (`setShownModuleMajor`):
+ * #1140 etappe 3 (punkt 1): en ny rad får også hovedversjonen kurset VISER:
  * modulens nåværende hovedversjon, eller kildens ved «Dupliser kurs» (som kravet, avgjørelse 10 fra 28.11). Viser kilden ingen
  * låst hovedversjon (en rad fra før vendingen), følger den modulens nyeste, og kopien får den nåværende. Aldri under kravet.
+ *
+ * 2.211.0 (#1140 3d): den viste står i selve innsettingen. Alle radene her er nye, så `setShownModuleMajor` trengs ikke etterpå.
  */
 export async function syncModuleRequirements(locked: ContentWriteTx, courseId: string, options: { requirementsFrom?: string } = {}): Promise<void> {
   const items = await locked.courseItem.findMany({
@@ -537,14 +545,11 @@ export async function syncModuleRequirements(locked: ContentWriteTx, courseId: s
   const inheritedShown = options.requirementsFrom
     ? new Map((await findShownModuleMajors(locked, { moduleIds: missing, courseIds: [options.requirementsFrom] })).map((row) => [row.moduleId, row.shownModuleMajor]))
     : new Map<string, number>();
-  const data: Array<{ courseId: string; moduleId: string; minModuleMajor: number }> = [];
-  const shown: Array<{ moduleId: string; major: number }> = [];
+  const data: Array<{ courseId: string; moduleId: string; minModuleMajor: number; shownModuleMajor: number }> = [];
   for (const moduleId of missing) {
     const current = await currentModuleMajor(locked, moduleId);
     const minModuleMajor = inherited.get(moduleId) ?? current;
-    data.push({ courseId, moduleId, minModuleMajor });
-    shown.push({ moduleId, major: Math.max(minModuleMajor, inheritedShown.get(moduleId) ?? current) });
+    data.push({ courseId, moduleId, minModuleMajor, shownModuleMajor: Math.max(minModuleMajor, inheritedShown.get(moduleId) ?? current) });
   }
   await locked.courseModuleRequirement.createMany({ data });
-  await setShownModuleMajor(locked, courseId, shown);
 }

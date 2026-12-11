@@ -226,7 +226,7 @@ describe("2.210.0 B: en ny hovedversjon gir beskjed til eierne av kursene som li
     await prisma.course.update({ where: { id: z }, data: { archivedAt: new Date() } });
     // V: uten lås (en rad fra en gammel container) følger kurset nyeste, og trenger ingen beskjed.
     const v = await course(owner, [{ type: "MODULE", moduleId: m.moduleId }]);
-    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: v, moduleId: m.moduleId } }, data: { shownModuleMajor: null } });
+    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: v, moduleId: m.moduleId } }, data: { shownModuleMajor: null } }); // 3e: fjernes når feltet er påkrevd
     // U: eieren er deaktivert og kan ikke nås.
     const gone = smo();
     const u = await course(gone, [{ type: "MODULE", moduleId: m.moduleId }]);

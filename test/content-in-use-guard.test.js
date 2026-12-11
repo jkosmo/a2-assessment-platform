@@ -85,9 +85,10 @@ const LESERE = {
       + "kurs som ikke er arkivert og har seksjonen, for å sjekke om lesingen teller i alle). Deltakersiden, ikke «i bruk».",
   },
   "modules/course/courseVersioning.ts": {
-    count: 3,
+    count: 2,
     reason:
-      "#934: findAffectedCourses og applyMinorVersionToCoursesContaining — hvilke kurs som får ny versjon når et element går live. "
+      "#934: applyMinorVersionToCoursesContaining — hvilke kurs som får ny versjon når et element går live "
+      + "(findAffectedCourses ble fjernet i 2.211.0, #1140 3d). "
       + "Også arkiverte og avpubliserte kurs som har vært ute, med vilje: de har kursbevis, og skal ha riktig versjon når de gjenopprettes. "
       + "#1140 etappe 3a: findModuleCourseReach — samme spørsmål for en modul, delt i alle kurs med modulen og kursene på linja "
       + "(applyMinorVersionToCoursesContaining og tallene i modulsidas dialog).",

@@ -55,7 +55,7 @@ async function moduleCourse(moduleId: string, options: { policy?: "OPEN" | "REST
     },
     select: { id: true },
   });
-  await prisma.courseModuleRequirement.create({ data: { courseId: created.id, moduleId, minModuleMajor: 1 } });
+  await prisma.courseModuleRequirement.create({ data: { courseId: created.id, moduleId, minModuleMajor: 1, shownModuleMajor: 1 } });
   return created.id;
 }
 

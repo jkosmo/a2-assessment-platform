@@ -118,9 +118,9 @@ const EXPECTED = new Map([
   ),
   ...each(unntak(VERSJONENE_A), [`${MV}#raiseModuleRequirementInCourse courseModuleRequirement.createMany`, 1], [`${MV}#raiseModuleRequirementInCourse courseModuleRequirement.updateMany`, 1]),
   ...each(by(`${CC}#claimRevisionForItemWrite`, `${CV}#claimCourseRevision`), [`${MV}#syncModuleRequirements courseModuleRequirement.createMany`, 1], [`${MV}#syncModuleRequirements courseModuleRequirement.deleteMany`, 1]),
-  // #1140 etappe 3a: den ene skriveren av hovedversjonen kurset viser. Kalles bare fra de to over: `syncModuleRequirements` (vakta hos
-  // kalleren av den) og `raiseModuleRequirementInCourse` (kursets versjon, VERSJONENE_A). Vakt for kallerne:
-  // test/participant-module-version-guard.test.js.
+  // #1140 etappe 3a: skriveren av hovedversjonen kurset viser, for rader som finnes. Kalles fra `raiseModuleRequirementInCourse`
+  // (kursets versjon, VERSJONENE_A) og «Ta i bruk» (`adoptModuleMajorsInCourse`, fra elementskrivingen). Nye rader får feltet i
+  // innsettingen over (2.211.0, #1140 3d). Vakt for kallerne: test/participant-module-version-guard.test.js.
   ...each(unntak(`${VERSJONENE_A}. Skriveren arver regelen fra de to kallerne`), [`${MV}#setShownModuleMajor courseModuleRequirement.updateMany`, 1]),
 
   // ── Import ──

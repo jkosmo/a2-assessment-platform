@@ -81,25 +81,22 @@ export function narrowToOpenedCourse(accessible: Map<string, string[]>, courseId
  * Hovedversjonen leseren skal ha av hver modul, for modullista og enkeltoppslaget. Moduler som mangler i svaret, følger
  * modulens nyeste. `courseId` er kurset modulene ble åpnet fra, når deltakersiden vet det.
  *
- * Hurtigveien: har ingen kurs låst en hovedversjon av disse modulene, er svaret tomt etter én spørring, og tilgangen regnes
- * aldri ut. Etter tilbakefyllingen i 3a gjelder det bare moduler som ikke ligger i noe kurs; veien fjernes i 3d.
+ * Tilgangen regnes alltid ut, og låsene leses bare i kursene som teller (2.211.0, #1140 3d: hurtigveien, som hoppet over
+ * tilgangen når ingen kurs hadde låst noe, er fjernet; etter tilbakefyllingen i 3a har alle moduler i kurs en lås).
  */
 export async function resolveShownMajors(reader: ModuleReader, moduleIds: string[], courseId?: string | null): Promise<Map<string, number>> {
-  const locked = await findShownModuleMajors(prisma, { moduleIds });
-  if (locked.length === 0) return new Map();
-  const lockedModuleIds = [...new Set(locked.map((row) => row.moduleId))];
-  const accessible = await findAccessibleCoursesContainingModules({ ...reader, moduleIds: lockedModuleIds });
-  return highestShownMajors(narrowToOpenedCourse(accessible, courseId), locked);
+  const accessible = narrowToOpenedCourse(await findAccessibleCoursesContainingModules({ ...reader, moduleIds }), courseId);
+  const courseIds = [...new Set([...accessible.values()].flat())];
+  const locked = await findShownModuleMajors(prisma, { moduleIds, courseIds });
+  return highestShownMajors(accessible, locked);
 }
 
 /**
  * Innleveringen, før låsene: kursene som avgjør versjonen. Kurset modulen ble åpnet fra når leseren har modulen i det, ellers
- * alle kursene leseren har tilgang til som inneholder modulen. `null` når ingen kurs har låst en hovedversjon av modulen
- * (hurtigveien). Tilgangen regnes ut her, utenfor transaksjonen, som kursporten i ruta gjør.
+ * alle kursene leseren har tilgang til som inneholder modulen (tom når hen ikke har noen). Tilgangen regnes ut her, utenfor
+ * transaksjonen, som kursporten i ruta gjør.
  */
-export async function prepareShownMajorScope(reader: ModuleReader, moduleId: string, courseId?: string | null): Promise<string[] | null> {
-  const locked = await findShownModuleMajors(prisma, { moduleIds: [moduleId] });
-  if (locked.length === 0) return null;
+export async function prepareShownMajorScope(reader: ModuleReader, moduleId: string, courseId?: string | null): Promise<string[]> {
   const accessible = await findAccessibleCoursesContainingModules({ ...reader, moduleIds: [moduleId] });
   return narrowToOpenedCourse(accessible, courseId).get(moduleId) ?? [];
 }
@@ -181,9 +178,6 @@ export async function findCourseShownModuleTexts(courseId: string, moduleIds: st
   return out;
 }
 
-/** En lås dukket opp mellom forberedelsen og innholdslåsen: versjonen kan ikke avgjøres uten tilgangen. */
-export class ShownMajorScopeOutdatedError extends Error {}
-
 /**
  * Innleveringen: hovedversjonen leseren skal ha, eller `null` for modulens nyeste. Kalles to ganger: i forhåndssjekken, og
  * UNDER innholdslåsen med transaksjonens klient. Der leses låsene på nytt, og kursene fra forberedelsen sjekkes på nytt
@@ -193,18 +187,13 @@ export class ShownMajorScopeOutdatedError extends Error {}
  * forberedelsen, ses ikke. Det er ufarlig, for innleveringen står uansett på versjonen leseren så (ellers 409). Tilgangen
  * kan ikke flyttes inn under låsen: funksjonene som regner den ut, bruker den vanlige databaseklienten, ikke transaksjonens.
  *
- * `scope` er svaret fra `prepareShownMajorScope`. Var det `null` (ingen låser da), og det finnes låser nå, kastes
- * `ShownMajorScopeOutdatedError`: kalleren svarer som når versjonen er endret, og ingenting skrives.
+ * `scope` er svaret fra `prepareShownMajorScope`.
  */
 export async function resolveShownMajorForScope(
   client: ShownMajorClient,
   moduleId: string,
-  scope: string[] | null,
+  scope: string[],
 ): Promise<number | null> {
-  if (scope === null) {
-    if ((await findShownModuleMajors(client, { moduleIds: [moduleId] })).length > 0) throw new ShownMajorScopeOutdatedError();
-    return null;
-  }
   const courseIds = await filterPublishedCoursesContainingModule(client, moduleId, scope);
   const rows = await findShownModuleMajors(client, { moduleIds: [moduleId], courseIds });
   return highestShownMajors(new Map([[moduleId, courseIds]]), rows).get(moduleId) ?? null;
@@ -233,14 +222,13 @@ export async function findShownVersion<S extends Prisma.ModuleVersionSelect, A e
 
 /**
  * Innleveringen: versjonen leseren skal levere på, gitt modulens aktive versjon og kursene fra `prepareShownMajorScope`.
- * Kaster `ShownMajorScopeOutdatedError` som `resolveShownMajorForScope`.
  */
 export async function findVersionToSubmitOn<A extends { id: string; versionMajor: number | null; publishedAt: Date | null }>(
   client: ShownMajorClient,
   moduleId: string,
   active: A,
-  scope: string[] | null,
-): Promise<{ id: string; publishedAt: Date | null }> {
+  scope: string[],
+):Promise<{ id: string; publishedAt: Date | null }> {
   const major = await resolveShownMajorForScope(client, moduleId, scope);
   return findShownVersion(client, moduleId, major, active, { id: true, versionMajor: true, publishedAt: true });
 }

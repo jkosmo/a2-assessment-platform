@@ -60,7 +60,7 @@ async function ownedCourse(options: { published?: boolean; archivedAt?: Date; ti
     },
     select: { id: true },
   });
-  await prisma.courseModuleRequirement.create({ data: { courseId: course.id, moduleId, minModuleMajor: 1 } });
+  await prisma.courseModuleRequirement.create({ data: { courseId: course.id, moduleId, minModuleMajor: 1, shownModuleMajor: 1 } });
   await prisma.contentOwner.create({ data: { contentType: "COURSE", contentId: course.id, userId: ownerId } });
   return course.id;
 }

@@ -154,7 +154,7 @@ describe("#1140 3a: tilbakefyllingen", () => {
     expect((await publishVersioned(unpublished.moduleId, u2, { moduleVersion: "major" })).status).toBe(200);
     expect((await request(app).post(`/api/admin/content/modules/${unpublished.moduleId}/unpublish`).set(admin())).status).toBe(200);
     const unpublishedCourse = await newCourse([unpublished.moduleId], { publish: false });
-    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: unpublishedCourse, moduleId: unpublished.moduleId } }, data: { shownModuleMajor: null, minModuleMajor: 1 } });
+    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: unpublishedCourse, moduleId: unpublished.moduleId } }, data: { shownModuleMajor: null, minModuleMajor: 1 } }); // 3e: fjernes når feltet er påkrevd
 
     // Aldri publisert: kravet.
     const created = await request(app).post("/api/admin/content/modules").set(admin()).send({ title: T(tag("aldri")), certificationLevel: "basic" });
@@ -172,7 +172,7 @@ describe("#1140 3a: tilbakefyllingen", () => {
 
     // Tilstanden før vendingen: tomt felt overalt (gammel kode), og én rad som mangler.
     const courses = [activeCourse, highCourse, noRowCourse, unpublishedCourse, neverCourse, archivedCourse];
-    await prisma.courseModuleRequirement.updateMany({ where: { courseId: { in: courses } }, data: { shownModuleMajor: null } });
+    await prisma.courseModuleRequirement.updateMany({ where: { courseId: { in: courses } }, data: { shownModuleMajor: null } }); // 3e: fjernes når feltet er påkrevd
     await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: highCourse, moduleId: active.moduleId } }, data: { minModuleMajor: 3 } });
     await prisma.courseModuleRequirement.delete({ where: { courseId_moduleId: { courseId: noRowCourse, moduleId: active.moduleId } } });
     // KONTROLL: tilstanden er den vi tror. `setCourse` står på 1 (en ny hovedversjon fra modulsida endret ingen kurs).
@@ -223,7 +223,7 @@ describe("#1140 3a: den ene skriveren, fra hver vei inn", () => {
     expect((await publishVersioned(m.moduleId, v2, { moduleVersion: "major" })).status).toBe(200);
     // Kilden står på 1 av m (ny hovedversjon fra modulsida endrer ingen kurs). `other` har tomt felt (gammel container).
     expect(await rowOf(source, m.moduleId)).toEqual({ minModuleMajor: 1, shownModuleMajor: 1 });
-    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: source, moduleId: other.moduleId } }, data: { shownModuleMajor: null } });
+    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: source, moduleId: other.moduleId } }, data: { shownModuleMajor: null } }); // 3e: fjernes når feltet er påkrevd
     const copy = await request(app).post(`/api/admin/content/courses/${source}/duplicate`).set(admin()).send({});
     expect(copy.status, JSON.stringify(copy.body).slice(0, 300)).toBe(201);
     const copyId = copy.body.course.id as string;
@@ -249,10 +249,24 @@ describe("#1140 3a: den ene skriveren, fra hver vei inn", () => {
     const m = await publishedModule();
     const a = await newCourse([m.moduleId]);
     await giveCertificate(a);
-    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: a, moduleId: m.moduleId } }, data: { shownModuleMajor: null } });
+    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: a, moduleId: m.moduleId } }, data: { shownModuleMajor: null } }); // 3e: fjernes når feltet er påkrevd
     const v2 = await newVersion(m.moduleId);
     const response = await publishEdition(a, { versionIds: [v2], version: "major" });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
+    expect(await rowOf(a, m.moduleId)).toEqual({ minModuleMajor: 2, shownModuleMajor: 2 });
+  });
+
+  it("2.211.0 (#1140 3d): «Publiser» med hoved i et kurs uten rad (kode fra før kravene) lager raden med den viste i selve innsettingen", async () => {
+    const m = await publishedModule();
+    const a = await newCourse([m.moduleId]);
+    await giveCertificate(a);
+    await prisma.courseModuleRequirement.delete({ where: { courseId_moduleId: { courseId: a, moduleId: m.moduleId } } });
+    // KONTROLL: raden mangler, så hevingen må lage den.
+    expect(await rowOf(a, m.moduleId)).toBeNull();
+    const v2 = await newVersion(m.moduleId);
+    const response = await publishEdition(a, { versionIds: [v2], version: "major" });
+    expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
+    expect(await numberOf(v2)).toBe("2.0");
     expect(await rowOf(a, m.moduleId)).toEqual({ minModuleMajor: 2, shownModuleMajor: 2 });
   });
 });
@@ -267,7 +281,7 @@ describe("#1140 3a: modulsida publiserer en mindre versjon bare til kursene på 
     const raised = await publishEdition(a, { versionIds: [v2], version: "major" });
     expect(raised.status, JSON.stringify(raised.body).slice(0, 300)).toBe(200);
     expect(await numberOf(v2)).toBe("2.0");
-    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: c, moduleId: m.moduleId } }, data: { shownModuleMajor: null } });
+    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId: c, moduleId: m.moduleId } }, data: { shownModuleMajor: null } }); // 3e: fjernes når feltet er påkrevd
     await prisma.courseModuleRequirement.delete({ where: { courseId_moduleId: { courseId: d, moduleId: m.moduleId } } });
     // KONTROLL: linjene er de vi tror.
     expect((await rowOf(a, m.moduleId))?.shownModuleMajor).toBe(2);

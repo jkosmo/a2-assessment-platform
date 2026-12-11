@@ -509,11 +509,13 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
       data: { sectionId: endres.id, versionNo: 2, bodyMarkdown: JSON.stringify(L("Ny tekst.")) },
       select: { id: true },
     });
-    const klar = await request(app).get(`/api/admin/content/courses/${course.id}/pending-versions`).set(admin());
+    // 2.211.0 (#1140 3d): kursdetaljen (`newVersions`), ikke den fjernede `GET …/pending-versions`.
+    const klar = await request(app).get(`/api/admin/content/courses/${course.id}`).set(admin());
     expect(klar.status).toBe(200);
     // #934 skive 4b: og hvor mange en hovedversjon sender e-post til.
-    expect(klar.body.course).toEqual({ published: true, versionMajor: 1, versionMinor: 0, certificateHolders: 1, majorEmailRecipients: 1 });
-    expect(klar.body.items.map((i: { versionId: string }) => i.versionId)).toEqual([v2.id]);
+    expect(klar.body.course.publishedAt).not.toBeNull();
+    expect(klar.body.course).toMatchObject({ versionMajor: 1, versionMinor: 0, certificateHolders: 1, majorEmailRecipients: 1 });
+    expect(klar.body.course.newVersions.items.map((i: { versionId: string }) => i.versionId)).toEqual([v2.id]);
 
     const publisert = await publishEdition(course.id, {
       versionIds: [v2.id],
@@ -579,8 +581,8 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
     expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: seksjon.id } })).activeVersionId).toBe(seksjon.versionId);
     expect(await version(course.id)).toEqual({ versionMajor: 1, versionMinor: 0 });
     // Og et nytt forsøk ser det samme settet.
-    const igjen = await request(app).get(`/api/admin/content/courses/${course.id}/pending-versions`).set(admin());
-    expect(igjen.body.items.map((i: { versionId: string }) => i.versionId)).toEqual([v2.id]);
+    const igjen = await request(app).get(`/api/admin/content/courses/${course.id}`).set(admin());
+    expect(igjen.body.course.newVersions.items.map((i: { versionId: string }) => i.versionId)).toEqual([v2.id]);
   });
 
   it("«Publiser» med nye versjoner som mindre: lesingen står (#1095), og versjonen blir 1.1", async () => {

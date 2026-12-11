@@ -142,7 +142,7 @@ describe("#934 5a-3: skjemaene", () => {
   it("#1140 etappe 3a: modulen sender bare valget sitt; de gamle feltene slipper gjennom skjemaet og avvises av tjenesten (409 client_outdated)", () => {
     // Hoved trenger ikke lenger settet dialogen viste: en hovedversjon endrer ingen kurs.
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major" }).success).toBe(true);
-    // De gamle feltene står i skjemaet til 3d, så en gammel klient får 409 client_outdated fra tjenesten, ikke 400 her.
+    // De gamle feltene står i skjemaet til 3e, så en gammel klient får 409 client_outdated fra tjenesten, ikke 400 her.
     // Tjenestens 409 er målt i test/m2-module-pass-per-course-934-5a3.test.ts.
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", expectedCourseIds: [] }).success).toBe(true);
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "major" } }).success).toBe(true);
@@ -156,7 +156,8 @@ describe("#934 5a-3: agent-tokenet kan ikke publisere", () => {
   it.each([
     ["GET", "/api/admin/content/modules/m/module-versions/v/publish-preview-versioned"],
     ["POST", "/api/admin/content/modules/m/module-versions/v/publish-versioned"],
-    ["POST", "/api/admin/content/courses/c/publish-pending-versioned"],
+    // 2.211.0 (#1140 3d): `publish-pending-versioned` er fjernet; kursets «Publiser» er ruta som gjør det samme i dag.
+    ["POST", "/api/admin/content/courses/c/draft/publish"],
   ])("%s %s: 403", (method, originalUrl) => {
     const next = vi.fn();
     const json = vi.fn();

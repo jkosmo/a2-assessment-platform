@@ -12,7 +12,7 @@ export { courseItemInputsFromRows, createCourse, duplicateCourse, updateCourse, 
 export { archiveCourse, restoreCourse } from "./courseArchive.js";
 export type { CourseItemInput } from "./courseCommands.js";
 export { courseFormOutdatedError, assertCourseItemsUsable, assertCourseItemMajorsAllowed } from "./courseCommands.js";
-export { getCoursePublishPreview, publishCourseCascade, publishCourseChecked, getCoursePendingVersions, findCourseEditionVersions, countEditionOtherCourses } from "./coursePublishService.js";
+export { getCoursePublishPreview, publishCourseCascade, publishCourseChecked, findCourseEditionVersions, countEditionOtherCourses } from "./coursePublishService.js";
 export type { CourseEditionVersions } from "./coursePublishService.js";
 export { getCourseCascadeDeletePreview, cascadeDeleteCourse } from "./courseCascadeDeleteService.js";
 export {

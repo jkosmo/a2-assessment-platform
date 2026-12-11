@@ -18,8 +18,6 @@
 import { recordAuditEvent } from "../../services/auditService.js";
 import { auditActions, auditEntityTypes } from "../../observability/auditEvents.js";
 import type { DbTransactionClient } from "../../db/transaction.js";
-import type { prisma } from "../../db/prisma.js";
-import { listManageableContentIds } from "../content/contentOwnershipService.js";
 import type { ContentWriteTx } from "../../db/contentLock.js";
 import { AppError, ConflictError, NotFoundError } from "../../errors/AppError.js";
 import { filterCoursesOnModuleLine, raiseModuleRequirementInCourse } from "../adminContent/moduleVersioning.js";
@@ -200,7 +198,7 @@ export type CourseVersionBump = {
 
 /**
  * Hvordan en endring spør om versjonen (produkteier 2026-11-01/02, doc/DESIGN_934.md):
- *   - `question`: forfatteren svarer mindre eller hoved — kursskjemaet, «Publiser nye versjoner», «Publiser
+ *   - `question`: forfatteren svarer mindre eller hoved — kursskjemaet og kursets «Publiser», «Publiser
  *     kurs» med nytt innhold, import som bytter ut alt. UTEN svar avvises endringen når noen har kursbevis
  *     for kursets nåværende hovedversjon (`course_version_required`); dialogene har alltid et svar.
  *   - `minor`: designet stiller ikke spørsmålet — navn/beskrivelse, seksjon eller modul publisert fra sin egen
@@ -222,78 +220,6 @@ export type CourseVersionRequest =
  */
 export function resolveCourseVersionKind(answer: CourseVersionChoice | undefined, certificateHolders: number): CourseVersionChoice {
   return answer === "major" && certificateHolders > 0 ? "major" : "minor";
-}
-
-/** #934 skive 5a-3: et kurs en publisering berører, med tallene dialogen viser. Samme funksjoner som publiseringen bruker. */
-export type AffectedCourse = {
-  courseId: string;
-  /** Som lagret. Ruta lokaliserer. */
-  title: string;
-  published: boolean;
-  archived: boolean;
-  versionMajor: number;
-  versionMinor: number;
-  certificateHolders: number;
-  majorEmailRecipients: number;
-};
-
-/**
- * Kursene som har et av elementene, og som har vært ute, også avpubliserte og arkiverte. Samme avgrensning som
- * `applyCourseVersionChange`, som ikke gir et kurs som aldri har vært ute, noen versjon.
- */
-export async function findAffectedCourses(
-  client: Pick<DbTransactionClient, "course" | "courseCompletion" | "user">,
-  refs: Array<{ sectionId: string } | { moduleId: string }>,
-): Promise<AffectedCourse[]> {
-  if (refs.length === 0) return [];
-  const courses = await client.course.findMany({
-    where: { OR: refs.map((one) => ({ items: { some: one } })) },
-    select: { id: true, title: true, publishedAt: true, archivedAt: true, versionMajor: true, versionMinor: true },
-    orderBy: { id: "asc" },
-  });
-  const affected: AffectedCourse[] = [];
-  for (const course of courses) {
-    if (!(await isCourseEverPublished(client, course.id))) continue;
-    affected.push({
-      courseId: course.id,
-      title: course.title,
-      published: course.publishedAt != null,
-      archived: course.archivedAt != null,
-      versionMajor: course.versionMajor,
-      versionMinor: course.versionMinor,
-      certificateHolders: await countCertificateHolders(client, course.id, course.versionMajor),
-      majorEmailRecipients: await countMajorVersionRecipients(client, course.id),
-    });
-  }
-  return affected;
-}
-
-/**
- * 2.137.0 (produkteier 2026-11-06): bare kursets eier, eller en administrator, velger hovedversjon for et kurs. En hovedversjon krever
- * nytt forsøk og sender e-post til kursets deltakere, så den skal ikke kunne utløses av den som eier en modul i kurset.
- */
-export function coursesActorMayChoose(
-  reader: DbTransactionClient | typeof prisma,
-  courses: Array<{ courseId: string }>,
-  actor: { userId: string; roles: string[] },
-): Promise<Set<string>> {
-  return listManageableContentIds({
-    contentType: "COURSE",
-    contentIds: courses.map((course) => course.courseId),
-    actorUserId: actor.userId,
-    roles: actor.roles,
-    reader,
-  });
-}
-
-/** Kursene slik dialogen skal vise dem: `canChooseVersion: false` gir beskjeden, uten valg. */
-export async function withVersionChoiceRights(
-  reader: DbTransactionClient | typeof prisma,
-  courses: AffectedCourse[],
-  actor: { userId: string; roles: string[] },
-): Promise<Array<AffectedCourse & { canChooseVersion: boolean }>> {
-  const mayChoose = await coursesActorMayChoose(reader, courses, actor);
-  return courses.map((course) => ({ ...course, canChooseVersion: mayChoose.has(course.courseId) }));
 }
 
 /**

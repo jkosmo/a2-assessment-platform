@@ -978,7 +978,7 @@ const emailConfirmationsSchema = z.record(z.string().min(1), z.number().int().mi
 
 // #1140 etappe 3a: modulsida spør bare mindre eller hoved for modulen. Feltene per kurs godtas av skjemaet bare for å kunne svare en
 // gammel fane med `409 client_outdated` (`publishModuleVersioned`), i stedet for en 400 som ikke sier at siden må lastes på nytt.
-// Fjernes i 3d.
+// Står til 3e, som `courses: []` i forhåndsvisningen (doc/design/PLAN_1140_E3.md, «3d delt i to»).
 export const publishModuleVersionedBodySchema = z
   .object({
     moduleVersion: versionChoiceSchema,

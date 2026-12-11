@@ -1,7 +1,6 @@
 // 2.101.0: «publiser alle nye versjoner» i et kurs, med ETT svar. #1140 etappe 3b: det er ikke lenger et eget steg. Forfatterens nye
 // versjoner i kurset står i kursdetaljen (`newVersions`) og går ut med kursets «Publiser» (`POST …/draft/publish`, uten utkast med
-// kursets teller), med kursets ene svar. Rutene `publish-pending` og `-versioned` svarer 409 client_outdated
-// (test/m2-module-pass-per-course-934-5a3.test.ts, «de gamle kontraktene»).
+// kursets teller), med kursets ene svar. Rutene `publish-pending` og `-versioned` ble fjernet i 2.211.0 (#1140 3d).
 //
 // Det testen måler, og hvorfor:
 //   - Nye versjoner på LEVENDE elementer er med. Kaskaden for kurspublisering (#734) så bare

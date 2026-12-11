@@ -461,12 +461,13 @@ export function createPublishFlow(ctx) {
   const versionUrl = (moduleId, moduleVersionId, tail) =>
     `/api/admin/content/modules/${encodeURIComponent(moduleId)}/module-versions/${encodeURIComponent(moduleVersionId)}/${tail}`;
 
-  /** `{ preview }` med svar per kurs, `{ preview: null }` når det ikke gjelder her, `{ error }` når vi ikke vet. */
+  /** `{ preview }` med valget mindre eller hoved, `{ preview: null }` når det ikke gjelder her, `{ error }` når vi ikke vet. */
   async function readVersionedPreview(moduleId, moduleVersionId) {
     try {
       const preview = await apiFetch(versionUrl(moduleId, moduleVersionId, "publish-preview-versioned"), getHeaders);
-      // Et svar uten kursene er ikke dette endepunktet.
-      return { preview: preview?.moduleVersion && Array.isArray(preview.courses) ? preview : null };
+      // Et svar uten tallet på kurs med modulen er ikke dette endepunktet. 2.211.0 (#1140 3d): sida krever ikke lenger `courses`
+      // (lista per kurs fra før vendingen); tjeneren sender den tom til 3e, for faner fra før 3a.
+      return { preview: preview?.moduleVersion && Number.isInteger(preview.coursesWithModule) ? preview : null };
     } catch (err) {
       return versioningNotHere(err) ? { preview: null } : { error: err };
     }
@@ -492,13 +493,11 @@ export function createPublishFlow(ctx) {
   let moduleDialogState = null;
 
   /**
-   * #1140 etappe 3a: hvor mange kurs som har modulen, og hvor mange som står på linja. Tallene kommer fra serveren. En server fra før
-   * vendingen sender dem ikke; da teller lista (den har ett kurs per rad), og følgen sies ikke med tall vi ikke har.
+   * #1140 etappe 3a: hvor mange kurs som har modulen, og hvor mange som står på linja. Tallene kommer fra serveren
+   * (`readVersionedPreview` slipper bare gjennom et svar med `coursesWithModule`). Mangler tallet på linja, sies ikke følgen.
    */
   function courseReach(preview) {
-    const withModule = Number.isInteger(preview?.coursesWithModule)
-      ? preview.coursesWithModule
-      : (Array.isArray(preview?.courses) ? preview.courses.length : 0);
+    const withModule = preview.coursesWithModule;
     const onLine = Number.isInteger(preview?.coursesOnLine) ? preview.coursesOnLine : null;
     // #1140 etappe 3c: kursene der eierne faktisk får e-post (samme utvalg som radene på tjeneren). En tjener fra før 2.210.0 sender
     // det ikke; da står kursene med modulen, som før.

@@ -1084,6 +1084,8 @@ forsvinner uten at noen sier fra.
 
 #### 5a-3 — bygget (2.135.0)
 
+> Kursrutene `publish-pending`, `publish-pending-versioned` og `pending-versions`, og `findAffectedCourses`, er fjernet i 2.211.0 (#1140 3d).
+
 Bryteren er av i alle miljøer, og med den av er alt som i 2.134.0. Det er testet regel for regel, med en kontroll for hver test med
 bryteren på.
 
@@ -1179,6 +1181,8 @@ deler modulen; 390 og 360 px med lange kurstitler; eksport og import tur-retur e
 **QA stopper på:** at dialogen kan sende uten svar for et kurs med kursbevis, eller at den flyter over på 390 px.
 
 #### 5b — bygget (2.136.0)
+
+> `mountAffectedCourses` (ett valg per kurs) og kursets `pending-versions` er fjernet i 2.211.0 (#1140 3d).
 
 Bryteren er av i alle miljøer. Da er publiseringen den samme som i 2.135.0, og det nye som vises er versjonsnummeret og feltene i eksporten.
 

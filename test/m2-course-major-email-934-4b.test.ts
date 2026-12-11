@@ -167,9 +167,12 @@ describe("#934 skive 4b — én rad per mottaker, fra alle veier til en hovedver
   it("kursets «Publiser» med en ny versjon: tallet i dialogen, og radene", async () => {
     const f = await courseWithHolders("pending", 3);
     const v2 = await prisma.courseSectionVersion.create({ data: { sectionId: f.seksjon.id, versionNo: 2, bodyMarkdown: JSON.stringify(L("Ny tekst.")) }, select: { id: true } });
-    const klar = await request(app).get(`/api/admin/content/courses/${f.courseId}/pending-versions`).set(admin);
+    // 2.211.0 (#1140 3d): tallene dialogen viser, fra kursdetaljen (den fjernede `GET …/pending-versions` sendte de samme).
+    const klar = await request(app).get(`/api/admin/content/courses/${f.courseId}`).set(admin);
     expect(klar.status).toBe(200);
-    expect(klar.body.course).toEqual({ published: true, versionMajor: 1, versionMinor: 0, certificateHolders: 5, majorEmailRecipients: 3 });
+    expect(klar.body.course.publishedAt).not.toBeNull();
+    expect(klar.body.course).toMatchObject({ versionMajor: 1, versionMinor: 0, certificateHolders: 5, majorEmailRecipients: 3 });
+    expect(klar.body.course.newVersions.items.map((i: { versionId: string }) => i.versionId)).toEqual([v2.id]);
 
     const svar = await publishEdition(f.courseId, { versionIds: [v2.id], version: "major" });
     expect(svar.status, JSON.stringify(svar.body).slice(0, 300)).toBe(200);

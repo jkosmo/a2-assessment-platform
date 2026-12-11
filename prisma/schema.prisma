@@ -679,8 +679,10 @@ model CourseModuleRequirement {
   minModuleMajor Int
   // #1140 etappe 1 (doc/DESIGN_1140.md): hovedversjonen av modulen dette kurset VISER. Tomt = kurset følger modulens nyeste, som
   // før #1140. `minModuleMajor` over er hvilke beståtte som teller; dette er hva en deltaker får når hen åpner modulen. Leses
-  // bare gjennom `findShownModuleMajors` og skrives bare av `setShownModuleMajor` (begge i moduleVersioning.ts). Fylt for alle rader
-  // i etappe 3a (2.207.0); tomt finnes bare fra en gammel container under en utrulling, og regnes som «følger nyeste» til 3d.
+  // bare gjennom `findShownModuleMajors` og skrives bare i moduleVersioning.ts: i innsettingen (`syncModuleRequirements`,
+  // `raiseModuleRequirementInCourse`, fra 2.211.0) og av `setShownModuleMajor` for rader som finnes. Fylt for alle rader i etappe 3a
+  // (2.207.0); tomt finnes bare fra en container fra før 2.211.0 under en utrulling, og regnes som «følger nyeste». Feltet blir
+  // påkrevd (NOT NULL, etter en ny utfylling) i 3e, utrullingen etter 2.211.0.
   // DB-CHECK i migreringen: tomt, eller minst `minModuleMajor` (ellers kunne kravet aldri oppfylles av det deltakeren får).
   shownModuleMajor Int?
   createdAt      DateTime @default(now())

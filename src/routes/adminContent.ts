@@ -1231,8 +1231,8 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
         major: (highest._max.versionMajor ?? 0) + 1,
         publisherId: actorId,
       })).length,
-      // Tom i én utrulling (fjernes i 3d): uten feltet faller en gammel fane tilbake til den gamle ruta og publiserer mindre uten
-      // å spørre. Med en tom liste spør den, og et svar per kurs gir `409 client_outdated`.
+      // Tom til 3e (fjernes der; modulsida krever den ikke fra 2.211.0): uten feltet faller en fane fra før 3a tilbake til den gamle
+      // ruta og publiserer mindre uten å spørre. Med en tom liste spør den, og et svar per kurs gir `409 client_outdated`.
       courses: [],
     });
   } catch (error) {

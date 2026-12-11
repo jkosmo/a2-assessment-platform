@@ -64,12 +64,7 @@ async function courseSetup(page: Page, canManage: boolean) {
   await nb(page);
   await mockCommonApis(page, { courses: [{ ...COURSE, canManage } as never] });
   await ownersPanel(page, canManage);
-  let pendingVersionsAsked = 0;
-  await page.route("**/api/admin/content/courses/*/pending-versions", (route: Route) => {
-    pendingVersionsAsked += 1;
-    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [], publishable: true }) });
-  });
-  return { pendingVersionsAsked: () => pendingVersionsAsked };
+  // 2.211.0 (#1140 3d): `GET …/pending-versions` er fjernet; ingen klient spør den lenger.
 }
 
 const headerActions = (page: Page) =>
@@ -80,7 +75,7 @@ for (const viewport of VIEWPORTS) {
     test.use({ viewport });
 
     test("skrivebeskyttet: linja, ingen Lagre/Avbryt, bare Eksporter, sperrede felt i begge faner, eierpanelet leses", async ({ page }) => {
-      const { pendingVersionsAsked } = await courseSetup(page, false);
+      await courseSetup(page, false);
       const writes = recordWrites(page);
       await page.goto("/admin-content/courses/course-1");
       await expect(page.locator("[data-course-readonly-notice]")).toHaveText(NOTICE);
@@ -102,7 +97,6 @@ for (const viewport of VIEWPORTS) {
       await expect(page.locator("#enrollmentPolicy")).toBeDisabled();
       await expect(page.locator("#discussionsEnabled")).toBeDisabled();
       await expect(page.locator("#ownerPanelHost")).toContainText("Kari Eier");
-      expect(pendingVersionsAsked(), "«Publiser nye versjoner» er eiernes; ruta spørres ikke").toBe(0);
       expect(writes).toEqual([]);
     });
 

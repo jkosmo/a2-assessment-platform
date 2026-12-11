@@ -172,8 +172,8 @@ describe("#1165: en annen produsent kan lese kurs og moduler hen ikke eier", () 
   });
 
   it("lesinger som er forspill til en skriving, og `/enrollments`, er fortsatt vaktet", async () => {
+    // 2.211.0 (#1140 3d): `GET …/pending-versions` er fjernet.
     const guarded = [
-      K(courseId, "/pending-versions"),
       K(courseId, "/archive-preview"),
       K(courseId, "/restore-preview"),
       K(courseId, "/enrollments"),
@@ -210,8 +210,6 @@ const courseRows: Row[] = [
   { route: "PUT /:courseId/modules", call: async () => other.put(K(courseId, "/modules"), await withRevision(courseId, { modules: [] })) },
   { route: "PUT /:courseId/items", call: async () => other.put(K(courseId, "/items"), await withRevision(courseId, { items: [] })) },
   { route: "POST /:courseId/publish", call: () => other.post(K(courseId, "/publish"), { publishItems: true }) },
-  { route: "POST /:courseId/publish-pending", call: () => other.post(K(courseId, "/publish-pending"), { versionIds: [] }) },
-  { route: "POST /:courseId/publish-pending-versioned", call: () => other.post(K(courseId, "/publish-pending-versioned"), { versionIds: [], expectedCourseIds: [] }) },
   { route: "POST /:courseId/unpublish", call: () => other.post(K(courseId, "/unpublish")) },
   { route: "POST /:courseId/archive", call: () => other.post(K(courseId, "/archive")) },
   { route: "POST /:courseId/restore", call: () => other.post(K(courseId, "/restore")) },

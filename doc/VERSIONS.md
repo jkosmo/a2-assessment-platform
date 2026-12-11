@@ -2,6 +2,86 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.211.0 - 2026-12-11
+
+**#1140 etappe 3d: hver ny kravrad får `shownModuleMajor` når den lages, og det som ble stående etter vendingen, er fjernet.**
+Første halvdel av kontraktsteget. Ingen migrering. Ingen nye ruter eller felt, men tre ruter er fjernet. Plan:
+`doc/design/PLAN_1140_E3.md`, «3d delt i to».
+
+- **Hvorfor:** feltet skal bli påkrevd (NOT NULL) i 3e, og Postgres kan ikke utsette den sjekken. 2.210.1 lager en ny kravrad uten
+  feltet og fyller det i neste setning. Er feltet påkrevd, ville en gammel container under utrullingen feilet på hver lagring av
+  kursets liste. Derfor kommer denne utrullingen først, og 3e etter (regel 13: utvid, så trekk sammen).
+- **Skriverne setter feltet når raden lages.**
+  - `syncModuleRequirements` (kursbyggeren og «Dupliser kurs») tar feltet med i `createMany`. Alle radene den lager er nye, så
+    den kaller ikke lenger `setShownModuleMajor`.
+  - `raiseModuleRequirementInCourse` (kursets «Publiser» med hoved) setter feltet når raden lages, og er da ferdig. En rad som
+    fantes fra før, løftes av `setShownModuleMajor`, og kravet heves som før.
+  - Oppførselen er den samme som før. Forskjellen er at en ny rad nå får riktig verdi i første setning, ikke i neste.
+- **Deltakerregelen uten snarvei.**
+  - `resolveShownMajors` og `prepareShownMajorScope` slår alltid opp hvilke kurs deltakeren har tilgang til, og leser låsene i
+    de kursene.
+  - Snarveien er fjernet. Den hoppet over tilgangsoppslaget når ingen kurs hadde lås. Med den er også
+    `ShownMajorScopeOutdatedError` fjernet (en lås som dukket opp mellom forberedelsen og innleveringen), og stedet i
+    `submissionService` som fanget den.
+  - Svarene er de samme. Uten lås får deltakeren fortsatt den nyeste versjonen.
+- **Fjernet:**
+  - Rutene `GET /api/admin/content/courses/:courseId/pending-versions`, `POST …/publish-pending` og
+    `POST …/publish-pending-versioned`. De to siste har svart `409 client_outdated` siden 2.208.0.
+  - På tjeneren:
+    - `getCoursePendingVersions` og typen `CoursePendingVersions`;
+    - `findAffectedCourses` og `AffectedCourse`;
+    - `coursesActorMayChoose` og `withVersionChoiceRights`.
+  - På klienten:
+    - `mountAffectedCourses` og hjelperne (`courseStateChipHtml`, `emailIfMajorText`, `affectedCourseHtml`);
+    - stilene `.course-version-course*`.
+  - Tekster på tre språk:
+    - `thisCourse`, `courseUnpublished`, `courseArchived`, `noHolders`, `otherOwners` og `emailIfMajorOne/Many/None`;
+    - tre som allerede var ubrukt: `pendingCoursesHeading`, `pendingCoursesIntro` og `changedNotice`;
+    - på deltakersiden `errors.api.affected_courses_changed`, som ingen kode på tjeneren sender.
+- **Modulsida bruker ikke lenger `courses`.**
+  - Forhåndsvisningen godtas når den har `moduleVersion` og `coursesWithModule`. Begge har vært med siden 2.207.0.
+  - Tjeneren sender fortsatt `courses: []`, til 3e, for faner som ble åpnet før 3a.
+  - Klienten talte før kursene i lista når tallet manglet. Det er fjernet.
+- **Står igjen med vilje:**
+  - `clientOutdatedForVersionChoice` (brukes av #997 på `POST …/publish` og av `publish-versioned`);
+  - `CoursePendingItem`, `PendingVersionsActor` og `countCurrentModulePasses`;
+  - de gamle feltene i skjemaet til `publish-versioned`, som gir `409 client_outdated` til 3e;
+  - leserne håndterer fortsatt et tomt felt (fjernes i 3e).
+- **Tester:**
+  - Vakta `participant-module-version-guard` sjekker at feltet bare skrives i `moduleVersioning.ts`, og bare i
+    `setShownModuleMajor`, `syncModuleRequirements` og `raiseModuleRequirementInCourse`. Den finner det ved å se på hver funksjon
+    på øverste nivå som skriver en kravrad og nevner feltet i koden. Et eget kontrolltilfelle viser at vakta fanger en ny
+    hjelpefunksjon som skriver feltet, og at den ser bort fra kommentarer.
+  - Ny i `m2-module-publish-turn-1140-e3`: «Publiser» med hoved i et kurs som mangler kravraden, lager raden med feltet satt
+    med én gang.
+  - Ny e2e i `admin-content-module-publish-934-5b`: forhåndsvisningen uten `courses`. Dialogen virker, setningen om følgene står,
+    og bare valget for modulen sendes. Svarene som e2e-testene later som tjeneren gir, har nå samme form som tjenerens svar.
+  - Enhetstestene av snarveien er byttet mot tre tester av regelen uten den.
+  - Tester av de fjernede rutene:
+    - prøvene som brukte rutene, bruker nå kursdetaljen (`newVersions`);
+    - testen i `m2-content-lock-934-4a` er flyttet, ikke fjernet. Den sjekker at eierskapet slås opp i transaksjonen, og går nå
+      mot `findCourseEditionVersions`.
+  - Testdata som lager kravrader, setter feltet. Der feltet er tomt med vilje, står `// 3e: fjernes når feltet er påkrevd`.
+  - Stage-testene er rettet så de stemmer med 2.211.0: 2.101, 2.132, 2.136 (to filer), 2.198 og 2.210.
+  - `SKILL_VERSION` er satt til 2.211.0. Toppfeltene i `package-lock.json` sto på 2.191.0 og er rettet.
+  - Kjørt lokalt:
+    - build og lint grønne;
+    - enhet 295 filer / 3647 tester, DOM 15 / 108;
+    - integrasjon, de 15 berørte filene: 282 av 282;
+    - e2e, de fire berørte specene: 73 av 73.
+  - Ikke kjørt: hele integrasjonssuiten og hele e2e-suiten.
+- **Mutasjoner** (hver fil satt tilbake fra en kopi og sjekket med hash):
+  - Snarveien tilbake (`participantModuleVersion.ts` og `submissionService.ts` fra 2.210.1): tre enhetstester røde. Integrasjonen
+    av regelen var grønn (22 av 22), som ventet, siden svarene er de samme.
+  - Feltet ut av `createMany` i `raiseModuleRequirementInCourse`: den nye testen rød (1 av 13), og vakta rød.
+  - Feltet ut av `syncModuleRequirements`: 8 av 13 røde i `m2-module-publish-turn-1140-e3`.
+  - Den gamle sjekken `Array.isArray(preview.courses)` tilbake: den nye e2e-testen rød (1 rød, 34 grønne).
+  - Eierskapet til seksjonene slått opp utenom transaksjonen i `findCourseEditionVersions`: den flyttede 4a-testen rød.
+- **Kjente mangler:**
+  - En fane fra før 2.208.0 som sender `publish-pending*`, får nå 404 i stedet for `409 client_outdated`. Ingenting skrives.
+  - Uten snarveien kjøres tilgangsoppslaget også for moduler der ingen kurs har lås. Kostnaden er ikke målt.
+- **Tilbakerulling:** koden til 2.210.1. Ingen migrering.
+
 ## 2.210.1 - 2026-12-11
 
 **#1140: modul- og seksjonsnavn på leserens språk i dialogene for kursets publisering, og norsk dato på nynorsk.** To små

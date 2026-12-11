@@ -122,9 +122,8 @@ test("bare navnet er endret: forhåndsvisningen sier textOnly, hoved blir 1.1, o
   const forhånd = await api("GET", `/api/admin/content/modules/${tilstand.moduleId}/module-versions/${tilstand.utkast}/publish-preview-versioned`);
   noter("forhåndsvisning", { status: forhånd.status, textOnly: forhånd.json.textOnly });
   expect(forhånd.json.textOnly).toBe(true);
-  const publisert = await api("POST", `/api/admin/content/modules/${tilstand.moduleId}/module-versions/${tilstand.utkast}/publish-versioned`, {
-    moduleVersion: "major", expectedCourseIds: (forhånd.json.courses ?? []).map((c: { courseId: string }) => c.courseId), courseVersions: {},
-  });
+  // 2.211.0 (#1140 3d): bare valget for modulen. Svar per kurs (`expectedCourseIds`, `courseVersions`) gir 409 client_outdated fra 2.207.0.
+  const publisert = await api("POST", `/api/admin/content/modules/${tilstand.moduleId}/module-versions/${tilstand.utkast}/publish-versioned`, { moduleVersion: "major" });
   noter("publisert", { status: publisert.status, nummer: `${publisert.json.moduleVersion?.versionMajor}.${publisert.json.moduleVersion?.versionMinor}` });
   expect(publisert.status, publisert.tekst.slice(0, 300)).toBe(200);
   expect(`${publisert.json.moduleVersion.versionMajor}.${publisert.json.moduleVersion.versionMinor}`).toBe("1.1");

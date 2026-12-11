@@ -1,5 +1,5 @@
 // #934 skive 3, 4b og 5b: valget mellom mindre versjon og hovedversjon for et kurs. Flyttet hit fra admin-content-courses.js i skive 5b,
-// fordi moduldialogen på modulsiden og «Publiser nye versjoner» på kurssiden bruker det samme valget, én gang per kurs.
+// da moduldialogen på modulsiden og «Publiser nye versjoner» på kurssiden brukte det samme valget, én gang per kurs (borte fra #1140).
 //
 // Produkteier 2026-11-01 (doc/DESIGN_934.md): når innholdet i et publisert kurs endres, velger forfatteren mindre versjon (rettelser,
 // kursbevisene gjelder som før) eller hovedversjon (nytt innhold deltakerne må ta). Standard er mindre; hovedversjon krever et bevisst
@@ -128,84 +128,7 @@ export function createCourseVersionChoice({ t, tf }) {
     update();
   }
 
-  function courseStateChipHtml(course) {
-    if (course.archived) return ` <span class="status-chip">${escapeHtml(t("courses.version.courseArchived"))}</span>`;
-    if (course.published === false) return ` <span class="status-chip">${escapeHtml(t("courses.version.courseUnpublished"))}</span>`;
-    return "";
-  }
-
-  function emailIfMajorText(course) {
-    const n = majorEmailRecipients(course);
-    if (n === null) return "";
-    if (n === 0) return t("courses.version.emailIfMajorNone");
-    return n === 1 ? t("courses.version.emailIfMajorOne") : tf("courses.version.emailIfMajorMany", { n });
-  }
-
-  function affectedCourseHtml(course, id, currentCourseId) {
-    const holders = Number(course.certificateHolders) > 0;
-    // 2.137.0: bare kursets eier velger hovedversjon. Et felt som mangler (gammel server), betyr som før.
-    const mayChoose = course.canChooseVersion !== false;
-    const chip = courseVersionLabel(course) ? ` <span class="status-chip course-version-chip">${escapeHtml(courseVersionLabel(course))}</span>` : "";
-    const current = course.courseId === currentCourseId ? ` <span class="course-version-course-this">${escapeHtml(t("courses.version.thisCourse"))}</span>` : "";
-    const facts = !mayChoose
-      ? t("courses.version.otherOwners")
-      : holders
-        ? `${courseVersionHoldersText(course)} ${emailIfMajorText(course)}`
-        : t("courses.version.noHolders");
-    return `<section class="course-version-course" role="group" aria-labelledby="${id}" data-course-id="${escapeHtml(course.courseId)}">
-      <h3 class="course-version-course-title" id="${id}"><span class="course-version-course-name">${escapeHtml(course.title || course.courseId)}</span>${current}${chip}${courseStateChipHtml(course)}</h3>
-      <p class="course-version-course-facts">${escapeHtml(facts)}</p>
-      ${holders && mayChoose ? "<div data-course-version-host></div>" : ""}
-    </section>`;
-  }
-
-  /**
-   * #934 skive 5b: ett valg per berørt kurs. Et kurs uten kursbevis får mindre versjon uansett (`resolveCourseVersionKind` på serveren),
-   * og det samme gjør et kurs forfatteren ikke eier (2.137.0). De får ingen knapper å trykke på, bare beskjeden. Det kurset dialogen står i, kommer først.
-   *
-   * `read()` gir feltene til kallet, eller `null` når et kurs over 200 mottakere mangler det ekstra «ja». Da sendes ingenting. Det sendes
-   * bare svar for kurs det ble spurt om: får et kurs kursbevis etter at dialogen ble vist, avviser serveren (`course_version_required`),
-   * og forfatteren blir spurt. Et svar klienten fant på selv, ville gått gjennom uten at noen hadde tatt stilling.
-   */
-  function mountAffectedCourses(host, courses, { prefix, currentCourseId = null }) {
-    const ordered = [...courses].sort((a, b) => Number(b.courseId === currentCourseId) - Number(a.courseId === currentCourseId));
-    host.innerHTML = ordered.map((course, index) => affectedCourseHtml(course, `${prefix}-title-${index}`, currentCourseId)).join("");
-    const sections = [...host.querySelectorAll("[data-course-id]")];
-    const asked = [];
-    ordered.forEach((course, index) => {
-      const slot = sections[index]?.querySelector("[data-course-version-host]");
-      if (!slot) return;
-      const name = `${prefix}-${index}`;
-      mountCourseVersionChoice(slot, name, course);
-      asked.push({ course, slot, name });
-    });
-    return {
-      read() {
-        const courseVersions = {};
-        const confirmEmailRecipients = {};
-        const unanswered = [];
-        for (const { course, slot, name } of asked) {
-          const answer = courseVersionAnswer(slot, name, course);
-          if (!answer) {
-            unanswered.push(slot);
-            continue;
-          }
-          courseVersions[course.courseId] = answer.version;
-          if (answer.confirmEmailRecipients !== undefined) confirmEmailRecipients[course.courseId] = answer.confirmEmailRecipients;
-        }
-        if (unanswered.length > 0) {
-          // Det øverste som mangler, ikke det siste `courseVersionAnswer` var innom.
-          unanswered[0].querySelector("[data-email-confirm]")?.focus();
-          return null;
-        }
-        return {
-          courseVersions,
-          expectedCourseIds: ordered.map((course) => course.courseId),
-          ...(Object.keys(confirmEmailRecipients).length > 0 ? { confirmEmailRecipients } : {}),
-        };
-      },
-    };
-  }
-
-  return { courseVersionHoldersText, courseVersionAnswer, mountCourseVersionChoice, mountAffectedCourses };
+  // 2.211.0 (#1140 3d): `mountAffectedCourses` (ett valg per berørt kurs, fra «Publiser nye versjoner» og modulsida før vendingen)
+  // er fjernet med hjelperne sine. Ingen dialog spør per kurs lenger.
+  return { courseVersionHoldersText, courseVersionAnswer, mountCourseVersionChoice };
 }

@@ -23,11 +23,21 @@ async function aapneModulMedNyereUtkast(page: Page) {
   // Teller bare selve publiseringen (POST), ikke forhåndsvisningen før den (QA 2026-11-23: testen talte forhåndsvisningen).
   const publiseringer: string[] = [];
   await page.route("**/api/admin/content/modules/*/module-versions/*/publish-preview-versioned", async (route: Route) => {
-    // Formen readVersionedPreview godtar. Ingen har bestått: publiseringen går rett gjennom uten spørsmål om versjon.
+    // Formen tjeneren sender (2.211.0). Ikke i noe kurs og ingen har bestått: publiseringen går rett gjennom uten spørsmål om versjon.
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ moduleVersion: { id: UTKAST, versionMajor: null }, courses: [], currentMajor: 1, anyonePassed: false }),
+      body: JSON.stringify({
+        moduleId: "module-1",
+        moduleVersion: { id: UTKAST, versionNo: 2, versionMajor: null, versionMinor: null },
+        currentMajor: 1,
+        anyonePassed: false,
+        textOnly: false,
+        coursesWithModule: 0,
+        coursesOnLine: 0,
+        coursesNotified: 0,
+        courses: [],
+      }),
     });
   });
   await page.route("**/api/admin/content/modules/*/module-versions/*/publish-versioned", async (route: Route) => {

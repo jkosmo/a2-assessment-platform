@@ -12,7 +12,7 @@ import { arkiverKurs } from "./arkiver.js";
 //
 // 2.208.0 (#1140 etappe 3b): «Publiser nye versjoner» / «Publiser alle» og `?publishPending=1` er borte. Kurssiden spør ikke lenger
 // straks etter importen; meldingen sier at de nye versjonene går ut med «Publiser», og knappen «Publiser» i kursets hode tar dem
-// med (`POST …/draft/publish` med `versionIds`, også uten utkast). De gamle rutene `publish-pending*` svarer `409 client_outdated`.
+// med (`POST …/draft/publish` med `versionIds`, også uten utkast). De gamle rutene `publish-pending*` er fjernet (2.211.0, #1140 3d).
 // Testen måler det samme som før (den nye versjonen ligger klar etter importen, og ett trykk publiserer den), gjennom den nye flyten.
 //
 // Ikke prøvd her: revisjonsspørsmålet med beståtte og e-posten. Det krever en deltaker som har bestått,
@@ -120,7 +120,7 @@ async function nyeVersjoner(courseId: string) {
 }
 const nyeFra = (nye: any) => ({ items: (nye?.items ?? []) as Array<{ type: string; id: string; versionId: string; isNew: boolean; publishable: boolean }>, publishable: nye?.publishable as boolean | undefined });
 
-test("API: oppdateringen legger ny versjon klar; kursdetaljen viser den; kursets «Publiser» publiserer den, og den gamle ruta svarer 409", async () => {
+test("API: oppdateringen legger ny versjon klar; kursdetaljen viser den; kursets «Publiser» publiserer den", async () => {
   // Rundt femten kall med pause mellom hvert (pace.js), mot en app som kan ha startet nettopp: 45 s holdt
   // ikke rett etter deployen av 2.101.1 (besto på andre forsøk).
   test.setTimeout(150_000);
@@ -135,11 +135,6 @@ test("API: oppdateringen legger ny versjon klar; kursdetaljen viser den; kursets
   // Importen publiserer ingenting av seg selv.
   // Eksportfila har den nyeste versjonen også før den er publisert (kjent mangel, etappe 4); `publishedAt` sier om den er ute.
   expect((await levendeTekst(courseId)).publishedAt, "importen skal ikke publisere noe av seg selv").toBeNull();
-
-  // En fane fra før 2.208.0 («Publiser alle»): avvist, ingenting skrevet.
-  const gammelFane = await api("POST", `/api/admin/content/courses/${courseId}/publish-pending`, { versionIds: klar.newVersions.items.map((i) => i.versionId) });
-  noter("gammel fane", { status: gammelFane.status, error: gammelFane.json.error });
-  expect([gammelFane.status, gammelFane.json.error]).toEqual([409, "client_outdated"]);
 
   // Et annet sett enn det kurset har: 409, ingenting publisert.
   const feilSett = await api("POST", `/api/admin/content/courses/${courseId}/draft/publish`, { loaded: { expectedRevision: klar.contentRevision }, versionIds: [] });

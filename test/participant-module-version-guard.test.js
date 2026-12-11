@@ -4,13 +4,14 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 // #1140 etappe 1 (doc/design/PLAN_1140_E1.md): hvilken versjon av en modul en deltaker får, avgjøres ETT sted.
-//   - #1140 etappe 3a (doc/design/PLAN_1140_E3.md, punkt 1): ÉN SKRIVER, ÉN LESER. `CourseModuleRequirement.shownModuleMajor`
-//     skrives bare av `setShownModuleMajor` og leses bare av `findShownModuleMajors`, begge i moduleVersioning.ts.
+//   - #1140 etappe 3a (doc/design/PLAN_1140_E3.md, punkt 1): ÉN LESER, FÅ SKRIVERE, ALLE I moduleVersioning.ts.
+//     `CourseModuleRequirement.shownModuleMajor` leses bare av `findShownModuleMajors`. Fra 2.211.0 (#1140 3d) skrives feltet
+//     bare i tre funksjoner: `setShownModuleMajor` (rader som finnes), og i selve innsettingen i `syncModuleRequirements` og
+//     `raiseModuleRequirementInCourse` (nye rader; da kan 3e gjøre feltet påkrevd uten at en gammel container får feil).
 //   - `findShownModuleMajors` kalles fra participantModuleVersion.ts (regelen) og, i moduleVersioning.ts, fra filteret for mindre
 //     versjoner (`filterCoursesOnModuleLine`), arven ved «Dupliser kurs» (`syncModuleRequirements`) og (3b) kursbyggerens
 //     oppslag av vist og nyeste hovedversjon (`findCourseModuleMajors`). `setShownModuleMajor` kalles fra
-//     `syncModuleRequirements`, `raiseModuleRequirementInCourse` og (3b) «Ta i bruk» (`adoptModuleMajorsInCourse`). Nye kallere
-//     står her med vilje.
+//     `raiseModuleRequirementInCourse` og (3b) «Ta i bruk» (`adoptModuleMajorsInCourse`). Nye kallere står her med vilje.
 //   - Deltakerflyten henter modulens versjon bare gjennom to steder: moduleService.ts (lista og enkeltoppslaget, som sender
 //     svaret gjennom `withShownVersions`) og submissionService.ts (`versionToSubmitOn`). En ny kaller av de rå oppslagene
 //     ville gitt deltakeren modulens nyeste uansett hva kurset viser.
@@ -40,6 +41,27 @@ function fnText(text, name) {
   return text.slice(start, next < 0 ? undefined : next);
 }
 
+/** Teksten uten kommentarer: en kommentar som nevner feltet, er ingen skriving. */
+const withoutComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+
+/**
+ * Fila delt i biter, én per funksjon eller konstant på toppnivå (også de som ikke eksporteres), fra deklarasjonen til neste.
+ * Svarer med [navn, kode uten kommentarer].
+ */
+function topLevelChunks(text) {
+  const starts = [...text.matchAll(/^(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|const\s+(\w+)\s*=)/gm)];
+  return starts.map((match, i) => [match[1] ?? match[2], withoutComments(text.slice(match.index, starts[i + 1]?.index))]);
+}
+
+/** Bitene som både skriver en kravrad og nevner `shownModuleMajor` i koden. */
+function writersOfShownField(text) {
+  const write = /courseModuleRequirement\s*\.\s*(create|createMany|update|updateMany|upsert)\(/;
+  return topLevelChunks(text)
+    .filter(([, code]) => write.test(code) && /\bshownModuleMajor\b/.test(code))
+    .map(([name]) => name)
+    .sort();
+}
+
 /** Funksjonene i fila som kaller `callee(`, utenom den selv. */
 function callersIn(text, callee) {
   return [...text.matchAll(/export async function (\w+)\(/g)]
@@ -49,20 +71,21 @@ function callersIn(text, callee) {
 }
 
 describe("#1140: vakt for hvilken modulversjon en deltaker får", () => {
-  it("bare moduleVersioning.ts leser og skriver feltet `shownModuleMajor`: én skriver, én leser", () => {
+  it("bare moduleVersioning.ts leser og skriver feltet `shownModuleMajor`: én leser, tre skrivere", () => {
     // participantModuleVersion.ts bruker radene døra gir (regelen), men spør aldri databasen om feltet selv.
     expect(filesWith(/\bshownModuleMajor\b/)).toEqual(["modules/adminContent/moduleVersioning.ts", "modules/module/participantModuleVersion.ts"]);
     expect(textOf("modules/module/participantModuleVersion.ts")).not.toMatch(/courseModuleRequirement\s*\./);
     const text = textOf("modules/adminContent/moduleVersioning.ts");
-    // KONTROLL: vakta finner leseren og skriveren.
+    // KONTROLL: vakta finner leseren og de tre skriverne, og hver av dem setter feltet.
     expect(fnText(text, "findShownModuleMajors")).toMatch(/shownModuleMajor: \{ not: null \}/);
     expect(fnText(text, "setShownModuleMajor")).toMatch(/data: \{ shownModuleMajor: major \}/);
-    // Bare skriveren nevner feltet i en skriving av kravet.
+    expect(fnText(text, "raiseModuleRequirementInCourse")).toMatch(/createMany\(\{\s*data: \[\{[^\]]*shownModuleMajor: major[^\]]*\]/);
+    expect(fnText(text, "syncModuleRequirements")).toMatch(/data\.push\(\{[^)]*shownModuleMajor:/);
     const writes = [...text.matchAll(/courseModuleRequirement\s*\.\s*(create|createMany|update|updateMany|upsert)\(([\s\S]*?)\);/g)];
     expect(writes.length, "kontroll: vakta ser skrivingene").toBeGreaterThanOrEqual(4);
-    const writersOfField = writes.filter((write) => /shownModuleMajor/.test(write[2]));
-    expect(writersOfField).toHaveLength(1);
-    expect(fnText(text, "setShownModuleMajor")).toContain(writersOfField[0][0]);
+    // 2.211.0 (#1140 3d): bare disse tre bitene av fila både skriver en kravrad og nevner feltet. En ny skriving av feltet et annet
+    // sted i fila (også i en funksjon som ikke eksporteres) gir en fjerde.
+    expect(writersOfShownField(text)).toEqual(["raiseModuleRequirementInCourse", "setShownModuleMajor", "syncModuleRequirements"]);
     // Bare leseren spør databasen etter feltet (`select`/`where` med feltet står bare der).
     const queries = [...text.matchAll(/courseModuleRequirement\s*\.\s*(findMany|findFirst|findUnique|count|groupBy)\(([\s\S]*?)\);/g)];
     expect(queries.filter((query) => /shownModuleMajor/.test(query[2]))).toHaveLength(1);
@@ -72,7 +95,7 @@ describe("#1140: vakt for hvilken modulversjon en deltaker får", () => {
   it("kallerne av skriveren og leseren er de som står her", () => {
     const text = textOf("modules/adminContent/moduleVersioning.ts");
     expect(filesWith(/\bsetShownModuleMajor\(/)).toEqual(["modules/adminContent/moduleVersioning.ts"]);
-    expect(callersIn(text, "setShownModuleMajor")).toEqual(["adoptModuleMajorsInCourse", "raiseModuleRequirementInCourse", "syncModuleRequirements"]);
+    expect(callersIn(text, "setShownModuleMajor")).toEqual(["adoptModuleMajorsInCourse", "raiseModuleRequirementInCourse"]);
     expect(filesWith(/\bfindShownModuleMajors\(/)).toEqual(["modules/adminContent/moduleVersioning.ts", "modules/module/participantModuleVersion.ts"]);
     // 2.210.0 (#1140 3c): utvalget for e-posten til kurseierne (`filterCoursesBehindModuleMajor`) og merket i kurslista
     // (`countModulesBehindPerCourse`) leser den viste her, som kursbyggerens rader.
@@ -89,6 +112,20 @@ describe("#1140: vakt for hvilken modulversjon en deltaker får", () => {
     const text = "export async function a() { b(); }\nexport async function b() { return 1; }\nexport async function c() { return 2; }\n";
     expect(callersIn(text, "b")).toEqual(["a"]);
     expect(fnText(text, "c")).toContain("return 2");
+  });
+
+  it("KONTROLLCASE: `writersOfShownField` ser en skriving i en hjelper som ikke eksporteres, og ikke en kommentar", () => {
+    const text = [
+      "export async function a(locked) { await locked.courseModuleRequirement.updateMany({ data: { minModuleMajor: 1 } }); }",
+      "/** `shownModuleMajor` nevnt i en kommentar, i biten til `a` */",
+      "async function hjelper(locked) { await locked.courseModuleRequirement.updateMany({ data: { shownModuleMajor: 2 } }); }",
+      "export async function b(locked) { await locked.courseModuleRequirement.deleteMany({}); }",
+      "export async function c(locked) {",
+      "  // shownModuleMajor",
+      "  await locked.courseModuleRequirement.createMany({ data: [] });",
+      "}",
+    ].join("\n");
+    expect(writersOfShownField(text)).toEqual(["hjelper"]);
   });
 
   it("modullista og enkeltoppslaget går gjennom `withShownVersions`", () => {

@@ -18,7 +18,7 @@ import { courseRevision, withRevision } from "./support/courseRevision.js";
 //   4. GET  …/:courseId                kursdetaljen («Dette går ut med kurset»)   `course.newVersions.items[].title`
 //   5. GET  …/draft                    utkastet (versjonsdialogen)                 `draft.newVersions.items|leftOut[].title`
 //   6. POST …/draft/publish            422 course_pending_blocked (sperredialogen) `details.items[].title`
-//   7. GET  …/pending-versions         (gammel rute til 3d)                        `items|notOwnedItems[].title`
+// (Den sjuende, `GET …/pending-versions`, ble fjernet i 2.211.0, #1140 3d.)
 
 const RUN = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
 const T = (text: string) => ({ "en-GB": text, nb: text, nn: text });
@@ -151,7 +151,7 @@ describe("2.210.1: modul- og seksjonsnavn i «Publiser kurs» (kaskaden) på les
 });
 
 describe("2.210.1: modulnavn i kursets «Publiser» (nye versjoner) på leserens språk", () => {
-  it("kursdetaljen, utkastet (også det som står igjen), sperren 422 og den gamle `pending-versions` gir leserens språk", async () => {
+  it("kursdetaljen, utkastet (også det som står igjen) og sperren 422 gir leserens språk", async () => {
     const author = smo();
     const colleague = smo();
     const ownName = tag("egen publisert");
@@ -177,12 +177,6 @@ describe("2.210.1: modulnavn i kursets «Publiser» (nye versjoner) på leserens
       expect(detail.status, show(detail.body)).toBe(200);
       expect(titleOf(detail.body.course.newVersions?.items, own.moduleId), `kursdetaljen, ${locale}`).toBe(`${p} ${ownName}`);
       expect(titleOf(detail.body.course.newVersions?.leftOut, theirs.moduleId), `kursdetaljen, står igjen, ${locale}`).toBe(`${p} ${theirName}`);
-
-      // 7. Den gamle ruta (til 3d).
-      const pending = await request(app).get(`${C}/${courseId}/pending-versions`).set(as);
-      expect(pending.status, show(pending.body)).toBe(200);
-      expect(titleOf(pending.body.items, own.moduleId), `pending-versions, ${locale}`).toBe(`${p} ${ownName}`);
-      expect(titleOf(pending.body.notOwnedItems, theirs.moduleId), `pending-versions, andres, ${locale}`).toBe(`${p} ${theirName}`);
     }
 
     // Et utkast med den uferdige nye modulen.

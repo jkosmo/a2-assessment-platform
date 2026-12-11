@@ -19,7 +19,7 @@ import { arkiverKurs } from "./arkiver.js";
 //      `course_publish_blocked_by_items` ved sending; kollegaens seksjon `staysHidden`. Klientens 422-vei: modulen går over til
 //      kollegaen mens dialogen står åpen.
 //   6. Bare en kollegas seksjon er upublisert: kurset publiseres rett, seksjonen er skjult, og deltakeren fullfører uten den.
-//   7. En gammel fane som kaller `publish-pending` eller `publish-pending-versioned`, får 409 `client_outdated`.
+//   7. (Tatt ut i 2.211.0: rutene `publish-pending` og `publish-pending-versioned` er fjernet.)
 //   8. Kurs med kursbevis og svaret hoved: kurset går til x+1.0, og en ny egen modul i settet blir 1.0.
 //   9. De sperrede dialogene på nb, nn og en-GB, på 390 og 360 px: skjermbilder, og ingenting flyter ut vannrett.
 //
@@ -693,17 +693,7 @@ test("6. bare en kollegas seksjon er upublisert: kurset publiseres rett, seksjon
   expect(bevis.map((b) => b.current)).toEqual([true]);
 });
 
-test("7. en gammel fane som kaller publish-pending eller publish-pending-versioned, får 409 client_outdated", async () => {
-  test.setTimeout(120_000);
-  test.skip(!tilstand3.kurs, "punkt 3 laget ikke kurset");
-  const før = await versjonAv(tilstand3.kurs);
-  for (const rute of ["publish-pending", "publish-pending-versioned"]) {
-    const svar = await api("POST", `${kurssti(tilstand3.kurs)}/${rute}`, { versionIds: [] });
-    noter(`7: ${rute}`, { status: svar.status, error: svar.json.error });
-    expect([svar.status, svar.json.error]).toEqual([409, "client_outdated"]);
-  }
-  expect(await versjonAv(tilstand3.kurs)).toBe(før);
-});
+// 7. (2.211.0, #1140 3d) er tatt ut: `publish-pending` og `publish-pending-versioned` er fjernet, ikke lenger `409 client_outdated`.
 
 test("8. kurs med kursbevis og svaret hoved: kurset går til x+1.0, og en ny egen modul i settet blir 1.0", async ({ page }) => {
   test.setTimeout(420_000);

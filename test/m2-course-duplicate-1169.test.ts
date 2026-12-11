@@ -178,7 +178,8 @@ describe("#1169 skive 4b — «Dupliser kurs»", () => {
     const kilde = await createCourseRow({
       items: { create: [{ itemType: "MODULE", moduleId: versjonert, sortOrder: 0 }, { itemType: "MODULE", moduleId: uten, sortOrder: 1 }] },
     });
-    await prisma.courseModuleRequirement.create({ data: { courseId: kilde, moduleId: versjonert, minModuleMajor: 1 } });
+    // Viser v3 (det tilbakefyllingen ga en slik rad: den aktive), men krever v1.
+    await prisma.courseModuleRequirement.create({ data: { courseId: kilde, moduleId: versjonert, minModuleMajor: 1, shownModuleMajor: 3 } });
 
     const res = await request(app).post(`${C}/${kilde}/duplicate`).set(OTHER);
     expect(res.status, show(res)).toBe(201);

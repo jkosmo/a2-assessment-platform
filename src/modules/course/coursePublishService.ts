@@ -7,7 +7,6 @@ import { publishModuleVersion } from "../adminContent/adminContentCommands.js";
 import { createCourseRepository } from "./courseRepository.js";
 import { evaluateModulePublishGate, flattenStoredLocalized } from "../adminContent/modulePublishGate.js";
 import { listManageableContentIds } from "../content/contentOwnershipService.js";
-import { countCurrentModulePasses } from "./moduleCredit.js";
 import type { DbTransactionClient } from "../../db/transaction.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import {
@@ -15,12 +14,9 @@ import {
   applyMinorVersionToCoursesContaining,
   countCertificateHolders,
   countMajorVersionRecipients,
-  findAffectedCourses,
   findMinorVersionReach,
   isCourseEverPublished,
   resolveCourseVersionKind,
-  withVersionChoiceRights,
-  type AffectedCourse,
   type CourseVersionBump,
   type CourseVersionChoice,
 } from "./courseVersioning.js";
@@ -667,23 +663,10 @@ export async function publishCourseCascade(
 }
 
 // ---------------------------------------------------------------------------
-// 2.101.0: publiser alle nye versjoner i et kurs på én gang.
-//
-// Produkteier, 2026-10-25: «Ved import av kurs blir nye versjoner av moduler importert som under
-// arbeid, så må man manuelt inn i hver modul og publisere. Vi trenger et samlet spørsmål om å
-// publisere alle, [og] spørsmålet om "Er dette en revisjon" der svar gis samlet for alle moduler.»
-//
-// Kaskaden over dekker bare elementer som ALDRI er publisert. En kursoppdatering (#1095) legger en
-// nyere versjon på elementer som er levende — de er «publisert» for kaskaden og kom aldri med.
-//
-// Reglene:
-//   - Alt eller ingenting, som kaskaden (#734): mangler ett element et språk, publiseres ingenting.
-//     Ellers kan en ny test stå bak den gamle seksjonen den prøver.
-//   - Bare elementer forfatteren eier. Et kurs kan inneholde andres moduler og seksjoner (#903);
-//     dem publiserer eieren. De listes for seg og stopper ikke resten.
-//   - Revisjonsspørsmålet (#997) er borte (2026-11-08). Avkrysningen gir 409; «Publiser nye versjoner» spør per kurs (5a-3).
-//   - Fasiten er det forfatteren så: klienten sender versjonene fra dialogen, og har settet endret
-//     seg i mellomtiden, publiseres ingenting (409).
+// Nye versjoner som ligger klar i et kurs (2.101.0, produkteier 2026-10-25). Kaskaden over dekker bare elementer som ALDRI er
+// publisert; en kursoppdatering (#1095) legger en nyere versjon på elementer som er levende. Fra #1140 etappe 3b går de ut med
+// kurset (under). Reglene som står: alt eller ingenting (#734), bare forfatterens egne (#903), og fasiten er settet forfatteren så
+// (409 når det har endret seg).
 // ---------------------------------------------------------------------------
 
 export type CoursePendingItem = {
@@ -700,109 +683,14 @@ export type CoursePendingItem = {
   passedCount: number;
 };
 
-export type CoursePendingVersions = {
-  courseId: string;
-  /** Pending items the actor may publish. */
-  items: CoursePendingItem[];
-  /** Pending items owned by someone else; not published from here. */
-  notOwnedItems: Array<{ type: "MODULE" | "SECTION"; id: string; title: string | null }>;
-  /** True when every item in `items` can be published. */
-  publishable: boolean;
-  /** Sum of `passedCount` over `items`. */
-  passedTotal: number;
-  /** How many modules in `items` someone has passed. */
-  modulesWithPasses: number;
-  /** #934 skive 3: kursets versjon nå, og hvor mange som har kursbevis for den nåværende hovedversjonen.
-   *  Dialogen spør «mindre eller hovedversjon?» bare når kurset er publisert og tallet er over null.
-   *  #934 skive 4b: og hvor mange en hovedversjon sender e-post til. */
-  course: CourseVersionFacts;
-  /** #934 skive 5a-3: kursene `publish-pending-versioned` vil ha svar for. */
-  affectedCourses: AffectedCourse[];
-};
-
 export type PendingVersionsActor = { userId: string; roles: string[] };
-
-export async function getCoursePendingVersions(
-  courseId: string,
-  actor: PendingVersionsActor,
-  reader: PublishReader = prisma,
-  locale?: SupportedLocale,
-): Promise<CoursePendingVersions> {
-  const courseRepository = createCourseRepository(reader);
-  const course = await reader.course.findUnique({
-    where: { id: courseId },
-    select: { id: true, publishedAt: true, versionMajor: true, versionMinor: true },
-  });
-  if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
-
-  const courseItems = await courseRepository.findAllCourseItems(courseId);
-  const moduleIds = courseItems.flatMap((item) => (item.itemType === "MODULE" && item.moduleId ? [item.moduleId] : []));
-  const sectionIds = courseItems.flatMap((item) => (item.itemType === "SECTION" && item.sectionId ? [item.sectionId] : []));
-  const [ownedModules, ownedSections] = await Promise.all([
-    listManageableContentIds({ contentType: "MODULE", contentIds: moduleIds, actorUserId: actor.userId, roles: actor.roles, reader }),
-    listManageableContentIds({ contentType: "SECTION", contentIds: sectionIds, actorUserId: actor.userId, roles: actor.roles, reader }),
-  ]);
-
-  const items: CoursePendingItem[] = [];
-  const notOwnedItems: CoursePendingVersions["notOwnedItems"] = [];
-  for (const item of courseItems) {
-    if (item.itemType === "MODULE" && item.moduleId) {
-      const evaluation = await evaluateModule(item.moduleId, reader, locale);
-      if (!evaluation.pending) continue;
-      if (!ownedModules.has(item.moduleId)) {
-        notOwnedItems.push({ type: "MODULE", id: item.moduleId, title: evaluation.title });
-        continue;
-      }
-      // #1192 punkt 1: de som har bestått modulen nå (gjeldende pass på modulnivå), ikke `CertificationStatus`.
-      const passedCount = await countCurrentModulePasses(reader, item.moduleId);
-      items.push({
-        type: "MODULE",
-        id: item.moduleId,
-        title: evaluation.title,
-        versionId: evaluation.latestVersionId,
-        isNew: evaluation.unpublished,
-        publishable: evaluation.publishable,
-        blockers: evaluation.blockers,
-        passedCount,
-      });
-    } else if (item.itemType === "SECTION" && item.sectionId) {
-      const evaluation = await evaluateSection(item.sectionId, reader, locale);
-      if (!evaluation.pending) continue;
-      if (!ownedSections.has(item.sectionId)) {
-        notOwnedItems.push({ type: "SECTION", id: item.sectionId, title: evaluation.title });
-        continue;
-      }
-      items.push({
-        type: "SECTION",
-        id: item.sectionId,
-        title: evaluation.title,
-        versionId: evaluation.latestVersionId,
-        isNew: evaluation.unpublished,
-        publishable: evaluation.publishable,
-        blockers: evaluation.blockers,
-        passedCount: 0,
-      });
-    }
-  }
-
-  return {
-    courseId,
-    items,
-    notOwnedItems,
-    publishable: items.every((item) => item.publishable),
-    passedTotal: items.reduce((sum, item) => sum + item.passedCount, 0),
-    modulesWithPasses: items.filter((item) => item.passedCount > 0).length,
-    course: await courseVersionFacts(reader, course),
-    affectedCourses: await withVersionChoiceRights(reader, await findAffectedCourses(reader, itemRefs(items)), actor),
-  };
-}
 
 // ---------------------------------------------------------------------------
 // #1140 etappe 3b (doc/design/PLAN_1140_E3.md, punkt 4): nye versjoner går ut med kurset.
 //
-// «Publiser nye versjoner» som eget steg er borte (`publishCoursePendingVersions` og `publishCoursePendingVersioned` er fjernet;
-// rutene svarer `409 client_outdated` til 3d). Nye versjoner av eget innhold går ut med kursets «Publiser» (`publishCourseEdition`)
-// og med «Publiser kurs» (kaskaden). Settet regnes ut her, ETT sted, av forhåndsvisningene og av publiseringen under låsen.
+// «Publiser nye versjoner» som eget steg er borte (3b), og rutene og lesingen bak den ble fjernet i 2.211.0 (3d). Nye versjoner av
+// eget innhold går ut med kursets «Publiser» (`publishCourseEdition`) og med «Publiser kurs» (kaskaden). Settet regnes ut her, ETT
+// sted, av forhåndsvisningene og av publiseringen under låsen.
 // ---------------------------------------------------------------------------
 
 /** Et element med en ny versjon som IKKE går ut med kurset, og hvorfor. */

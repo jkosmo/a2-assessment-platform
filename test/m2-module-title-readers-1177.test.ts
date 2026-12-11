@@ -67,12 +67,17 @@ async function moduleWithVersions(name: string, numbers: Array<[number, number]>
   return { moduleId: module.id, base, ids, nb: (n: number) => `${base} V${n}` };
 }
 
-async function courseWith(moduleId: string, shown?: number) {
+/**
+ * Et kurs med modulen. `shown` utelatt: modulens høyeste publiserte hovedversjon (det tilbakefyllingen i 3a ga, og det en ny rad
+ * får). `null` er det ulåste tilfellet (en rad fra en gammel container under utrullingen). 3e: fjernes når feltet er påkrevd.
+ */
+async function courseWith(moduleId: string, shown?: number | null) {
+  const newest = (await prisma.moduleVersion.aggregate({ where: { moduleId, publishedAt: { not: null } }, _max: { versionMajor: true } }))._max.versionMajor;
   const course = await prisma.course.create({
     data: {
       title: J(tag("kurs")), enrollmentPolicy: "OPEN", publishedAt: new Date(),
       items: { create: [{ itemType: "MODULE", moduleId, sortOrder: 0 }] },
-      moduleRequirements: { create: [{ moduleId, minModuleMajor: 1, shownModuleMajor: shown ?? null }] },
+      moduleRequirements: { create: [{ moduleId, minModuleMajor: 1, shownModuleMajor: shown === undefined ? (newest ?? 1) : shown }] },
     },
     select: { id: true },
   });
@@ -126,7 +131,7 @@ describe("#1177 skive 2: deltakerne ser tittelen i versjonen", () => {
     expect((detail.body.course.modules as Array<{ moduleId: string; title: string }>).find((x) => x.moduleId === m.moduleId)?.title).toBe(m.nb(1));
 
     // KONTROLL: et kurs uten lås viser den aktive (v2).
-    const open = await courseWith(m.moduleId);
+    const open = await courseWith(m.moduleId, null); // 3e: fjernes når feltet er påkrevd
     const openDetail = await request(app).get(`/api/courses/${open}`).set(headers);
     expect((openDetail.body.course.items as Array<{ moduleId?: string; title: string }>).find((x) => x.moduleId === m.moduleId)?.title).toBe(m.nb(2));
   });
