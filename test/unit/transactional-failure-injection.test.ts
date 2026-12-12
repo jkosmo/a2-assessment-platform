@@ -65,11 +65,10 @@ vi.mock("../../src/db/prisma.js", () => ({
 // #934 skive 5a-1: låsene er SQL; her går de rett gjennom den falske transaksjonen.
 vi.mock("../../src/db/contentLock.js", () => import("../support/contentLockThroughTransaction.js"));
 
-// #1140 etappe 1: ingen kurs har låst en hovedversjon i disse testene, så versjonen er modulens aktive.
+// #1140 etappe 1: deltakeren har modulen i ingen kurs i disse testene, så versjonen er modulens aktive.
 vi.mock("../../src/modules/module/participantModuleVersion.js", () => ({
-  prepareShownMajorScope: vi.fn(async () => null),
+  prepareShownMajorScope: vi.fn(async () => []),
   findVersionToSubmitOn: vi.fn(async (_client: unknown, _moduleId: string, active: unknown) => active),
-  ShownMajorScopeOutdatedError: class extends Error {},
 }));
 
 vi.mock("../../src/modules/submission/submissionRepository.js", () => ({

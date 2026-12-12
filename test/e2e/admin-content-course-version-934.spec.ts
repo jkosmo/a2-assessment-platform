@@ -262,51 +262,5 @@ test.describe("#934 skive 3 — «Publiser kurs» spør for kurset når nytt inn
   });
 });
 
-test.describe("#934 skive 3 — «Publiser nye versjoner» spør for kurset", () => {
-  const pending = (courseInfo: Record<string, unknown>) => ({
-    courseId: "course-1",
-    items: [{ type: "SECTION", id: "sec-1", title: "Kilder", versionId: "sec-1-v2", isNew: false, publishable: true, blockers: [], passedCount: 0 }],
-    notOwnedItems: [],
-    publishable: true,
-    passedTotal: 0,
-    modulesWithPasses: 0,
-    course: courseInfo,
-  });
-
-  async function setup(page: Page, courseInfo: Record<string, unknown>) {
-    await mockCommonApis(page, { courses: [course() as never], libraryModules: [] });
-    await page.addInitScript(() => { try { localStorage.setItem("participant.locale", "nb"); } catch { /* ignore */ } });
-    await page.route("**/api/admin/content/courses/course-1/pending-versions", (route: Route) =>
-      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(pending(courseInfo)) }));
-    const sent: Array<Record<string, unknown>> = [];
-    await page.route("**/api/admin/content/courses/course-1/publish-pending", async (route: Route) => {
-      sent.push(route.request().postDataJSON() as Record<string, unknown>);
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ publishedItems: [{ type: "SECTION", id: "sec-1" }], version: null }) });
-    });
-    await page.goto(`${COURSE}?publishPending=1`);
-    await expect(page.locator("#pendingPublishDialog")).toBeVisible();
-    return sent;
-  }
-
-  test("kursbevis finnes: valget vises, mindre er standard, hovedversjon sendes når den er valgt", async ({ page }) => {
-    const sent = await setup(page, { published: true, versionMajor: 3, versionMinor: 1, certificateHolders: 5 });
-    const block = page.locator("#pendingPublishVersion");
-    await expect(block).toBeVisible();
-    await expect(block).toContainText("Hva slags endring er dette for kurset?");
-    await expect(block).toContainText("5 deltakere har kursbevis for versjon 3.");
-    await expect(block.locator('input[value="minor"]')).toBeChecked();
-    await block.locator('input[value="major"]').check();
-    await expect(block.locator("[data-version-consequence]")).toContainText("Dette skjer med versjon 4.0:");
-    await page.locator("#pendingPublishConfirmBtn").click();
-    await expect.poll(() => sent.length).toBe(1);
-    expect(sent[0]).toEqual({ versionIds: ["sec-1-v2"], courseVersion: "major" });
-  });
-
-  test("ingen kursbevis: ikke noe valg, og ikke noe svar i kallet", async ({ page }) => {
-    const sent = await setup(page, { published: true, versionMajor: 1, versionMinor: 0, certificateHolders: 0 });
-    await expect(page.locator("#pendingPublishVersion")).toBeHidden();
-    await page.locator("#pendingPublishConfirmBtn").click();
-    await expect.poll(() => sent.length).toBe(1);
-    expect(sent[0]).toEqual({ versionIds: ["sec-1-v2"] });
-  });
-});
+// #1140 etappe 3b: «Publiser nye versjoner» er ikke et eget steg lenger. Versjonsspørsmålet for nye versjoner i kursets ene
+// «Publiser» står i test/e2e/admin-content-course-adopt-1140-e3b.spec.ts.

@@ -7,9 +7,13 @@ import { vent } from "./pace.js";
 import { arkiverKurs } from "./arkiver.js";
 
 // 2.101.0 mot UTRULLET stage, med ekte API og ekte klient:
-//   - etter «Oppdater dette kurset» ligger den nye versjonen klar, kurssiden spør straks, og «Publiser
-//     alle» publiserer den (API og dialog);
+//   - etter «Oppdater dette kurset» ligger den nye versjonen klar, og den går ut med kursets «Publiser» (API og dialog);
 //   - moduloversikten husker filteret når man kommer tilbake.
+//
+// 2.208.0 (#1140 etappe 3b): «Publiser nye versjoner» / «Publiser alle» og `?publishPending=1` er borte. Kurssiden spør ikke lenger
+// straks etter importen; meldingen sier at de nye versjonene går ut med «Publiser», og knappen «Publiser» i kursets hode tar dem
+// med (`POST …/draft/publish` med `versionIds`, også uten utkast). De gamle rutene `publish-pending*` er fjernet (2.211.0, #1140 3d).
+// Testen måler det samme som før (den nye versjonen ligger klar etter importen, og ett trykk publiserer den), gjennom den nye flyten.
 //
 // Ikke prøvd her: revisjonsspørsmålet med beståtte og e-posten. Det krever en deltaker som har bestått,
 // og et varsel til en ekte adresse — det dekkes av integrasjonstesten (outbox-raden og teksten).
@@ -104,11 +108,19 @@ async function levendeTekst(courseId: string) {
   return { publishedAt: item.section.audit.publishedAt as string | null, nb: item.section.bodyMarkdown.nb as string };
 }
 
-test("versjonen er minst 2.107.0", async () => {
-  noter("versjon", await forventMinstVersjon(BASE, "2.107.0"));
+test("versjonen er minst 2.208.0", async () => {
+  noter("versjon", await forventMinstVersjon(BASE, "2.208.0"));
 });
 
-test("API: oppdateringen legger ny versjon klar; pending-versions viser den; publish-pending publiserer", async () => {
+/** Kursets nye versjoner slik kursdetaljen viser dem (2.208.0: `newVersions`, det «Publiser» tar med), og kursets teller. */
+async function nyeVersjoner(courseId: string) {
+  const detalj = await api("GET", `/api/admin/content/courses/${courseId}`);
+  expect(detalj.status, detalj.tekst.slice(0, 300)).toBe(200);
+  return { newVersions: nyeFra(detalj.json.course.newVersions), contentRevision: detalj.json.course.contentRevision as number };
+}
+const nyeFra = (nye: any) => ({ items: (nye?.items ?? []) as Array<{ type: string; id: string; versionId: string; isNew: boolean; publishable: boolean }>, publishable: nye?.publishable as boolean | undefined });
+
+test("API: oppdateringen legger ny versjon klar; kursdetaljen viser den; kursets «Publiser» publiserer den", async () => {
   // Rundt femten kall med pause mellom hvert (pace.js), mot en app som kan ha startet nettopp: 45 s holdt
   // ikke rett etter deployen av 2.101.1 (besto på andre forsøk).
   test.setTimeout(150_000);
@@ -116,27 +128,34 @@ test("API: oppdateringen legger ny versjon klar; pending-versions viser den; pub
   const svar = await api("POST", "/api/admin/content/courses/import", { payload: fil, mode: "updateExisting", targetId: courseId });
   expect(svar.status, svar.tekst.slice(0, 400)).toBe(201);
 
-  const klar = await api("GET", `/api/admin/content/courses/${courseId}/pending-versions`);
-  expect(klar.status, klar.tekst.slice(0, 300)).toBe(200);
-  noter("ligger klar", { items: klar.json.items.length, passedTotal: klar.json.passedTotal });
-  expect(klar.json.items).toHaveLength(1);
-  expect(klar.json.items[0]).toMatchObject({ type: "SECTION", id: sectionId, isNew: false, publishable: true });
-  expect(klar.json.passedTotal).toBe(0);
+  const klar = await nyeVersjoner(courseId);
+  noter("ligger klar", { items: klar.newVersions.items.length, publishable: klar.newVersions.publishable });
+  expect(klar.newVersions.items).toHaveLength(1);
+  expect(klar.newVersions.items[0]).toMatchObject({ type: "SECTION", id: sectionId, isNew: false, publishable: true });
+  // Importen publiserer ingenting av seg selv.
+  // Eksportfila har den nyeste versjonen også før den er publisert (kjent mangel, etappe 4); `publishedAt` sier om den er ute.
+  expect((await levendeTekst(courseId)).publishedAt, "importen skal ikke publisere noe av seg selv").toBeNull();
 
-  const feilSett = await api("POST", `/api/admin/content/courses/${courseId}/publish-pending`, { versionIds: [] });
-  noter("feil sett", feilSett.status);
-  expect(feilSett.status).toBe(409);
+  // Et annet sett enn det kurset har: 409, ingenting publisert.
+  const feilSett = await api("POST", `/api/admin/content/courses/${courseId}/draft/publish`, { loaded: { expectedRevision: klar.contentRevision }, versionIds: [] });
+  noter("feil sett", { status: feilSett.status, error: feilSett.json.error });
+  expect([feilSett.status, feilSett.json.error]).toEqual([409, "pending_versions_changed"]);
+  expect((await levendeTekst(courseId)).publishedAt).toBeNull();
 
-  const publisert = await api("POST", `/api/admin/content/courses/${courseId}/publish-pending`, { versionIds: klar.json.items.map((i: { versionId: string }) => i.versionId) });
-  noter("publiser alle", publisert.status);
+  const publisert = await api("POST", `/api/admin/content/courses/${courseId}/draft/publish`, {
+    loaded: { expectedRevision: klar.contentRevision },
+    versionIds: klar.newVersions.items.map((i) => i.versionId),
+  });
+  noter("publiser", { status: publisert.status, publishedItems: publisert.json.publishedItems });
   expect(publisert.status, publisert.tekst.slice(0, 300)).toBe(200);
   const etter = await levendeTekst(courseId);
   expect(etter.publishedAt).not.toBeNull();
   expect(etter.nb).toContain("Andre versjon — api");
-  expect((await api("GET", `/api/admin/content/courses/${courseId}/pending-versions`)).json.items).toEqual([]);
+  expect((await nyeVersjoner(courseId)).newVersions.items).toEqual([]);
 });
 
-test("klienten: etter «Oppdater dette kurset» spør kurssiden, og «Publiser alle» publiserer", async ({ page }) => {
+test("klienten: etter «Oppdater dette kurset» sier meldingen at versjonen går ut med «Publiser», og «Publiser» publiserer den", async ({ page }) => {
+  test.setTimeout(180_000);
   const { courseId, fil } = await kursMedJustertFil("ui");
   await forberedSide(page);
   await page.setViewportSize({ width: 1280, height: 844 });
@@ -146,17 +165,25 @@ test("klienten: etter «Oppdater dette kurset» spør kurssiden, og «Publiser a
   await expect(page.locator("#courseImportChoiceDialog")).toBeVisible({ timeout: 45000 });
   await page.locator("#courseImportUpdateBtn").click();
 
-  const dialog = page.locator("#pendingPublishDialog");
+  await expect(page).toHaveURL(new RegExp(`/admin-content/courses/${courseId}$`), { timeout: 60000 });
+  await expect(page.locator(".toast", { hasText: "De nye versjonene går ut når du trykker «Publiser» i kurset." }).first()).toBeVisible({ timeout: 45000 });
+  // Ingen dialog åpnes av seg selv, og ingenting er publisert ennå.
+  await expect(page.locator("#cascadePublishDialog")).toBeHidden();
+  expect((await levendeTekst(courseId)).publishedAt, "importen skal ikke publisere noe av seg selv").toBeNull();
+
+  const publiser = page.locator('.form-page-actions [data-action="publish-draft"]');
+  await expect(publiser).toHaveText("Publiser", { timeout: 45000 });
+  await publiser.click();
+  const dialog = page.locator("#cascadePublishDialog");
   await expect(dialog).toBeVisible({ timeout: 45000 });
-  await expect(page).toHaveURL(new RegExp(`/admin-content/courses/${courseId}$`));
-  await expect(page.locator("#pendingPublishTitle")).toHaveText("Publisere de nye versjonene?");
-  await expect(page.locator("#pendingPublishList")).toContainText(`Stage-test 2.101 del ui ${stempel}`);
-  await expect(page.locator("#pendingPublishRevision")).toBeHidden();
-  noter("dialog etter import", "vist");
-  await page.locator("#pendingPublishConfirmBtn").click();
+  await expect(page.locator("#cascadePublishTitle")).toHaveText("Publisere endringene?");
+  await expect(dialog).toContainText("Dette går ut med kurset:");
+  await expect(dialog.locator("[data-new-version-item]")).toContainText(`Stage-test 2.101 del ui ${stempel}`);
+  noter("dialog etter «Publiser»", "vist");
+  await page.locator("#cascadePublishConfirmBtn").click();
   await expect(dialog).toBeHidden({ timeout: 45000 });
-  await expect(page.locator(".toast__message").last()).toContainText("1 nye versjon(er) er publisert", { timeout: 45000 });
-  await expect(page.locator('[data-action="publish-pending"]')).toHaveCount(0, { timeout: 45000 });
+  await expect(page.locator(".toast__message", { hasText: "Endringene er publisert." }).first()).toBeVisible({ timeout: 45000 });
+  await expect(publiser).toHaveCount(0, { timeout: 45000 });
 
   const etter = await levendeTekst(courseId);
   noter("publisert fra dialogen", etter.publishedAt !== null);

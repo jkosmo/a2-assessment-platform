@@ -159,6 +159,8 @@
       .combobox-option .form-row-badge { margin-right: 6px; vertical-align: 1px; }
       .combobox-option[data-item-type="SECTION"] .form-row-badge { background: #d6e4ff; color: #1d4ed8; }
       .combobox-empty { padding: 8px 12px; font-size: 13px; color: var(--color-meta); font-style: italic; }
+      /* #1171: moduler som matcher søket, men ikke er publisert. Ikke et valg. */
+      .combobox-hint { padding: 8px 12px; font-size: 13px; color: var(--color-meta); border-top: 1px solid var(--color-border-soft); }
 
       /* ── Form actions ────────────────────────────────────────────────────── */
       .form-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
@@ -197,7 +199,7 @@
       .course-theme-option:has(input:checked) { border-color: var(--color-primary); background: var(--color-primary-tint); font-weight: 600; }
       .course-theme-option input { width: 18px; height: 18px; margin: 0; accent-color: var(--color-primary); }
       /* #934 skive 3: «Hva slags endring er dette?». Valget bor i shared.css, siden modulsiden bruker det også (5b). */
-      #courseVersionDialog, #pendingPublishDialog.is-versioned { max-width: min(620px, calc(100vw - 24px)); }
+      #courseVersionDialog { max-width: min(620px, calc(100vw - 24px)); }
       /* #1140 etappe 2: linja under merket når kurset har et utkast. Den står i tilstandslinja (flex), men alltid på egen
          linje etter «Alt lagret»/«Ulagrede endringer» (order), og brekker på en smal skjerm. */
       .course-draft-line, .course-draft-notice {
@@ -214,6 +216,9 @@
       /* Et element i utkastet som ikke kan publiseres: grunnen på egen linje i raden. */
       .form-row.is-blocked { flex-wrap: wrap; border-color: #f5c0bb; background: #fdf0ef; }
       .form-row-note { flex-basis: 100%; font-size: 12px; font-weight: 600; color: var(--color-error); }
+      /* #1192 punkt 4: en merknad som ikke stopper publiseringen (upublisert seksjon): egen linje, varselfarge, ingen rød ramme. */
+      .form-row.has-note { flex-wrap: wrap; }
+      .form-row.has-note .form-row-note { font-weight: 400; color: var(--color-warning); }
       /* #1150 skive 2b: det åpnede, arkiverte kurset — linja (`.course-archived-notice`) og sperren (`.course-archived-lock`)
          står i shared.css, felles med modul og seksjon (#1151 skive 3c). */
       /* #1150 skive 2b: dialogene for «Arkiver» og «Gjenopprett». Dialogen er aldri høyere enn skjermen (nettleserens egen
@@ -315,32 +320,14 @@
       </div>
     </dialog>
 
-    <!-- 2.101.0: publish every new version in the course at once, with ONE answer to «is this a
-         revision?» for all its modules. Opens by itself after «Oppdater dette kurset». -->
-    <dialog id="pendingPublishDialog" aria-labelledby="pendingPublishTitle">
-      <h2 class="dialog-title" id="pendingPublishTitle"></h2>
-      <p class="dialog-text" id="pendingPublishText"></p>
-      <div id="pendingPublishList" class="cascade-publish-list-wrap"></div>
-      <p class="dialog-text small" id="pendingPublishNotOwned" hidden></p>
-      <div id="pendingPublishRevision" hidden>
-        <p class="dialog-text"><strong id="pendingPublishRevisionHeading"></strong><br><span id="pendingPublishRevisionBody"></span></p>
-      </div>
-      <!-- #934 skive 3: mindre eller hovedversjon for kurset — bare når kurset er publisert og noen har kursbevis. -->
-      <div id="pendingPublishVersion" hidden></div>
-      <div class="dialog-actions">
-        <button type="button" id="pendingPublishConfirmBtn" class="btn btn-primary"></button>
-        <button type="button" id="pendingPublishKeepBtn" class="btn btn-primary" hidden></button>
-        <button type="button" id="pendingPublishSupersedeBtn" class="btn btn-secondary" hidden></button>
-        <button type="button" class="dialog-cancel" id="pendingPublishCancelBtn"></button>
-      </div>
-    </dialog>
-
     <!-- #934 skive 3: «Hva slags endring er dette?» når innholdet i et publisert kurs med kursbevis lagres.
          Standard er mindre versjon; hovedversjon krever et bevisst valg. -->
     <dialog id="courseVersionDialog" aria-labelledby="courseVersionTitle">
       <h2 class="dialog-title" id="courseVersionTitle"></h2>
       <p class="dialog-text" id="courseVersionText"></p>
-      <!-- #1164: «Publiser utkastet» spør om versjonen og sier hvem som ser kurset etterpå, i samme dialog. -->
+      <!-- #1140 etappe 3b: de nye versjonene som går ut med kursets «Publiser». -->
+      <div id="courseVersionList" class="cascade-publish-list-wrap" hidden></div>
+      <!-- #1164: «Publiser» spør om versjonen og sier hvem som ser kurset etterpå, i samme dialog. -->
       <div id="courseVersionAudience" class="publish-audience" hidden></div>
       <div id="courseVersionChoiceHost"></div>
       <div class="dialog-actions">

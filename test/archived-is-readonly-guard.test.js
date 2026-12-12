@@ -80,6 +80,18 @@ const EXPECTED = new Map([
   ...each(by(`${AC}#updateModuleTitle`), [`${AR}#updateModuleTitle module.update`, 1]),
   // Detaljene skrives bare av lagringen (`composeModuleVersion`), som alltid ender i `createModuleVersion` i samme transaksjon.
   ...each(by(`${AC}#createModuleVersionLocked`), [`${AR}#updateModuleDetails module.update`, 1]),
+  // #1179: «Forkast utkast» sletter utkastets versjoner, merker kriteriene bare utkastet brukte, og husker nummeret. Kommandoen
+  // holder vakta (et arkivert element er skrivebeskyttet; ingen unntak som kursets forkasting).
+  ...each(by(`${AC}#discardModuleDraft`),
+    [`${AR}#discardModuleDraftVersions moduleVersion.deleteMany`, 1],
+    [`${AR}#discardModuleDraftVersions rubricVersion.updateMany`, 1],
+    [`${AR}#discardModuleDraftVersions module.update`, 1]),
+  // #1179: seksjonens «Forkast utkast» (vakta i `loadSectionForDraft`, som kommandoen kaller først).
+  ...each(by(`${SC}#loadSectionForDraft`),
+    [`${SC}#discardSectionDraft courseSectionVersion.deleteMany`, 1],
+    [`${SC}#discardSectionDraft courseSection.update`, 1]),
+  // #1177 skive 3: «Døp om» skriver navnet i utkastet (samme vakt som omdøpingen).
+  ...each(by(`${AC}#updateModuleTitle`), [`${AR}#updateDraftModuleVersionTitle moduleVersion.updateMany`, 1]),
   // #1152: skriveren sletter modulen med versjonene, flervalgsspørsmålene og -settene, kriteriene og ledetekstene (FK-rekkefølge).
   // #1152 skive 4a-2: den indre funksjonen (`…InTx`) vurderer og sletter; knappen og kaskaden kaller den.
   // #1152 skive 4b: reglene er `moduleDeleteRules`, som både «Slett» (`checkModuleDelete`) og lista over arkiverte
@@ -106,6 +118,10 @@ const EXPECTED = new Map([
   ),
   ...each(unntak(VERSJONENE_A), [`${MV}#raiseModuleRequirementInCourse courseModuleRequirement.createMany`, 1], [`${MV}#raiseModuleRequirementInCourse courseModuleRequirement.updateMany`, 1]),
   ...each(by(`${CC}#claimRevisionForItemWrite`, `${CV}#claimCourseRevision`), [`${MV}#syncModuleRequirements courseModuleRequirement.createMany`, 1], [`${MV}#syncModuleRequirements courseModuleRequirement.deleteMany`, 1]),
+  // #1140 etappe 3a: skriveren av hovedversjonen kurset viser, for rader som finnes. Kalles fra `raiseModuleRequirementInCourse`
+  // (kursets versjon, VERSJONENE_A) og «Ta i bruk» (`adoptModuleMajorsInCourse`, fra elementskrivingen). Nye rader får feltet i
+  // innsettingen over (2.211.0, #1140 3d). Vakt for kallerne: test/participant-module-version-guard.test.js.
+  ...each(unntak(`${VERSJONENE_A}. Skriveren arver regelen fra de to kallerne`), [`${MV}#setShownModuleMajor courseModuleRequirement.updateMany`, 1]),
 
   // ── Import ──
   ...each(by(`${CI}#appendInactiveSectionVersion`), [`${CI}#appendInactiveSectionVersion courseSection.update`, 1], [`${CI}#appendInactiveSectionVersion courseSectionVersion.create`, 1], [`${CI}#appendInactiveSectionVersion sectionAsset.create`, 1]),
@@ -134,8 +150,8 @@ const EXPECTED = new Map([
   ...each(unntak(GJENOPPRETTING), [`${SC}#restoreSection courseSection.update`, 1], [`${SC}#restoreSectionWithCourse courseSection.update`, 1]),
 
   // ── Kurs ──
-  ...each(by(`${CV}#claimCourseRevision`), [`${CV}#claimCourseRevision course.updateMany`, 2], [`${CC}#updateCourse course.update`, 1]),
-  ...each(by(`${CC}#claimRevisionForItemWrite`, `${CV}#claimCourseRevision`), [`${CC}#writeCourseItems course.update`, 1], [`${CC}#writeCourseItems courseItem.createMany`, 1], [`${CC}#writeCourseItems courseItem.deleteMany`, 1]),
+  ...each(by(`${CV}#claimCourseRevision`), [`${CV}#claimCourseRevision course.updateMany`, 2], [`${CC}#writeCourseEditionFields course.update`, 1]),
+  ...each(by(`${CC}#claimRevisionForItemWrite`, `${CV}#claimCourseRevision`), [`${CC}#writeCourseItemRows course.update`, 1], [`${CC}#writeCourseItemRows courseItem.createMany`, 1], [`${CC}#writeCourseItemRows courseItem.deleteMany`, 1]),
   ...each(by(`${CC}#claimRevisionForItemWrite`), [`${CC}#setCourseModules course.update`, 1], [`${CC}#setCourseModules courseItem.createMany`, 1], [`${CC}#setCourseModules courseItem.deleteMany`, 1]),
   ...each(by(`${CC}#publishCourse`), [`${CC}#publishCourse course.update`, 1], ["modules/course/courseSlug.ts#assignCourseSlugIfMissing course.update", 1]),
   ...each(by(`${CC}#unpublishCourse`), [`${CC}#unpublishCourse course.update`, 1]),
@@ -145,8 +161,9 @@ const EXPECTED = new Map([
   ...each(unntak(NY), [`${CC}#createCourse course.create`, 1]),
   // Temaene: fra `updateCourse` (vakt i claimCourseRevision) og `createCourse` (nytt kurs).
   ...each(by(`${CV}#claimCourseRevision`), ["modules/course/courseThemeService.ts#setCourseThemes courseThemeAssignment.createMany", 1], ["modules/course/courseThemeService.ts#setCourseThemes courseThemeAssignment.deleteMany", 1]),
-  ...each(by(`${CD}#saveCourseDraft`), [`${CD}#saveCourseDraft courseDraft.create`, 1], [`${CD}#saveCourseDraft courseDraft.update`, 1]),
-  ...each(by(`${CD}#publishCourseDraft`), [`${CD}#publishCourseDraft courseDraft.delete`, 1]),
+  // 2.192.0: lagringen står i den låste varianten («Døp om» kaller den under sin egen lås); `saveCourseDraft` pakker den inn.
+  ...each(by(`${CD}#saveCourseDraftLocked`), [`${CD}#saveCourseDraftLocked courseDraft.create`, 1], [`${CD}#saveCourseDraftLocked courseDraft.update`, 1]),
+  ...each(by(`${CD}#claimCourseEditionForPublish`), [`${CD}#deletePublishedCourseDraft courseDraft.delete`, 1]),
   ...each(unntak("«Forkast utkast»: veien ut for et utkast, også på et arkivert kurs (courseDraft.ts)"), [`${CD}#discardCourseDraft courseDraft.delete`, 1]),
   ...each(unntak(`${ARKIVERING}: kursets utkast forkastes når kurset arkiveres`), [`${CD}#discardCourseDraftOnArchive courseDraft.delete`, 1]),
   ...each(unntak(VERSJONENE_A), [`${CV}#applyCourseVersionChange course.update`, 2], [`${CV}#applyCourseVersionChange courseVersion.create`, 1], [`${CV}#applyCourseVersionChange courseVersion.upsert`, 1]),
@@ -158,7 +175,7 @@ const EXPECTED = new Map([
   // (står over), som holder «slett krever arkivert» hver for seg.
 
   // ── Vedlikehold ──
-  ...each(unntak(VEDLIKEHOLD), [`${LT}#collapseDuplicatedLocalizedTitles course.update`, 2], [`${LT}#collapseDuplicatedLocalizedTitles courseSection.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles module.update`, 1]),
+  ...each(unntak(VEDLIKEHOLD), [`${LT}#collapseDuplicatedLocalizedTitles course.update`, 2], [`${LT}#collapseDuplicatedLocalizedTitles courseSection.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles module.update`, 1], [`${LT}#collapseDuplicatedLocalizedTitles moduleVersion.update`, 1], ["modules/content/moduleVersionTextRefill.ts#refillModuleVersionText moduleVersion.updateMany", 1]),
 ]);
 
 function walk(dir) {
@@ -323,7 +340,7 @@ describe("#1151: hvert skrivested til et kurs, en modul eller en seksjon har vak
       "modules/adminContent/contentImportService.ts#appendInactiveSectionVersion courseSectionVersion.create",
       "modules/adminContent/contentImportService.ts#persistStagedSection sectionAsset.create",
       "modules/adminContent/moduleVersioning.ts#numberModuleHistory moduleVersion.update",
-      "modules/course/courseCommands.ts#writeCourseItems courseItem.createMany",
+      "modules/course/courseCommands.ts#writeCourseItemRows courseItem.createMany",
     ]) expect(found.counts.has(key), key).toBe(true);
   });
 

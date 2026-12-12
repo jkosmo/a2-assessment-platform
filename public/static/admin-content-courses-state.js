@@ -55,9 +55,10 @@ export function deriveCourseListRows(courses, { localizeTitle, formatDate }) {
  * forsvant fra lenken — den rendres inne i `renderModuleList()`, som trenger hele kursflaten for å
  * kjøre. Trukket ut hit er den ett kall og én påstand.
  *
- * ⚠️ OG OPPHAVET ER IKKE PYNT HER. Kalleren åpner lenken med `target="_blank"`. I en fersk fane
- * finnes ingen nettleserhistorikk, så appens egen «Tilbake» er det ENESTE som finnes — uten
- * `returnTo` står forfatteren i en blindvei.
+ * ⚠️ OG OPPHAVET ER IKKE PYNT HER. #1170: lenken åpnes i samme fane, og elementet går tilbake med
+ * `history.back()` når kurset ligger rett under (return-to.js). Men en lenke åpnet i ny fane
+ * (Ctrl-klikk), et bokmerke eller en kopiert adresse har ingen historikk å gå tilbake i, og da er
+ * `returnTo` det ENESTE som fører forfatteren tilbake til kurset.
  */
 export function buildCourseItemHref(item, courseId) {
   const base = item?.type === "SECTION"

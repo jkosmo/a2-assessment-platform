@@ -7,6 +7,7 @@ import { checkAndIssueCourseCompletions, checkAndIssueCourseCompletionsForSectio
 import { deliverCourseMajorVersionNotice } from "../course/courseMajorVersionEmail.js";
 import { deliverCourseAssignmentDigest } from "../course/courseAssignmentNotice.js";
 import { deliverWeeklyDigest } from "../weeklyDigest/weeklyDigestJob.js";
+import { deliverModuleMajorNotice } from "../course/moduleMajorNotice.js";
 import type { SupportedLocale } from "../../i18n/locale.js";
 
 // #795-followup: race a delivery against a wall-clock deadline so a hung handler (e.g. an ACS email call
@@ -58,6 +59,11 @@ export const OUTBOX_EVENT_TYPES = {
   // `course_completion_check` med `sectionId`: der ville `moduleId` vært udefinert og matchet alle publiserte kurs. En gammel worker
   // under utrullingen kjenner den ikke og gir opp etter fem forsøk; avstemmingen når «Mine kurs» åpnes, tar beviset da.
   sectionReadCompletionCheck: "section_read_completion_check",
+  // #1140 etappe 3c: «en modul i kurset ditt har fått en ny hovedversjon», til kursets eiere. Én hendelse per rad i
+  // `ModuleMajorNotice`; bare jobben i workeren legger dem inn (moduleMajorNotice.ts), én om gangen med god avstand. En gammel
+  // worker under utrullingen kjenner ikke typen og gir opp etter fem forsøk; raden blir stående i `queued`, og jobben legger den
+  // tilbake til `waiting` etter seks timer (`lost_event`), så den sendes av den nye.
+  moduleMajorNotice: "module_major_notice",
 } as const;
 
 type AssessmentNotificationPayload = {
@@ -109,6 +115,9 @@ export type CourseAssignmentDigestPayload = { batchId: string; userId: string };
 /** #1139: radens id i `WeeklyDigest`. Behandleren leser resten og sjekker alt på nytt rett før sending. */
 export type WeeklyDigestPayload = { digestId: string };
 
+/** #1140 etappe 3c: radens id i `ModuleMajorNotice`. Behandleren leser resten og sjekker alt på nytt rett før sending. */
+export type ModuleMajorNoticePayload = { noticeId: string };
+
 export type OutboxEnqueueInput = (
   | { type: typeof OUTBOX_EVENT_TYPES.assessmentNotification; payload: AssessmentNotificationPayload }
   | { type: typeof OUTBOX_EVENT_TYPES.assessmentUnderReviewNotification; payload: AssessmentUnderReviewNotificationPayload }
@@ -119,6 +128,7 @@ export type OutboxEnqueueInput = (
   | { type: typeof OUTBOX_EVENT_TYPES.courseMajorVersionNotification; payload: CourseMajorVersionNotificationPayload }
   | { type: typeof OUTBOX_EVENT_TYPES.courseAssignmentDigest; payload: CourseAssignmentDigestPayload }
   | { type: typeof OUTBOX_EVENT_TYPES.weeklyDigest; payload: WeeklyDigestPayload }
+  | { type: typeof OUTBOX_EVENT_TYPES.moduleMajorNotice; payload: ModuleMajorNoticePayload }
 ) & {
   // #934 skive 4b: når hendelsen tidligst kan leveres. Utelatt: med én gang. E-postene om ny hovedversjon spres
   // utover med denne (om lag 20 i minuttet).
@@ -219,6 +229,7 @@ export const SENDS_TO_A_PERSON: ReadonlySet<string> = new Set<string>([
   OUTBOX_EVENT_TYPES.courseMajorVersionNotification,
   OUTBOX_EVENT_TYPES.courseAssignmentDigest,
   OUTBOX_EVENT_TYPES.weeklyDigest,
+  OUTBOX_EVENT_TYPES.moduleMajorNotice,
 ]);
 
 // Deliver one event by dispatching on its type. Both handlers are idempotent (completion checks whether
@@ -311,6 +322,13 @@ export async function deliverOutboxEvent(event: { type: string; payloadJson: str
     // Som #1142: behandleren eier radens tilstand, kaster ved en sikker feil og gir opp av seg selv ved en som kan ha gått.
     const lastAttempt = event.attempts !== undefined && event.maxAttempts !== undefined && event.attempts + 1 >= event.maxAttempts;
     await deliverWeeklyDigest(p.digestId, { lastAttempt });
+    return;
+  }
+  if (event.type === OUTBOX_EVENT_TYPES.moduleMajorNotice) {
+    const p = JSON.parse(event.payloadJson) as ModuleMajorNoticePayload;
+    // Som 4b: behandleren eier radens tilstand, kaster ved en sikker feil og gir opp av seg selv ved en som kan ha gått.
+    const lastAttempt = event.attempts !== undefined && event.maxAttempts !== undefined && event.attempts + 1 >= event.maxAttempts;
+    await deliverModuleMajorNotice(p.noticeId, { lastAttempt });
     return;
   }
   throw new Error(`Unknown outbox event type: ${event.type}`);

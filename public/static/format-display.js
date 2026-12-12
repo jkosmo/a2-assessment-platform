@@ -9,10 +9,17 @@
 // Each host file owns its OWN mutable `currentLocale`, so this is a factory: pass a locale GETTER
 // that is read lazily at call time. That keeps every call site unchanged — `formatNumber(value)` /
 // `formatNumber(value, maxFractionDigits)` — while the formatting logic lives in one place.
+// 2.210.1: språkkoden Intl skal få. Chromium kjenner ikke «nn» (heller ikke «nn-NO») og faller tilbake til amerikansk: «Dec 11, 2026»,
+// «1,234.5». Norsk dato og tall skrives likt på bokmål og nynorsk, så nynorsk formateres som bokmål (som `formatRetentionDate` i
+// content-status-badge.js). Node kjenner «nn», så en test i Node eller jsdom ser ikke feilen; e2e gjør det.
+export function intlLocale(locale) {
+  return locale === "nn" ? "nb" : locale;
+}
+
 export function createNumberFormatter(getLocale, placeholder = "-") {
   return function formatNumber(value, maxFractionDigits = 2) {
     if (typeof value !== "number") return placeholder;
-    return new Intl.NumberFormat(getLocale(), {
+    return new Intl.NumberFormat(intlLocale(getLocale()), {
       minimumFractionDigits: 0,
       maximumFractionDigits: maxFractionDigits,
     }).format(value);
@@ -31,7 +38,7 @@ export function createDateTimeFormatter(getLocale, placeholder = "-") {
   return function formatDateTime(value) {
     if (!value) return placeholder;
     try {
-      return new Intl.DateTimeFormat(getLocale(), {
+      return new Intl.DateTimeFormat(intlLocale(getLocale()), {
         dateStyle: "medium",
         timeStyle: "short",
       }).format(new Date(value));
@@ -52,7 +59,7 @@ export function createDateTimeFormatter(getLocale, placeholder = "-") {
 export function createDateFormatter(getLocale, placeholder = "—") {
   return function formatDate(iso) {
     if (!iso) return placeholder;
-    return new Date(iso).toLocaleDateString(getLocale(), {
+    return new Date(iso).toLocaleDateString(intlLocale(getLocale()), {
       day: "numeric",
       month: "short",
       year: "numeric",

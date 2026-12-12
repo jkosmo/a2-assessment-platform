@@ -55,6 +55,8 @@ describe("calibration workspace service", () => {
     findModuleSummary.mockResolvedValue({
       id: "module-1",
       title: "Module One",
+      description: null,
+      versions: [],
     });
     findSubmissionsForWorkspace.mockResolvedValue([
       {
@@ -245,7 +247,7 @@ describe("calibration workspace service", () => {
   // har derfor én avgjort STRØKET og én ventende — hadde den ventende talt med, ville passRate
   // vært 0 i stedet for null, og flagget hadde fyrt.
   it("#948: en sak som venter på sensor teller verken som bestått eller strøket", async () => {
-    findModuleSummary.mockResolvedValue({ id: "module-1", title: "Module One" });
+    findModuleSummary.mockResolvedValue({ id: "module-1", title: "Module One", description: null, versions: [] });
     findPromptTemplateVersionsForBenchmarkAnchors.mockResolvedValue([]);
     findSubmissionsForWorkspace.mockResolvedValue([
       {
@@ -292,7 +294,7 @@ describe("calibration workspace service", () => {
   // Motprøven: en AVGJORT strøket sak skal fortsatt telle. Uten den ville «hopp over alt» også
   // vært grønt, og da hadde kalibreringen sluttet å måle noe som helst.
   it("#948: en avgjort strøket sak teller fortsatt som strøket", async () => {
-    findModuleSummary.mockResolvedValue({ id: "module-1", title: "Module One" });
+    findModuleSummary.mockResolvedValue({ id: "module-1", title: "Module One", description: null, versions: [] });
     findPromptTemplateVersionsForBenchmarkAnchors.mockResolvedValue([]);
     findSubmissionsForWorkspace.mockResolvedValue([
       {

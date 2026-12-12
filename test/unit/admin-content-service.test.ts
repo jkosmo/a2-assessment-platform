@@ -26,7 +26,8 @@ vi.mock("../../src/db/prisma.js", () => ({
   // #934 skive 4a: innholdslåsen tas med rå SQL først i transaksjonen (runContentWrite).
   // #1151: vakta mot arkivert leser modulen på transaksjonen.
   // #1152: slettingen spør også om lagrede kursutkast (kursets elementer og utkastene, her ingen).
-  prisma: { $transaction: vi.fn((cb: (tx: unknown) => unknown) => cb({ course: { findMany: async () => [] }, courseItem: { findMany: async () => [] }, courseDraft: { findMany: async () => [] }, module: { findUnique: async () => ({ archivedAt: null }) }, $executeRaw: async () => 0, $executeRawUnsafe: async () => 0 })) },
+  // #1140 etappe 3a: en annen versjon enn den aktive sjekkes mot linja (assertNotOlderMinorOfLine); her har den ikke nummer.
+  prisma: { $transaction: vi.fn((cb: (tx: unknown) => unknown) => cb({ course: { findMany: async () => [] }, courseItem: { findMany: async () => [] }, courseDraft: { findMany: async () => [] }, module: { findUnique: async () => ({ archivedAt: null }) }, moduleVersion: { findMany: async () => [], findUnique: async () => null }, $executeRaw: async () => 0, $executeRawUnsafe: async () => 0 })) },
 }));
 
 const adminContentRepositoryMock = {
@@ -38,6 +39,8 @@ const adminContentRepositoryMock = {
   findLatestPromptTemplateVersion,
   findLatestMcqSetVersion,
   findLatestModuleVersion,
+  // #1179: neste nummer leser det forkastede; ingenting er forkastet her.
+  findModuleDiscardedUpTo: async () => null,
   createRubricVersion: createRubricVersionRecord,
   createPromptTemplateVersion: createPromptTemplateVersionRecord,
   createMcqSetVersion: createMcqSetVersionRecord,

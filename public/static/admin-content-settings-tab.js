@@ -9,6 +9,7 @@
 // Kommentarene i kroppen er tatt med uendret fra skallet — de forklarer HVORFOR ting er som de er.
 
 import { escapeHtml } from "./html-escape.js";
+import { moduleRevisionFromBundle } from "./module-revision.js";
 import { apiFetch } from "/static/api-client.js";
 import { showToast } from "/static/toast.js";
 import { localizeValueForLocale } from "/static/admin-content-preview.js";
@@ -839,12 +840,16 @@ export function createSettingsTab(ctx) {
         // After the redraw, so the sync reads the cards that now exist. Add and Remove go through
         // here, and doing it from setState (round 3) read the DOM one redraw too early.
         syncSettingsCriteriaToDraft();
+        // #1193: Fjern og Legg til sender ingen input-hendelse, så hodet sa «Alt lagret» og lukking av fanen varslet ikke.
+        refreshModuleHeaderState();
       },
       onRegenerate: () => regenerateCriteriaFromTask(container, (newList) => {
         settingsCriteriaState = newList;
         container.innerHTML = buildCriteriaEditorHtml(settingsCriteriaState, t, tf);
         // After the redraw, not before: the DOM is what the sync reads.
         syncSettingsCriteriaToDraft();
+        // #1193: det samme for Generer på nytt.
+        refreshModuleHeaderState();
       }),
     });
   }
@@ -1530,7 +1535,8 @@ export function createSettingsTab(ctx) {
         method: "POST",
         // A lost response must not turn one Lagre into two versions on retry.
         headers: { "Idempotency-Key": `settings-${moduleId}-${Date.now()}` },
-        body: JSON.stringify(body),
+        // #1177 skive 3: det fanen lastet (409 `module_changed` når noen har lagret siden).
+        body: JSON.stringify({ ...(ctx.bundle?.module?.id === moduleId ? moduleRevisionFromBundle(ctx.bundle) : {}), ...body }),
       });
       await loadModule(moduleId);
       // The criteria the author typed are now the stored ones, so the panel state is discarded and

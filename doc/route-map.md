@@ -47,6 +47,15 @@ fills only the gaps. Same gate on the course cascade (`/admin-content/courses`) 
 auto-publish. No new route; the behaviour is on
 `POST .../module-versions/:id/publish`. See `doc/API_REFERENCE.md` → "Publish translation gate".
 
+**#1168 — «Arkiver» asks first (2.178.0 modules, 2.179.0 sections).** No new page. New read-only routes
+`GET /api/admin/content/modules/:moduleId/archive-preview` and `GET /api/admin/content/sections/:sectionId/archive-preview`
+(owner-guarded, the same rule as the block in `POST …/archive`); the library, the module page, the section list and the section
+editor show a page dialog instead of the browser's confirm. See `doc/API_REFERENCE.md` and `doc/FEATURE_SURFACE_MAP.md` §33d-2.
+2.181.0: `GET /api/admin/content/themes/:themeId/delete-preview` (administrator only) gives the theme's delete dialog a fresh
+count of all courses that lose the theme, archived ones separately. No new page.
+
+**#1140 etappe 3b — «Ta i bruk» and the course's one «Publiser» (2.208.0).** No new page or route. On `/admin-content/courses/:courseId` a module row can say «Ny hovedversjon tilgjengelig» with «Ta i bruk» / «Avbryt», and «Publiser utkastet» is «Publiser», also for a course without a draft that has new versions (`POST …/draft/publish` with `{ expectedRevision }`). «Publiser nye versjoner» and `?publishPending=1` are gone; `POST …/publish-pending` and `…/publish-pending-versioned` answered `409 client_outdated` until they were removed in 2.211.0 (#1140 3d), together with `GET …/pending-versions`. See `doc/API_REFERENCE.md` and `doc/COURSE_DRAFTS_GUIDE.md`.
+
 **#1140 etappe 2, skive 2c — the course builder saves a published course to a draft (2.157.0).** No new page. On `/admin-content/courses/:courseId` «Lagre» on a published course writes the draft; «Publiser utkastet» and «Forkast utkast» are new buttons; the course list shows «Publisert» + «Nyere utkast». Author guide: `doc/COURSE_DRAFTS_GUIDE.md`.
 
 **#1140 etappe 2, skive 2b — publish the draft (2.156.0).** No new page. New route `POST /api/admin/content/courses/:courseId/draft/publish`; `DELETE …/draft` now takes `?draftId=…&revision=…`.
@@ -58,7 +67,7 @@ auto-publish. No new route; the behaviour is on
 **#934 slice 5a-3 — versioned publishing (2.135.0).** No new page; the dialogs come in 5b. New routes behind the switch `module_pass_per_course`, `409 module_versioning_not_active` until it is on:
 `GET /api/admin/content/modules/:moduleId/module-versions/:moduleVersionId/publish-preview-versioned`,
 `POST /api/admin/content/modules/:moduleId/module-versions/:moduleVersionId/publish-versioned` and
-`POST /api/admin/content/courses/:courseId/publish-pending-versioned`. See `doc/API_REFERENCE.md`.
+`POST /api/admin/content/courses/:courseId/publish-pending-versioned` (removed in 2.211.0, #1140 3d). See `doc/API_REFERENCE.md`.
 
 **#896 S5 — version history.** **Innstillinger** lists the module's saved versions with a
 «Gjenopprett» action on each one that is not currently loaded. Restoring copies that version

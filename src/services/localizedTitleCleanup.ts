@@ -28,7 +28,8 @@ import { localizedTextCodec } from "../codecs/localizedTextCodec.js";
  * Idempotent: a second run finds nothing to collapse.
  */
 
-export type EntityKey = "module.title" | "courseSection.title" | "course.title" | "course.description";
+// #1177: modulens tittel står også i hver versjon; den ryddes på samme måte.
+export type EntityKey = "module.title" | "moduleVersion.title" | "courseSection.title" | "course.title" | "course.description";
 
 export type CleanupEntityResult = {
   scanned: number;
@@ -94,8 +95,9 @@ export async function collapseDuplicatedLocalizedTitles(
 ): Promise<CleanupResult> {
   const dryRun = options.dryRun !== false;
 
-  const [modules, sections, courses] = await Promise.all([
+  const [modules, moduleVersions, sections, courses] = await Promise.all([
     prisma.module.findMany({ select: { id: true, title: true } }),
+    prisma.moduleVersion.findMany({ where: { title: { not: null } }, select: { id: true, title: true } }),
     prisma.courseSection.findMany({ select: { id: true, title: true } }),
     prisma.course.findMany({ select: { id: true, title: true, description: true } }),
   ]);
@@ -104,6 +106,11 @@ export async function collapseDuplicatedLocalizedTitles(
     "module.title": await collapseRows(
       modules.map((m) => ({ id: m.id, value: m.title })),
       (id, title) => prisma.module.update({ where: { id }, data: { title } }),
+      dryRun,
+    ),
+    "moduleVersion.title": await collapseRows(
+      moduleVersions.map((v) => ({ id: v.id, value: v.title })),
+      (id, title) => prisma.moduleVersion.update({ where: { id }, data: { title } }),
       dryRun,
     ),
     "courseSection.title": await collapseRows(

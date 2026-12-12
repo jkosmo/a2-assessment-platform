@@ -2,7 +2,7 @@
 //
 // Et publisert kurs redigeres gjennom ETT utkast: det kursskjemaet lagrer, lagt ved siden av den publiserte utgaven. Ingenting
 // deltakerne ser, endres før utkastet publiseres. ALT som leser eller skriver `CourseDraft`, bor i denne fila (vakt:
-// test/course-draft-guard.test.js). Kursbyggerens ruter (routes/adminCourses.ts) er de eneste som viser et utkast; låsesjekken
+// test/course-draft-guard.test.js). Kursbyggerens ruter (routes/adminCourses.ts) viser et utkast, og kurseksporten gir det (#1140 4a); låsesjekken
 // under kalles fra `claimCourseRevision`.
 //
 // Ingen bryter (produkteier 2026-11-12: «er det ikke enklere at det standard er på? Vi har ingen bryter for lignende
@@ -21,6 +21,8 @@ import { AppError, ConflictError, NotFoundError } from "../../errors/AppError.js
 import { recordAuditEvent } from "../../services/auditService.js";
 import { auditActions, auditEntityTypes } from "../../observability/auditEvents.js";
 import { courseBodySchema, courseItemListSchema } from "./courseSchemas.js";
+import { localizedTextCodec, type LocalizedText } from "../../codecs/localizedTextCodec.js";
+import { sameLocalizedText } from "./courseVersioning.js";
 
 type DraftReader = Pick<DbTransactionClient, "courseDraft">;
 
@@ -85,6 +87,35 @@ export async function findCourseDraftItemLists(
     }
     return { courseId: row.courseId, courseTitle: row.course.title, items };
   });
+}
+
+/** Kursets egne felt, slik flettingen under trenger dem (raden fra databasen). */
+export type CourseEditionBase = {
+  title: string;
+  description: string | null;
+  certificationLevel: string | null;
+  enrollmentPolicy: string;
+  discussionsEnabled: boolean;
+  discussionOwnerNotifications: boolean;
+  sortOrder: number | null;
+};
+
+/**
+ * #1140 etappe 4a (planen, punkt 5): kursets felt slik utkastet gjør dem, flettet med kurset der utkastet har utelatt et felt («som
+ * publisert»). Uten utkast: kursets egne. Tekstene som lagret tekst (`localizedTextCodec.serialize`). Kursbyggeren
+ * (`courseDraftView`) og eksporten (`buildCourseExportEnvelope`) bruker denne, så de ikke kan vise to ulike kurs. Temaene er ikke
+ * med: `themeIds` i utkastet, ellers kursets (kalleren slår dem opp).
+ */
+export function courseEditionFields<C extends CourseEditionBase>(course: C, payload: CourseDraftPayload | null) {
+  return {
+    title: payload?.title ? localizedTextCodec.serialize(payload.title) : course.title,
+    description: payload?.description ? localizedTextCodec.serialize(payload.description) : course.description,
+    certificationLevel: payload?.certificationLevel ? localizedTextCodec.serialize(payload.certificationLevel) : course.certificationLevel,
+    enrollmentPolicy: (payload?.enrollmentPolicy ?? course.enrollmentPolicy) as C["enrollmentPolicy"],
+    discussionsEnabled: payload?.discussionsEnabled ?? course.discussionsEnabled,
+    discussionOwnerNotifications: payload?.discussionOwnerNotifications ?? course.discussionOwnerNotifications,
+    sortOrder: payload && payload.sortOrder !== undefined ? payload.sortOrder : course.sortOrder ?? null,
+  };
 }
 
 export type CourseDraftRow = {
@@ -152,6 +183,15 @@ export async function assertNoCourseDraftBlocksWrite(client: ContentWriteTx, cou
   if ((await findCourseDraft(client, courseId)) != null) throw courseHasDraftError(courseId);
 }
 
+/**
+ * #1140 etappe 4a: samme svar som låsen, FØR kursimporten regner ut planen sin. Fra 4a eksporteres et kurs med utkast fra utkastet,
+ * og en slik fil sammenlignet med kursets publiserte liste ga `origin_mismatch` eller `origin_stale` i stedet for det som faktisk er
+ * grunnen. Låsen over sjekker det samme på nytt under transaksjonen. Fra 4b skriver importen til utkastet, og denne fjernes.
+ */
+export async function assertCourseHasNoDraftBeforeImport(client: DraftReader, courseId: string): Promise<void> {
+  if ((await findCourseDraft(client, courseId)) != null) throw courseHasDraftError(courseId);
+}
+
 /** Utkastet fana lastet. `id` følger med telleren: et utkast som er forkastet og laget på nytt, starter på 1 igjen. */
 export type LoadedCourseDraft = { draftId: string; revision: number };
 
@@ -178,14 +218,21 @@ function assertIsLoadedDraft(courseId: string, existing: CourseDraftRow | null, 
  * elementene og temaene finnes og kan brukes, i samme transaksjon, så en feil kommer ved lagring og ikke først ved
  * publisering. Tellerne sjekkes først, som ved direkte lagring: en utdatert fane får vite at den er utdatert.
  */
-export async function saveCourseDraft(input: {
+export async function saveCourseDraft(input: SaveCourseDraftInput): Promise<CourseDraftRow> {
+  return runContentWrite((tx) => saveCourseDraftLocked(tx, input));
+}
+
+type SaveCourseDraftInput = {
   courseId: string;
   payload: unknown;
   loaded: LoadedCourseEdition;
   actorId?: string;
   checkUsable?: (tx: ContentWriteTx) => Promise<void>;
-}): Promise<CourseDraftRow> {
-  return runContentWrite(async (tx) => {
+};
+
+/** Som `saveCourseDraft`, i en transaksjon som alt holder innholdslåsen («Døp om»: lesingen, valget og skrivingen under én lås). */
+async function saveCourseDraftLocked(tx: ContentWriteTx, input: SaveCourseDraftInput): Promise<CourseDraftRow> {
+  {
     const course = await tx.course.findUnique({ where: { id: input.courseId }, select: { publishedAt: true, contentRevision: true } });
     if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
     // #1151: et arkivert kurs er avpublisert (I3), og svaret skal si at det er arkivert, ikke be om å publisere.
@@ -236,6 +283,79 @@ export async function saveCourseDraft(input: {
       tx,
     );
     return saved;
+  }
+}
+
+/**
+ * #1169 skive 4c: utkastets tittel per kurs, som lagret tekst (`localizedTextCodec.serialize`), for kurslista. Bare kurs der
+ * utkastet har en tittel og kan leses; et utkast som ikke kan leses, gir ingen (omdøpingen svarer da `course_draft_unreadable`).
+ */
+export async function findCourseDraftTitles(client: DraftReader, courseIds: readonly string[]): Promise<Map<string, string>> {
+  const titles = new Map<string, string>();
+  if (courseIds.length === 0) return titles;
+  const rows = await client.courseDraft.findMany({ where: { courseId: { in: [...courseIds] } }, select: DRAFT_SELECT });
+  for (const row of rows) {
+    try {
+      const payload = readCourseDraftPayload(row);
+      if (payload.title) titles.set(row.courseId, localizedTextCodec.serialize(payload.title));
+    } catch {
+      // Kan ikke leses: ingen tittel i lista.
+    }
+  }
+  return titles;
+}
+
+export type RenameCourseResult = { renamedIn: "draft" | "course" | "unchanged" };
+
+/**
+ * #1169 skive 4c (doc/design/PLAN_1169_4B_DUPLISER_KURS.md, § 6; produkteier 28.11.2026, DECISIONS punkt 8): «Døp om» i kurslista.
+ * Alt under ÉN innholdslås: lesingen, valget og skrivingen.
+ *   - Arbeidstittelen er utkastets tittel når et utkast finnes, ellers kursets. Er den ikke den lista viste (`expectedTitle`), har
+ *     noen endret navnet siden: `409 course_changed`, ingenting skrevet. Samme navn som nå: ingenting skrives (`unchanged`).
+ *   - Publisert kurs: navnet skrives i utkastet. Finnes et, får det ny tittel og resten står; ellers lages et med bare tittelen og
+ *     kursets elementer (`readItems`). Publiseres det, endres bare navnet.
+ *   - Ikke publisert: rett i kurset (`writeCourse`, ruta sender `updateCourse` med transaksjonen og telleren).
+ * Elementene sjekkes ikke her (ingen `checkUsable`): omdøpingen endrer ikke lista, og publiseringen sjekker alt på nytt.
+ */
+export async function renameCourse(input: {
+  courseId: string;
+  title: LocalizedText;
+  expectedTitle: string;
+  actorId?: string;
+  readItems: (tx: ContentWriteTx) => Promise<CourseDraftPayload["items"]>;
+  writeCourse: (tx: ContentWriteTx, title: string, expectedRevision: number) => Promise<unknown>;
+}): Promise<RenameCourseResult> {
+  return runContentWrite(async (tx) => {
+    const course = await tx.course.findUnique({ where: { id: input.courseId }, select: { title: true, publishedAt: true, contentRevision: true } });
+    if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
+    await assertNotArchived(tx, { type: "COURSE", id: input.courseId });
+    const existing = await findCourseDraft(tx, input.courseId);
+    const draftPayload = existing ? readCourseDraftPayload(existing) : null;
+    const workingTitle = draftPayload?.title ? localizedTextCodec.serialize(draftPayload.title) : course.title;
+    if (!sameLocalizedText(input.expectedTitle, workingTitle)) {
+      throw new ConflictError(
+        "course_changed",
+        "Someone else changed this course's name after you opened the list. Reload the list to see it; nothing was saved.",
+        { courseId: input.courseId },
+      );
+    }
+    const title = localizedTextCodec.serialize(input.title);
+    if (sameLocalizedText(title, workingTitle)) return { renamedIn: "unchanged" };
+
+    if (course.publishedAt == null) {
+      await input.writeCourse(tx, title, course.contentRevision);
+      return { renamedIn: "course" };
+    }
+    const payload = courseDraftPayloadSchema.parse(
+      draftPayload ? { ...draftPayload, title: input.title } : { title: input.title, items: await input.readItems(tx) },
+    );
+    await saveCourseDraftLocked(tx, {
+      courseId: input.courseId,
+      payload,
+      loaded: existing ? { draftId: existing.id, revision: existing.revision } : { expectedRevision: course.contentRevision },
+      actorId: input.actorId,
+    });
+    return { renamedIn: "draft" };
   });
 }
 
@@ -287,42 +407,55 @@ export async function discardCourseDraftOnArchive(tx: ContentWriteTx, courseId: 
 }
 
 /**
- * Publiserer utkastet: `apply` skriver det til kurset (ruta leser `payloadText` gjennom skjemaet og kaller `updateCourse`
- * med `publishingDraft`, det ene unntaket fra låsen), og raden slettes i SAMME transaksjon. Feiler noe, står både kurset
- * og utkastet som før. Krever et publisert kurs og utkastet fana lastet.
+ * #1140 etappe 3b: steg 1 i kursets «Publiser» (`publishCourseEdition`, courseEditionPublish.ts), under innholdslåsen som kalleren
+ * holder. Kurset må være publisert og ikke arkivert, og det fana lastet, må være det som ligger: utkastet (id og teller), eller
+ * kursets teller uten utkast. Svarer med utkastet, eller `null` når kurset ikke har noe (da publiseres bare nye versjoner).
+ * Feil: `409 course_draft_changed` (noen andre har lagret, publisert eller forkastet), `409 course_changed` (kurset uten utkast er
+ * lagret siden), `409 course_draft_requires_published`.
  */
-export async function publishCourseDraft<T>(input: {
-  courseId: string;
-  loaded: LoadedCourseDraft;
-  actorId?: string;
-  apply: (tx: ContentWriteTx, draft: CourseDraftRow) => Promise<T>;
-}): Promise<T> {
-  return runContentWrite(async (tx) => {
-    const course = await tx.course.findUnique({ where: { id: input.courseId }, select: { publishedAt: true } });
-    if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
-    // #1151: som ved lagring. (Arkiveringen forkaster utkastet, så dette gjelder bare et utkast fra før 2.159.0.)
-    await assertNotArchived(tx, { type: "COURSE", id: input.courseId });
-    const existing = await findCourseDraft(tx, input.courseId);
-    assertIsLoadedDraft(input.courseId, existing, input.loaded);
-    if (course.publishedAt == null) {
+export async function claimCourseEditionForPublish(tx: ContentWriteTx, courseId: string, loaded: LoadedCourseEdition): Promise<CourseDraftRow | null> {
+  const course = await tx.course.findUnique({ where: { id: courseId }, select: { publishedAt: true, contentRevision: true } });
+  if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
+  // #1151: som ved lagring. (Arkiveringen forkaster utkastet, så dette gjelder bare et utkast fra før 2.159.0.)
+  await assertNotArchived(tx, { type: "COURSE", id: courseId });
+  const existing = await findCourseDraft(tx, courseId);
+  if ("draftId" in loaded) {
+    assertIsLoadedDraft(courseId, existing, loaded);
+  } else {
+    // Skjemaet så ingen utkast. Finnes det ett nå, har noen andre laget det: det skal ikke publiseres usett.
+    if (existing) throw draftChangedError(courseId, { loadedDraftId: null, currentRevision: existing.revision });
+    if (course.contentRevision !== loaded.expectedRevision) {
       throw new ConflictError(
-        "course_draft_requires_published",
-        "The course is not published. Publish the course again, or discard the draft; nothing was published.",
-        { courseId: input.courseId },
+        "course_changed",
+        "Someone else saved this course after you opened it. Reload the page to see their changes; nothing was published.",
+        { expectedRevision: loaded.expectedRevision, currentRevision: course.contentRevision },
       );
     }
-    const result = await input.apply(tx, existing);
-    await tx.courseDraft.delete({ where: { id: existing.id } });
-    await recordAuditEvent(
-      {
-        entityType: auditEntityTypes.course,
-        entityId: input.courseId,
-        action: auditActions.course.draftPublished,
-        actorId: input.actorId,
-        metadata: { courseId: input.courseId, draftId: existing.id, revision: existing.revision },
-      },
-      tx,
+  }
+  if (course.publishedAt == null) {
+    throw new ConflictError(
+      "course_draft_requires_published",
+      "The course is not published. Publish the course again, or discard the draft; nothing was published.",
+      { courseId },
     );
-    return result;
-  });
+  }
+  return existing;
+}
+
+/**
+ * #1140 etappe 3b: siste steg i kursets «Publiser»: utkastet som nettopp er skrevet til kurset, slettes i SAMME transaksjon. Feiler
+ * noe før, står både kurset og utkastet som før. Bare `publishCourseEdition` kaller denne (test/course-draft-guard.test.js).
+ */
+export async function deletePublishedCourseDraft(tx: ContentWriteTx, draft: CourseDraftRow, actorId?: string): Promise<void> {
+  await tx.courseDraft.delete({ where: { id: draft.id } });
+  await recordAuditEvent(
+    {
+      entityType: auditEntityTypes.course,
+      entityId: draft.courseId,
+      action: auditActions.course.draftPublished,
+      actorId,
+      metadata: { courseId: draft.courseId, draftId: draft.id, revision: draft.revision },
+    },
+    tx,
+  );
 }

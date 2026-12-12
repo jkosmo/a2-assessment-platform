@@ -1,9 +1,11 @@
 import { ReviewStatus, AppealStatus } from "../../db/prismaRuntime.js";
 import type { SupportedLocale } from "../../i18n/locale.js";
 import { localizeContentText } from "../../i18n/content.js";
+import { publishedModuleTitle } from "../content/moduleTitle.js";
 import { reportingRepository } from "../../repositories/reportingRepository.js";
 import { buildAppealSlaSnapshot } from "../../modules/appeal/index.js";
-import { isCertificationPassed } from "../certification/index.js";
+import { prisma } from "../../db/prisma.js";
+import { findModuleStanding } from "../course/moduleCredit.js";
 import type {
   ReviewStatus as ReviewStatusType,
   AppealStatus as AppealStatusType,
@@ -87,7 +89,7 @@ export async function getManualReviewQueueReport(filters: ReportFilters, locale:
     createdAt: review.createdAt,
     reviewedAt: review.reviewedAt,
     moduleId: review.submission.module.id,
-    moduleTitle: localizeContentText(locale, review.submission.module.title) ?? review.submission.module.title,
+    moduleTitle: localizeContentText(locale, publishedModuleTitle(review.submission.module)) ?? publishedModuleTitle(review.submission.module),
     submissionId: review.submission.id,
     submissionStatus: review.submission.submissionStatus,
     participantEmail: review.submission.user.email,
@@ -132,7 +134,7 @@ export async function getAppealsReport(filters: ReportFilters, locale: Supported
     claimedAt: appeal.claimedAt,
     resolvedAt: appeal.resolvedAt,
     moduleId: appeal.submission.module.id,
-    moduleTitle: localizeContentText(locale, appeal.submission.module.title) ?? appeal.submission.module.title,
+    moduleTitle: localizeContentText(locale, publishedModuleTitle(appeal.submission.module)) ?? publishedModuleTitle(appeal.submission.module),
     submissionId: appeal.submission.id,
     participantEmail: appeal.submission.user.email,
     participantDepartment: appeal.submission.user.department,
@@ -167,25 +169,29 @@ export async function getCertificationStatusReport(filters: ReportFilters, local
     dateTo: filters.dateTo,
   });
 
+  // #1192 punkt 1 (produkteier 2026-11-24): statusen kommer fra `ModulePass` på modulnivå, samme regel som modulrapportene og
+  // kurset. `CertificationStatus` er bare utvalget (hvem som har et vedtak på modulen); den skrives fortsatt, men avgjør ikke
+  // lenger. Gjeldende pass: ACTIVE. Pass bare på en eldre hovedversjon: SUPERSEDED («må tas på nytt», som #997). Ingen pass:
+  // NOT_CERTIFIED — også for et bestått som er omgjort i en anke (raden sto før som ACTIVE, DESIGN_934 mangel 41).
+  const standing = await findModuleStanding(prisma, {
+    moduleIds: [...new Set(certifications.map((c) => c.module.id))],
+    userIds: [...new Set(certifications.map((c) => c.user.id))],
+  });
   const rows = certifications
     .map((certification): CertificationStatusRow => {
+      const now = standing.standing(certification.user.id, certification.module.id);
       return {
         certificationId: certification.id,
         userId: certification.user.id,
         participantEmail: certification.user.email,
         participantDepartment: certification.user.department,
         moduleId: certification.module.id,
-        moduleTitle: localizeContentText(locale, certification.module.title) ?? certification.module.title,
+        moduleTitle: localizeContentText(locale, publishedModuleTitle(certification.module)) ?? publishedModuleTitle(certification.module),
         latestDecisionId: certification.latestDecisionId,
-        // Historiske rader kan stå med DUE_SOON/DUE/EXPIRED. De talte som bestått den gang og teller
-        // som bestått nå — samme regel som kursbevisporten bruker, én kilde (`isCertificationPassed`).
-        status: isCertificationPassed(certification.status)
-          ? "ACTIVE"
-          // #997: modulen ble revidert etter at deltakeren besto — «må tas på nytt», ikke stryk.
-          : certification.status === "SUPERSEDED"
-            ? "SUPERSEDED"
-            : "NOT_CERTIFIED",
-        passedAt: certification.passedAt,
+        status: now === "PASSED" ? "ACTIVE" : now === "REVISED" ? "SUPERSEDED" : "NOT_CERTIFIED",
+        // QA 2.181.7: datoen følger statusen (passet som gir den), ikke `CertificationStatus`-raden. Før sto en som besto og så
+        // strøk, som ACTIVE uten dato (13 av 201 på stage), og et omgjort bestått som NOT_CERTIFIED med dato.
+        passedAt: standing.passedAt(certification.user.id, certification.module.id),
         updatedAt: certification.updatedAt,
       };
     })

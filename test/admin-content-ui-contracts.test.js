@@ -43,7 +43,8 @@ describe("admin content workspace UI contracts", () => {
     }
     expect(shellHtml).toContain('id="previewShows"');
     const shellJs = readFile("public/static/admin-content-shell.js");
-    expect(shellJs).toContain('import { createFormPage, formPageTexts } from "./form-page.js"');
+    // #1170: skallet henter også fanen-i-adressen-hjelperne derfra; det som måles, er at hodet er form-page sitt.
+    expect(shellJs).toMatch(/import \{ createFormPage, formPageTexts[^}]*\} from "\.\/form-page\.js"/);
     // Testgjennomgangen 2026-11 (avsnitt 5.3): krevde et linjeskift mellom `{` og `host:`. Formateringen er ikke det som måles.
     expect(shellJs).toMatch(/formPage = createFormPage\(\{\s*host: moduleFormHost/);
     // Lagre/Avbryt, «ulagret» og fanelinja er form-page sine — skallet har ingen egne.

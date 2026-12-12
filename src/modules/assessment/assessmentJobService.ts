@@ -28,6 +28,7 @@ import {
   processNextJob as runnerProcessNextJob,
   type AssessmentRunFence,
 } from "./AssessmentJobRunner.js";
+import { moduleVersionText } from "../content/moduleTitle.js";
 
 export { enqueueAssessmentJob } from "./AssessmentJobRunner.js";
 
@@ -138,7 +139,8 @@ async function runAssessment(
       mcqScaledScore,
       mcqPercentScore,
       assessmentPolicy: assessmentPolicyCodec.parse(submission.moduleVersion.assessmentPolicyJson),
-      moduleTitle: submission.moduleVersion.module.title,
+      // #1177 skive 2: tittelen i versjonen deltakeren leverte på.
+      moduleTitle: moduleVersionText(submission.moduleVersion, submission.moduleVersion.module).title,
       submissionLocale,
       submittedAt: submission.submittedAt,
       recipientEmail: submission.user.email,
@@ -271,7 +273,7 @@ async function runAssessment(
     assessmentPolicy: inputContext.assessmentPolicy,
     rubricMaxTotal: inputContext.rubricMaxTotal,
     rubricCriteriaIds: inputContext.rubricCriteriaIds,
-    moduleTitle: submission.moduleVersion.module.title,
+    moduleTitle: moduleVersionText(submission.moduleVersion, submission.moduleVersion.module).title,
     submissionLocale,
     submittedAt: submission.submittedAt,
     recipientEmail: submission.user.email,

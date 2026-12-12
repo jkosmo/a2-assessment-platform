@@ -1386,6 +1386,10 @@ eller det første). En som strøk og venter på sensor etter et nytt forsøk, st
 vurdering», ikke «ikke bestått». Alle forsøk vises i en egen kolonne «Forsøk». Feltnavnene i API og
 CSV (`totalSubmissions` osv.) er beholdt for ikke å brekke eksporter; betydningen er nå personer.
 
+**Erstattet 2026-11-24 (#1192 punkt 1):** personer telles fortsatt én gang, men utfallet er ståstedet: en gjeldende bestått står
+uansett hva senere forsøk ga, og et pass bare på en eldre hovedversjon er «Må ta ny versjon». Siste forsøk avgjør bare når det
+ikke finnes et gjeldende pass. Se «Fire avgjørelser fra kompleksitetsskanningen».
+
 ## Steg for steg, skriv selv og repetisjonskort (#1075, #1076, #1078): rammer i teksten (2026-10-19)
 
 Produkteier godkjente skissen («Ser fint ut»): alle tre er rammer i seksjonsteksten, som «tenk først»
@@ -1558,7 +1562,8 @@ til folk i en arkivert klasse.» Og: heller ikke tildele kurs til en arkivert kl
   kunne en deltaker mistet kurset og likevel fått e-post med lenke til en side som svarer 404. Med vilje litt videre enn kursdetaljens telling:
   en lesing teller også når seksjonen er endret i en senere hovedversjon, og en innlevering også når modulen er arkivert. Det
   deltakeren har gjort, skal ikke forsvinne. (`findStartedOrCompletedCourseIds`.)
-- **Fristen** regnes som før, den tidligste over alle klassene som gir kurset, også arkiverte.
+- **Fristen** regnes som før, den tidligste over alle klassene som gir kurset, også arkiverte. **Erstattet 2026-11-24 (#1192
+  punkt 3):** en arkivert klasse gir ikke frist lenger.
 - **En arkivert klasse tar ikke imot deltakere eller kurs:** `400 class_archived`. Å fjerne en deltaker eller et kurs går. Etter
   «Gjenopprett» går alt igjen. Påminnelsene, kullstatus og kursrapportens publikum hoppet alt over arkiverte klasser.
 - **Kjent mangel til #1142:** e-posten om et nytt kurs i klassen sendes etter transaksjonen. Arkiveres klassen i sekundene mellom
@@ -1605,10 +1610,14 @@ Kjente mangler, godtatt fordi plattformen er intern og utrullinger skjer om kvel
   legges til igjen. Kjennetegnet er at alle åpne veier til kurset (klasse, medlemskap, tildeling) er nyere enn forrige varsel
   (`settledAt`). Linja over, «finnes raden, kommer det aldri en ny e-post om samme kurs», gjelder ikke lenger.
 - **Har personen kurset fra en annen klasse,** går det ingen e-post når kurset legges til en klasse til. Kurset forsvant aldri.
-- **En ny frist er fortsatt ikke et nytt kurs.**
+- **En ny frist er fortsatt ikke et nytt kurs.** *Presisert 2026-11-24 (#1192 punkt 2, svar C):* en ren fristendring gir fortsatt
+  ingen e-post, men for den som har et eldre kursbevis gjør en frist satt etter den nye hovedversjonen kurset utestående igjen
+  (Status, påminnelsene, den ukentlige e-posten, kursrapporten).
 - **Kursbevis på kursets hovedversjon** gir fortsatt ingen e-post. **Kursbevis på en eldre hovedversjon** gir e-post, men bare
   når kurset er lagt til (eller medlemmet lagt inn) etter den nye hovedversjonen. Ellers ville hver ny hovedversjon gitt
-  «nytt kurs» i tillegg til e-posten fra #934. Påbegynt teller bare for den som ikke har kursbevis.
+  «nytt kurs» i tillegg til e-posten fra #934. Påbegynt teller bare for den som ikke har kursbevis. *Endret 2026-11-24 (#1192
+  punkt 2, svar C):* og bare når tildelingen har en frist satt etter den nye hovedversjonen; e-posten sier da «ny versjon av et
+  kurs du har fullført».
 
 ## Kursbevis for kurs tatt utenfor plattformen (#1145, 2026-11-09/10)
 
@@ -1712,7 +1721,8 @@ Da kursbyggeren skulle bygges, svarte produkteier på fire spørsmål (skissen: 
 - **Et upublisert element stopper publiseringen bare når det er NYTT i utkastet.** Et element som alt står i det
   publiserte kurset, slipper gjennom selv om det ikke er publisert (kursimporten kan legge en ny seksjon inn som utkast).
   Det er tilstanden kurset alt har, og utkastet gjør den ikke verre. Uten dette ville et slikt kurs ikke fått publisert
-  noe utkast (QA-porten, skive 2c).
+  noe utkast (QA-porten, skive 2c). **For seksjoner erstattet 2026-11-24 (#1192 punkt 4):** en upublisert seksjon stopper
+  ikke publiseringen lenger; den er skjult for deltakerne. Regelen gjelder fortsatt for moduler.
 
 ## Arkiverte kurs teller ikke som bruk (#1149, 2026-11-13)
 
@@ -2060,8 +2070,8 @@ byggenotatet (`PLAN_1148`, «Byggenotat for 4c») og ble lest to ganger, av Code
 - **En lest seksjon teller i alle kurs som inneholder den** (produkteier 13.11.2026), som en bestått modul. Hvert kurs avgjør
   fortsatt om lesingen gjelder for kursets nåværende hovedversjon (#934).
 - **Bare i kurs deltakeren ser** (produkteier 14.11.2026, «ja»): åpne kurs, og begrensede kurs deltakeren er tildelt. Det
-  gjelder fremdriften og kursbeviset. Moduler beholder dagens oppførsel (en bestått teller også i kurs deltakeren ikke ser);
-  spørsmålet for begge tas i #1157. Grunnen: et kursbevis kan ikke trekkes tilbake og holder kurset igjen fra sletting for
+  gjelder fremdriften og kursbeviset. Moduler beholdt først dagens oppførsel; fra 2.192.0 gjelder det samme for dem (produkteier
+  28.11.2026, «Handlinger og merker i hoder og rader», punkt 9). Grunnen: et kursbevis kan ikke trekkes tilbake og holder kurset igjen fra sletting for
   alltid, og utrullingen ville ellers utstedt bevis i bulk i begrensede kurs.
 - **Fremdrift og kursbevis teller på tvers; e-post og synlighet krever aktivitet i kurset selv** (produkteier 14.11.2026,
   «OK»). «Seksjoner 1/9» og kursbeviset regnes på tvers. Vilkår 9 i tildelings-e-posten, «i gang» i den ukentlige e-posten og
@@ -2469,4 +2479,274 @@ Kartlagt i `doc/design/PLAN_1162_DELTAKERFLYT.md`. Produkteier avgjorde:
 
 Skive 5 (modulen åpnes som seksjonen) vises som prototype før den bygges.
 
+**Tillegg 2026-11-22 (2.178.1):** på engelsk heter lenken **«View certificate»**, ikke «View course certificate» (også «View
+certificate for version {n}» og i profilen). Den lange teksten tok så mye av kursraden på 360 px at en kort tittel ble delt midt
+i ordet. Lenken står på kursraden, så hvilket kurs beviset gjelder er tydelig. Bevissiden heter fortsatt «Course certificate»;
+bokmål og nynorsk er uendret. Avgjort av produkteier.
+
 **Sak:** #1162, #1170 · **Dato:** 2026-11-21 · **Status:** avgjort av produkteier
+
+## Startspråk og ulagrede endringer på modulsida (2.181.3, 2026-11-23)
+
+**Startspråk for et ukjent nettleserspråk.** Klienten falt til en-GB for alt som ikke begynte på nb, nn eller en. Tjeneren
+bruker organisasjonens standardspråk (`DEFAULT_LOCALE`) i samme situasjon. Klienten sender språket som `x-locale`, og det blir
+mottakerens språk i e-postene, så «da» og «sv» ga engelske e-poster. Nå bruker klienten også organisasjonens standardspråk,
+husket i nettleseren fra forrige gang konfigurasjonen ble lest (første besøk: en-GB til den er lest). «no» og «no-NO» betyr
+bokmål i begge lag. Et lagret en-GB som brukeren ikke har valgt i språkvelgeren (`participant.localeChosen`), i en nettleser som
+ikke er engelsk, gjettes på nytt. Valgt under byggingen av #1191, ikke av produkteier: det følger regelen tjeneren allerede hadde.
+
+**Publiser, Avpubliser og Importer med ulagrede endringer på modulsida** spør nå (`window.confirm`), som seksjon og klasse, i
+stedet for å forkaste det som var skrevet uten et ord. Kurset lagrer først («Publiser utkastet», #1140); modulen gjør ikke det,
+fordi lagringen i Rediger ikke kan ventes på uten en omskriving. Valgt under byggingen av #1189.
+
+**Sak:** #1189, #1191 · **Dato:** 2026-11-23 · **Status:** valgt under byggingen
+
+## Fire avgjørelser fra kompleksitetsskanningen (#1192, 2026-11-24)
+
+Produkteier svarte ja på alle fire (2026-11-24). Felles begrunnelse: den nyeste beslutningen gjelder, og alle skjermer og
+e-poster skal si det samme om samme person.
+
+1. **En bestått modul står til modulen revideres, overalt.** Det gjelder allerede kurset og kursbeviset («Moduler utløper
+   ikke», 2026-08-22, og regelen fra 2026-11-03). Nå skal også modulrapportene, `CertificationStatus` (`/recertification`) og
+   profilen følge den. Et senere forsøk som stryker, tar ikke fra deltakeren en bestått modul. «Fullføring per modul»
+   (2026-10-19) teller fortsatt hver person én gang, men en person som har bestått den gjeldende hovedversjonen, står som
+   bestått selv om det siste forsøket strøk. Dette erstatter «siste forsøk» der.
+2. **En ny frist etter en ny hovedversjon gjør kurset uferdig igjen** for den som bare har kursbevis for en eldre
+   hovedversjon. Slik var det tenkt i `doc/DESIGN_934.md` (avgjort 2026-11-01, punkt 2): den nye hovedversjonen er frivillig
+   til noen setter en ny frist. Uten en ny frist står et oppfylt kurs som fullført, og ingen får påminnelse. Resultater,
+   Status og tildelingse-posten skal si det samme: «Må ta ny versjon» bare når det finnes en slik frist.
+3. **Arkiverte klasser gir ikke frist.** Arkiveringsdialogen lover at påminnelsene stopper, og fristen i «Mine kurs» og i den
+   ukentlige e-posten skal da ikke komme fra en arkivert klasse. Dette erstatter linja «Fristen regnes som før, den tidligste
+   over alle klassene som gir kurset, også arkiverte» (2026-11-08). Et påbegynt kurs fra en arkivert klasse vises fortsatt i
+   «Mine kurs», men uten frist fra den klassen.
+4. **Upubliserte seksjoner i et publisert kurs er tillatt, også når kursutkastet publiseres.** Beslutningen fra 2026-08-23
+   gjelder: seksjonen er skjult for deltakerne og har ingen konsekvenser for dem før den er publisert. «Publiser utkastet»
+   skal ikke lenger avvise en ny upublisert seksjon. Det erstatter regelen fra #1140 etappe 2 («Et upublisert element stopper
+   publiseringen bare når det er NYTT i utkastet») for seksjoner. Kursbyggeren, lagringen og importen gjorde det allerede slik.
+
+**Presisert samme dag** (produkteier, ja på spørsmål A, B og C i `doc/design/PLAN_1192_BESTATT_OG_FRIST.md`):
+
+- **A. Modulnivå:** i modulrapportene og profilen er en bestått gjeldende bare på modulens nyeste hovedversjon, også når et
+  kurs har valgt å ikke kreve den. Kurset godtar fortsatt det gamle passet; modulrapporten viser at modulen er revidert.
+- **B. Frister som finnes:** regnes som satt før den nye hovedversjonen. Utrullingen endrer ingen status og sender ingen
+  påminnelser.
+- **C. Tildelingse-posten til en med eldre kursbevis:** går bare når tildelingen gjør kurset utestående (en frist satt etter
+  den nye hovedversjonen), med teksten «ny versjon av et kurs du har fullført». Uten frist sendes ingenting. En ren
+  fristendring på en tildeling som finnes, gir ingen e-post. Dette endrer «En ny frist er fortsatt ikke et nytt kurs»
+  (#1146, 2026-11-10) for den som har et eldre kursbevis.
+
+**Sak:** #1192 · **Dato:** 2026-11-24 · **Status:** avgjort av produkteier
+### Valgt under byggingen av #1192 punkt 2 (2026-11-24)
+
+- **En SELF-påmelding er ikke en tildeling** og avgjør ikke fristen. Den som har meldt seg på selv og så får kurset fra en klasse,
+  har klassens frist på alle flater. Før skjulte SELF-raden klassens frist i Status og «Mine kurs»/`/enrollments`, mens den ukentlige
+  e-posten (som alt regnet SELF som ikke-tildeling, PLAN_1139) og påminnelsene brukte klassens.
+- **En tildeling til personen vinner over klassen, også uten frist** (som Status gjorde). Den ukentlige e-posten og påminnelsene
+  lot klassens frist vinne når tildelingen ikke hadde frist eller fristen lå utenfor påminnelsesvinduet.
+- **Ved lik dato følger det seneste `dueSetAt` med**, så en frist satt på nytt etter en ny hovedversjon ikke skjules av en eldre
+  med samme dato.
+- **«Påbegynt» etter en ny hovedversjon** regnes som før (lesinger og innleveringer i kurset, også fra den gamle versjonen). En
+  med eldre kursbevis og ny frist står derfor gjerne som «I gang» (eller «Forfalt»), ikke «Tildelt».
+- **«Mine kurs» endres ikke:** sida viser ingen frister, og et eldre kursbevis viser alt «Ny versjon» med en nøytral tekst.
+- **Tildelingse-posten:** vilkåret er at alle veier til kurset åpnet etter den nye hovedversjonen (som før) OG at minst én
+  klassetildeling har en frist satt etter den. Kjent mangel: har personen i tillegg en tildeling (individuell) eller en eldre
+  klasse med tidligere frist, kan e-posten og Status være uenige om kurset er utestående. Begge krever flere veier inn samtidig.
+- **`dueSetAt` skrives bare når datoen endres** (og ved ny eller gjenopprettet tildeling med frist), i samme `UPDATE` som
+  sammenligner. Samme dato sendt på nytt gjør ikke en gammel frist ny.
+
+**Sak:** #1192 · **Dato:** 2026-11-24 · **Status:** valgt under byggingen
+
+## Handlinger og merker i hoder og rader (#1169, #1171, 2026-11-26)
+
+Kartlagt i `doc/design/PLAN_1169_1171_HODER_OG_RADER.md`. Produkteier avgjorde 26.11.2026 (alle fire som anbefalt):
+
+1. **«Mer» står fast i alle hoder og rader** (kurs, modul, seksjon, klasse), også når den bare har én eller to handlinger, med
+   samme rekkefølge overalt. Før kom «Mer» bare når det var mer enn fire handlinger.
+2. **«Dupliser kurs» gir et nytt kurs med de samme modulene og seksjonene**, ikke kopier av dem. Innholdet deles mellom kurs,
+   og en endring i en modul gjelder begge. Kopien tar ikke med klasser, tildelinger eller kursbevis.
+3. **Modulens innholdsverktøy** (Generer innhold, Be om endring, Generer spørsmål) står synlige i modulens hode, etter
+   hovedhandlingen og før «Mer».
+4. **En ny modul åpner fortsatt på Innstillinger** (typen trengs før innholdet kan lages); nytt kurs, ny seksjon og ny klasse på
+   Rediger.
+
+Valgt i planen, ikke spurt: **«Erstatt fra fil»** er navnet i hodet for både modul (før «Importer») og seksjon.
+
+**Sak:** #1169, #1171 · **Dato:** 2026-11-26 · **Status:** avgjort av produkteier (1–4)
+
+Etter prototypen (https://claude.ai/artifact/RuABRhvRBxfQwnzJ2jYMU8) avgjorde produkteier 28.11.2026, alle tre som anbefalt:
+
+5. **Regelen er godkjent slik prototypen viser den:** Lagre/Avbryt · hovedhandlingen for tilstanden · (modul) innholdsverktøyene
+   · «Mer» med fast rekkefølge (Døp om (rad) · Dupliser · Eksporter · Erstatt fra fil · Forkast utkast · Avpubliser · Arkiver /
+   Gjenopprett · Slett). I raden står «Åpne» først. Unntak: en klasse leseren ikke eier, har ingen «Mer» (ingenting å vise).
+6. **På smal skjerm ligger modulens innholdsverktøy under «Mer»** (punkt 3 gjelder bred skjerm): på 390 px ga de fire linjer med
+   knapper i hodet.
+7. **Hovedhandlingen er en fylt knapp**, så neste steg synes. De andre handlingene står som før.
+
+Også fra prototypen, uten spørsmål: merkene står i rekkefølgen «Publisert · v2.1 · Nyere utkast» overalt, og «Mer» åpner mot høyre
+når menyen ellers ville gått ut av skjermen.
+
+Etter gjennomgangen av 2.191.0 («Dupliser kurs») avgjorde produkteier 28.11.2026, begge som anbefalt («1: OK 2: OK»):
+
+8. **«Døp om» for et publisert kurs skriver navnet i utkastet**, slik seksjonen (#1163) og kursets utkast (#1140). Et kurs som
+   ikke er publisert, får navnet med en gang. Plan: `doc/design/PLAN_1169_4B_DUPLISER_KURS.md`, § 6.
+9. **Et bestått i en modul teller bare i kurs deltakeren ser**, slik en lest seksjon fra #1156 (se «Lest seksjon teller i alle
+   kurs deltakeren ser»; spørsmålet sto åpent for moduler). Skal være på plass før «Dupliser kurs» går til prod: ellers gir en
+   publisert kopi med bare moduler kursbevis til alle som har bestått dem. Plan: `doc/design/PLAN_MODULER_TELLER_DER_DELTAKEREN_SER.md`.
+
+10. **En kopi av et kurs krever samme versjon av hver modul som kilden** (produkteier 28.11.2026: «Jeg vil anbefale det»), ikke
+    modulens nåværende hovedversjon. Ellers kunne et eldre bestått telle i kilden, men ikke i kopien. Seksjonene har ingen versjon
+    per kurs ennå (#1140 etappe 5), så kopien viser alltid samme seksjon som kilden.
+
+**Sak:** #1169 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier (5–10)
+
+## Kopier husker opphavet (#1153, 2026-11-28)
+
+Produkteier 28.11.2026, «1-6 følg anbefaling» (plan: `doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md`):
+
+1. **Originalen slettet:** kopien viser ingenting om opphavet (koblingen blir tom).
+2. **Import fra fil:** koblingen settes bare når originalen finnes på denne installasjonen.
+3. **Kurs også:** «Dupliser kurs» og kursimport kobler som moduler og seksjoner.
+4. **Filteret «Har kopier»:** ikke nå; lista viser antallet.
+5. **«Oppdater kurs» som bytter ut en annens element med en kopi:** kopien kobles til originalen.
+6. **Arkiverte kopier** telles ikke i «2 kopier».
+
+**Sak:** #1153 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier
+
+## Produsentnavigasjon: samme fane, og tilbake fører dit man kom fra (#1170, 2026-11-30)
+
+Plan: `doc/design/PLAN_1170_PRODUSENTNAVIGASJON.md`. Produkteier sa ja til anbefalingene:
+
+- **«Åpne» i kursbyggeren åpner i samme fane.** Har kurset ulagrede endringer, **lagres kurset først**, så åpnes elementet (som
+  «Publiser utkastet», #1140). Lagringen når ikke deltakerne. Feiler den, blir produsenten stående med feilmeldingen.
+- **Appens tilbake og nettleserens tilbake fører til samme sted** (som deltakerens, #1158): ligger kurset eller lista rett under,
+  går appens tilbake ett steg (`history.back()`); ellers går den dit med en ny oppføring.
+- **Modulen åpnet fra et kurs** har «← Tilbake til kurset» og går til kurset, som seksjonen.
+- **Kursskjemaets tilbake-lenke heter «← Tilbake til alle kurs»** («kurs» er likt i entall og flertall).
+- **Fanen står i adressen** (`?tab=edit|preview|settings`) på kurs, seksjon, klasse og modul, uten nye oppføringer i historikken.
+- **Adressene får ikke én felles form**, og **fram-historikken etter et avbrutt «forlate uten å lagre?»** føres som kjent mangel.
+
+**Sak:** #1170 · **Dato:** 2026-11-30 · **Status:** avgjort av produkteier
+
+## Kursvelgerne viser aktive kurs (2.202.0, 2026-12-01)
+
+Produkteier 01.12.2026 om Resultater: «I utgangspunktet bør kun aktive kurs vises, med mindre man huker av i en checkboks.»
+
+- **Aktivt kurs i en kursvelger** = publisert og ikke arkivert. (Ikke det samme som «aktivt» i #1149, som også regner utkast med:
+  der er spørsmålet om innhold er i bruk, her om det er noe å se resultater for.)
+- **Avkrysningen** «Vis også upubliserte og arkiverte kurs» viser alle, med merker.
+- **Et valgt kurs blir stående** i velgeren selv om det ellers er skjult.
+- **Status følger samme regel** (valgt under byggingen, meldt produkteier). Det endrer #967, der et avpublisert kurs skulle stå i
+  velgeren så fagansvarlig fant det: det står nå bak avkrysningen, rett ved velgeren.
+
+**Håndheves:** `public/static/course-option-filter.js`, `test/e2e/course-picker-active-only.spec.ts`.
+**Dato:** 2026-12-01 · **Status:** avgjort av produkteier (Resultater); Status valgt under byggingen
+
+## Vendingen: ny hovedversjon av en modul endrer ingen kurs (#1140 etappe 3, 2026-11-30)
+
+Plan: `doc/design/PLAN_1140_E3.md` (planlest av en Claude-agent; tre MÅ tatt inn). Produkteier sa ja til alle fem anbefalingene
+(«1-5 ok»):
+
+1. **Kravet heves bare for modulene kurset tar i bruk**, når kurset publiseres som hovedversjon. Moduler kurset tidligere har latt
+   telle, står som de er.
+2. **En eldre versjon i samme hovedversjon kan ikke settes live igjen.** Den gjenopprettes som ny versjon. Ellers kunne et kurs
+   på en eldre linje vise en versjon som ble trukket.
+3. **«Publiser» tar med alle forfatterens egne nye versjoner i kurset**, som «Publiser nye versjoner» i dag, og dialogen nevner
+   dem. Følgene er godtatt: en navneendring sender også ut et modulutkast som ligger der, og svarer kurset «hoved», blir modulen
+   ny hovedversjon og andre kurs står på den eldre linja (uten rettelser) til de tar den i bruk.
+4. **Modulsida spør alltid mindre eller hoved når modulen ligger i et kurs**, også når ingen har bestått. Svaret avgjør nå om
+   andres kurs endres.
+5. **«Ta i bruk» i et kurs der ingen har kursbevis, hever ikke kravet** (regelen fra #934: uten kursbevis blir det mindre).
+   En bestått på en eldre hovedversjon teller da i et kurs som viser en nyere.
+
+Valgt i planen, ikke spurt: samme «Ta i bruk» for kurs som aldri er publisert (ingen regel som skifter ved første publisering);
+et kurs kan bare gå opp, ikke tilbake til en eldre hovedversjon.
+
+**Sak:** #1140 · **Dato:** 2026-11-30 · **Status:** avgjort av produkteier (1–5); 1, 3 og 5 bygget i 3b (2.208.0), 2 og 4 i 3a
+(2.207.0); ikke på stage. Valg i byggingen som planen ikke avgjorde: `doc/VERSIONS.md`, 2.207.0 og 2.208.0.
+
+### Uferdig innhold stopper kurset; eget nytt innhold går ut med det (#1140, produkteier 2026-12-07)
+
+Spørsmålet kom fra QA-porten etter 3b (2026-12-05): et eget utkast som ikke kan publiseres, stopper hele kurspubliseringen, også
+en ren navneendring. Produkteier, ordrett: «Vi må tenke enkelt: er ikke de underliggende elementene ferdig så bør ikke et kurs
+kunne publiseres, det må eventuelt være et valg om at underliggende element publiseres samtidig.» Og: en administrator SKAL ta
+med andre forfatteres utkast.
+
+1. **Sperren står.** Et nytt element eller en ny versjon som skulle gått ut med kurset, men ikke er ferdig, stopper kursets
+   «Publiser» og «Publiser kurs» (`422 course_pending_blocked` / `course_publish_blocked_by_items`). Forfatteren skal se hva som
+   mangler, før trykket og når tjeneren sier nei.
+2. **«Valget om at underliggende element publiseres samtidig»** er settet dialogen viser og forfatteren bekrefter: forfatterens
+   egne nye moduler og seksjoner, også de som aldri er publisert (planens punkt 4: 1.0), og nye versjoner av det som er ute.
+3. **Andres upubliserte modul stopper** for en fagansvarlig, i begge knappene: eieren bestemmer når modulen går ut. En
+   administrator eier alt og tar den med. Produkteier 2026-12-07 («OK» på anbefalingen, etter QA-porten samme dag): «Publiser
+   kurs» for et kurs som ikke er publisert (kaskaden, regel I1) følger SAMME regel som kursets «Publiser». Før 2.210.0 publiserte
+   kaskaden andres upubliserte modul også for en fagansvarlig. Forhåndsvisningen viser modulen som sperret, med grunnen og lenke
+   til modulen, før trykket, og tjeneren sier nei med `422 course_publish_blocked_by_items` om noen sender likevel.
+   **Andres upubliserte seksjon** publiseres ikke og stopper ikke, i begge knappene: den kommer inn skjult for deltakerne til
+   eieren publiserer den, og dialogen sier det. Er den arkivert eller borte, stopper den.
+
+**Sak:** #1140 · **Dato:** 2026-12-07 · **Status:** avgjort av produkteier; punkt 1–2 og kursets «Publiser» bygget i 2.209.0,
+kaskaden i 2.210.0. Ikke på stage.
+
+### Kursfil og skillet: andres innhold klones, og en utdatert fil avvises (#1140 etappe 4, produkteier 2026-12-12)
+
+Plan: `doc/design/PLAN_1140_E4.md` (andre utgave, planlest).
+
+1. **Kurseieren endrer en modul noen andre eier: modulen klones.** Ordrett: «nei, la oss klone modulen». Importen («Oppdater dette
+   kurset», fra portalen eller skillet) lager en kopi som kursets eiere eier (punkt 4), med endringene fra fila, og legger den i kursets
+   utkast i stedet for originalen. Den går ut som 1.0 med «Publiser». Originalen og alle andre kurs er urørt; originalen arkiveres
+   ikke. Dette **erstatter** «Kurseier kan lage ny hovedversjon av andres modul» (2026-11-11, `doc/DESIGN_1140.md` §6). Seksjoner andre
+   eier, behandles likt (de kan ikke få versjon per kurs før etappe 5).
+2. **En kursfil som ikke er laget fra kursets nåværende utkast (eller fra kurset, når det ikke har utkast), avvises, og ingenting
+   skrives.** Ordrett: «Ja, med en feilmelding som forklarer at kurset må eksporteres på nytt legges inn i chatten som er brukt for å
+   oppdatere». Meldingen sier at kurset må eksporteres på nytt, og at den nye fila legges inn i chatten forfatteren bruker til å
+   oppdatere kurset. Skillet gir samme beskjed.
+
+3. **Det deltakerne har gjort i originalen, teller ikke for klonen.** Ordrett: «nei». Verken bestått modul eller lest seksjon følger
+   med; deltakere som er i gang, tar klonen. De med kursbevis beholder det.
+4. **Klonen eies av kursets eiere** (importøren er en av dem). Ordrett: «kurset eiere». Ellers ville en medeier som oppdaterer kurset
+   neste gang, laget en klon av klonen. Klonens eiere settes når den lages, og følger ikke senere endringer i kursets eiere.
+
+**Sak:** #1140 · **Dato:** 2026-12-12 · **Status:** avgjort av produkteier. Etappe 4a (eksporten fra utkastet, én regel for utdatert fil) bygget i 2.213.0; klonen og avvisningen i 4b.
+
+## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
+
+Produkteier 29.11.2026, «1-4 følg anbefaling» (plan: `doc/design/PLAN_1179_FORKAST_UTKAST.md`, planlest):
+
+1. **Figurer og deler som bare utkastet brukte** (kriterier, ledetekst, spørsmålssett, figurer) beholdes til elementet slettes. Kriteriene
+   bare utkastet brukte, merkes som ikke aktive, og oppslaget («ensure», «Behold kriteriene») tar den nyeste AKTIVE raden, så de
+   forkastede kommer ikke tilbake. (Valgt under byggingen i stedet for «den nyeste modulversjonens»: «Behold kriteriene» lager en
+   rad ingen versjon peker på før neste lagring, og den ville ellers gått tapt.)
+2. **Knappen vises bare på «Publisert · Nyere utkast»**, og bare når tjeneren sier at noe kan forkastes. Ikke på avpubliserte eller
+   arkiverte elementer.
+3. **Nivå, omfang og gyldighet** følger ikke med (de er ikke i versjonen); dialogen sier at tittelen, beskrivelsen og innholdet forkastes.
+4. **En eksportfil som har med et forkastet utkast,** avvises ved import med beskjed om å eksportere på nytt.
+
+**Sak:** #1179 · **Dato:** 2026-11-29 · **Status:** avgjort av produkteier
+
+## Modulens tittel i utkastet (#1177, 2026-11-28)
+
+Produkteier 28.11.2026, «1-5 følg anbefaling» (plan: `doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md`):
+
+1. **Tittelen der det finnes en innlevering:** deltakeren ser tittelen i versjonen hen leverte på (resultater, «Min statistikk»,
+   e-post om vurdering og anke). Administratorens rapporter og vurderingskøene viser den nyeste publiserte tittelen.
+2. **En versjon der bare tittelen eller beskrivelsen er endret,** publiseres alltid som mindre.
+3. **Nivå, omfang og gyldighet** tas i en egen sak; #1177 gjelder bare tittel og beskrivelse.
+4. **«Gjenopprett vN»** tar med vN sin tittel og beskrivelse, og arbeidstittelen blir den.
+5. **Et språk som ikke ble oversatt,** står tomt i versjonen, og publiseringen sier fra, som for seksjoner.
+
+**Sak:** #1177 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier
+
+## «Åpen» og «Alle deltakere» er to ting; produsenter leser alle klasser (2026-11-26)
+
+Produkteier 26.11.2026, etter at en SME så flere kurs i «Mine kurs» enn klassene skulle gi (det var kursenes «Åpen»):
+
+- **Begge måtene å gi alle et kurs beholdes**, fordi de betyr ulike ting. «Åpen» (kursets Innstillinger) gjør kurset
+  **tilgjengelig og frivillig**: ingen frist, ingen påminnelser eller e-post, ikke utestående. Tildeling til systemklassen «Alle
+  deltakere» gjør det **påkrevd for alle**: frist, påminnelser, e-post om nytt kurs, og utestående i Status, kursrapporten og
+  mandagseposten. Samme regel som #1175: et begrep med to betydninger får to navn. Skjermen skal si forskjellen (#1197).
+- **Alle produsenter kan lese alle klasser** (kursene med frister og deltakerne); bare eierne og administrator endrer. Samme regel
+  som for innhold (#1165, #1180). Deltakerlistene har navn og e-post til kolleger; det er godtatt fordi produsentene alt ser
+  deltakerne i kursrapporten, og plattformen er intern (#1198).
+- **Rekkefølgen:** #1197 og #1198 før #1169/#1171, fordi de rører de samme skjermene.
+
+**Sak:** #1197, #1198 · **Dato:** 2026-11-26 · **Status:** avgjort av produkteier

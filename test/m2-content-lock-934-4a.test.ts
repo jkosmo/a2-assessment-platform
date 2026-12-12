@@ -5,7 +5,7 @@ import { prisma } from "../src/db/prisma.js";
 import { runContentRead, runContentWrite } from "../src/db/contentLock.js";
 import { archiveModule } from "../src/modules/adminContent/adminContentCommands.js";
 import { courseRepository } from "../src/modules/course/courseRepository.js";
-import { getCoursePendingVersions } from "../src/modules/course/coursePublishService.js";
+import { findCourseEditionVersions } from "../src/modules/course/coursePublishService.js";
 import { readSection } from "./support/participantFlow.js";
 
 // #934 skive 4a (doc/DESIGN_934.md, «4a — innholdslåsen, kursskjemaet og overgangen»):
@@ -589,7 +589,10 @@ describe("#934 skive 4a: innholdslåsen — samtidige endringer venter på hvera
     // Ingen `mockRestore`: på en Prisma-modell fjerner den funksjonen. Spionen går rett gjennom.
     const spy = vi.spyOn(prisma.contentOwner, "findMany");
     const before = spy.mock.calls.length;
-    await runContentRead((tx) => getCoursePendingVersions(course.id, { userId: "lock-4a-forfatter", roles: ["SUBJECT_MATTER_OWNER"] }, tx));
+    // 2.211.0 (#1140 3d): `getCoursePendingVersions` er fjernet. Settet av nye versjoner regnes nå ut av `findCourseEditionVersions`,
+    // som publiseringen kaller under låsen med transaksjonen; samme spørsmål om eierskapet.
+    await runContentRead((tx) =>
+      findCourseEditionVersions(tx, course.id, [{ type: "SECTION", sectionId: s1 }], { userId: "lock-4a-forfatter", roles: ["SUBJECT_MATTER_OWNER"] }));
     expect(spy.mock.calls.length - before).toBe(0);
   });
 

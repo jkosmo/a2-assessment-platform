@@ -2,6 +2,2048 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.213.0 - 2026-12-12
+
+**#1140 etappe 4a: kursfila er kurset slik det står i utkastet, og bærer for hver modul versjonen kurset viser eller sender ut.**
+Første skive av etappe 4 (plan: `doc/design/PLAN_1140_E4.md`, punkt 3 og 5; avgjørelsene i `doc/DECISIONS.md`, 2026-12-12). Ingen
+migrering, ingen nye ruter. Importen skriver fortsatt rett i kurset; 4b flytter den til utkastet.
+
+- **Eksporten (`buildCourseExportEnvelope`):**
+  - Har kurset et utkast, er fila utkastet: lista, rekkefølgen, «Ta i bruk» og feltene, flettet med kurset der utkastet har utelatt
+    et felt. Flettingen er flyttet fra ruta (`courseDraftView`) til `courseEditionFields` i `courseDraft.ts`, så kursbyggeren og
+    eksporten ikke kan vise to ulike kurs.
+  - Versjonen per modul etter ÉN regel (`findCourseModuleExportVersions`, ny fil): på kursets linje den nyeste, også et upublisert
+    utkast, for den som forvalter modulen; ellers versjonen kurset viser på linja. Andres upubliserte utkast reiser ikke lenger, og
+    et kurs på en eldre hovedversjon får den eldre linjas versjon (før: modulens nyeste, uansett).
+  - `origin` på kurset får `contentRevision` og `draft: { id, revision } | null`. Importen leser dem fra 4b.
+  - Ruta sender rollene med (en administrator forvalter alt).
+- **Importen (`updateExisting`):**
+  - Utdatert fil, én regel for moduler: eksporten nå, for den som importerer, ville gitt en annen versjon enn fila bærer →
+    `origin_stale`. Den gamle regelen («nyere enn den nyeste») ville avvist hver modul på en eldre linje, og godtatt en fil med andres
+    utkast. «Uendret» sammenlignes mot den samme versjonen. Seksjoner som før.
+  - En egen modul fila har endret, som kurset står på en eldre hovedversjon av: `400 import_module_older_line`, ingenting skrevet.
+    Uten den ville den eldre linjas tekst blitt lagt oppå den nyeste og gått ut som en versjon kurset aldri får.
+  - Et kurs med utkast: `409 course_has_draft` FØR planen regnes ut (`assertCourseHasNoDraftBeforeImport`). Før kom svaret bare fra
+    låsen; med fila fra utkastet ville planen svart `origin_mismatch` først. Fjernes i 4b.
+- **Tekster:** `errors.api.origin_stale` sier nå at kurset er endret, at ingenting ble importert, og at forfatteren eksporterer på
+  nytt og legger den nye fila inn i chatten (avgjørelse 2). Ny `errors.api.import_module_older_line`. Tre språk.
+- **Vakta `course-draft-guard`:** ser nå også dynamiske importer av `courseDraft.ts` (før bare `from "…"`, så eksporten ville
+  sluppet forbi). Eksporten og importen står i lista over tillatte importører, med begrunnelse.
+- **Tester:** `test/m2-course-export-1140-e4a.test.ts` (8): utkastets liste og felt i fila, `origin`, kurset urørt; `course_has_draft`
+  med fil fra utkastet; eget utkast reiser, andres ikke, administrator forvalter alt; eldre linje og «Ta i bruk»; rundtur uten nye
+  versjoner (også på eldre linje); `import_module_older_line` med kontroll på nyeste linje; fil fra en administrator er utdatert for
+  kurseieren, egen fil er ikke; ny versjon etter eksporten. Sju mutasjoner, alle fanget (én først etter at testen ble skjerpet: fila
+  fra utkastet må ha en modul kurset ikke har, ellers svarer låsen likevel). e2e: avvisningene vises med teksten, ikke koden
+  (mutasjon: uten nøkkelen blir testen rød).
+- **QA-porten (Claude-agent): GO.** Kjente mangler, de fleste borte med 4b:
+  - [REGRESJON, lav sannsynlighet] Bytte med kopi av en annens modul tar nå den publiserte versjonen som utgangspunkt, ikke eierens
+    utkast. Står modulen bare i dette kurset, arkiveres originalen med eierens utkast på (kan gjenopprettes; utkastet står). 4b fjerner
+    byttet og arkiveringen.
+  - `import_module_older_line` ber om «Ta i bruk», som lager et utkast, og da svarer importen `course_has_draft` til utkastet er
+    publisert. Teksten nevner ikke modulens navn (`details.title` er lagret tekst). Riktig fra 4b, når importen skriver til utkastet.
+  - En fil eksportert før 2.213.0 er utdatert i to tilfeller: en modul med andres utkast, og et kurs på en eldre hovedversjon. Teksten
+    «endret etter eksporten» stemmer da ikke helt, men løsningen (eksporter på nytt) gjør det.
+  - Et utkast som ikke kan leses, stopper eksporten (`409 course_draft_unreadable`), og et utkast med tom liste gir «no items». Sjeldent.
+  - En modul uten aktiv versjon (aldri publisert, avpublisert, arkivert) faller tilbake på nyeste versjon, også andres utkast.
+  - [EKSISTERENDE] Byttet med kopi starter fra modulens aktive versjon, ikke versjonen kurset viser. Borte med 4b.
+  - Vakta tillater hele filer, ikke enkeltfunksjoner fra `courseDraft.ts`.
+  - Til 4d: `DESIGN_1095_ADJUST_COURSE.md:105` og skillets `adjust-course.md` (nevner ikke `import_module_older_line`).
+
+## 2.212.0 - 2026-12-11
+
+**#1140 etappe 3e: `shownModuleMajor` er påkrevd, og det som sto igjen for gamle faner og tomme felt, er fjernet.** Andre halvdel
+av kontraktsteget (regel 13: utvid, så trekk sammen). Én migrering. Ingen nye ruter eller felt. Plan: `doc/design/PLAN_1140_E3.md`,
+«3d delt i to».
+
+- **Rekkefølge, viktigst:** denne versjonen går ikke til et miljø (stage eller prod) før `/version` der viser 2.211.x på både web og
+  worker. Er den gamle containeren under utrullingen 2.210.1 eller eldre, feiler hver lagring av kurslista til utrullingen er
+  ferdig: de lager kravraden uten feltet og fyller det i neste setning, og NOT NULL stopper den første. 2.211.x setter feltet i
+  selve innsettingen og får aldri den feilen.
+- **Hvorfor:** fra 2.211.0 (3d) setter begge innsettingene feltet. Et tomt felt kunne da bare komme fra en container fra før
+  2.211.0. Med feltet påkrevd kan leserne slutte å håndtere tomt felt, og en ny innsetting uten feltet feiler i testene i stedet
+  for å slippe gjennom (QA-portens kjente mangel fra 2.211.0).
+- **Migreringen** `20261211120000_course_module_shown_major_required`:
+  - fyller først på nytt, med de samme to setningene som 3a (`20261204120000_course_module_shown_major_fill`), tegn for tegn: en
+    kravrad for hver modul i et kurs som mangler en, og den viste hovedversjonen der feltet er tomt (den aktive, den som var aktiv
+    før arkiveringen, den høyeste publiserte, ellers kravet; aldri under kravet);
+  - så `ALTER COLUMN "shownModuleMajor" SET NOT NULL`;
+  - så CHECK-en `CourseModuleRequirement_shown_not_below_min` uten `IS NULL OR` (byttes i én setning, samme navn).
+  - Kan kjøres på nytt. Er et felt fortsatt tomt, stopper migreringen på NOT NULL.
+  - `prisma/schema.prisma`: `shownModuleMajor Int`.
+- **Null-grenene hos leserne er fjernet:**
+  - `findShownModuleMajors` filtrerer ikke lenger på `{ not: null }` og har ikke lenger en `=== null`-gren. Radene sendes som de er.
+  - `setShownModuleMajor` løfter bare en lavere verdi (`OR: [{ shownModuleMajor: null }, …]` er ute).
+  - Ellers fantes det ingen null-grener på selve feltet. TypeScript fant bare disse to etter skjemaendringen.
+- **Står med vilje, fordi det gjelder «ingen rad», ikke «tomt felt»:**
+  - `CourseModuleMajor.shownMajor: number | null` og `null` i `findCourseModuleMajors`: modulen har ingen kravrad i kurset (en
+    modul som bare ligger i kursets utkast). Leses av `moduleMajorsView` (`liveShownMajor`), `findModuleMajorProblems`,
+    `adoptModuleMajorsInCourse`, `willAdopt`, `findCourseEditionVersions` og e-postsjekken (`judgeNotice`).
+  - `lock === undefined` i `filterCoursesOnModuleLine` og `filterCoursesBehindModuleMajor`, `major === undefined` i
+    `highestShownMajors` og `findCourseShownModuleTexts`, og `inheritedShown.get(…) ?? current` i `syncModuleRequirements`: et
+    kurs uten kravrad for modulen følger nyeste.
+  - `Number.isInteger(liveMajor)` i kursbyggeren (`admin-content-courses.js`): samme «ingen rad».
+  - Kommentarene som sa «tomt felt» eller «uten lås», sier nå «ingen kravrad».
+- **Fjernet for gamle faner:**
+  - `courses: []` i `GET …/publish-preview-versioned`. Ingen side har lest den siden 2.211.0.
+  - Feltene per kurs fra før 3a på `POST …/publish-versioned` (`courseVersions`, `expectedCourseIds`, `confirmEmailRecipients`), i
+    skjemaet og i tjenesten, med typene `CourseVersionAnswers` og `EmailConfirmations`. Skjemaet er strengt (`.strict()`), så en
+    fane som likevel sender dem, får `400 validation_error` (`unrecognized_keys`) i stedet for `409 client_outdated`. Ingenting
+    skrives, og ingen publisering skjer stille med feil regel. Ingen klient har sendt dem siden 2.207.0.
+  - Står: `clientOutdatedForVersionChoice` (#997-avkrysningen på `POST …/publish`), og `courses` i svaret fra
+    `publish-versioned` (testene leser hvilke kurs som fikk mindre versjon).
+- **Tester:**
+  - Ny i `m2-module-publish-turn-1140-e3`: databasen avviser en rad uten feltet (23502) og en rad under kravet (23514), en gyldig
+    rad går inn; utfyllingen i 3e er de samme setningene som i 3a.
+  - Tilbakefyllingstesten fra 3a er skrevet om til å kjøre hele 3e-migreringen: den slipper NOT NULL, lager tomme felt og en
+    manglende rad, kjører migreringen, sjekker verdiene, at feltet er påkrevd og CHECK-en, og kjører den på nytt. `finally` setter
+    NOT NULL tilbake om testen feiler.
+  - Testene som satte feltet tomt (`// 3e: fjernes når feltet er påkrevd`), er skrevet om:
+    - «uten lås» er nå «uten kravrad» (`m2-participant-module-version-1140`, `m2-course-notice-1140-2210`, «Dupliser kurs» i e3);
+    - kurset C i `fourCourses` (e3) står på 2, satt direkte;
+    - kontrollen i `m2-module-title-readers-1177` er et kurs på hovedversjon 2;
+    - «Publiser på en rad med tomt felt» (e3) er fjernet; tilstanden finnes ikke lenger, og «kurs uten rad» står.
+  - Forhåndsvisningen: fire integrasjonstester sjekker at `courses` ikke er med. De gamle feltene: 400 `unrecognized_keys` per
+    felt, og ingenting skrevet (`m2-module-pass-per-course-934-5a3`, enhetstesten av skjemaet). Linjen om gamle felt i
+    `m2-archived-readonly-1151` er fjernet.
+  - Vakta `participant-module-version-guard` krever ikke lenger `{ not: null }` i leseren, og nekter det.
+  - e2e-mockene av forhåndsvisningen har ikke `courses` (934-5b, 1189, 1169). Stage-testene 2.136 og 2.198: kommentarene rettet.
+  - Migreringen er også kjørt med `prisma migrate deploy` mot testdatabasen med rester som en gammel container lager: en rad med
+    tomt felt og en modul i et kurs uten rad. Etterpå: begge fylt, ingen tomme felt, ingen manglende rader, feltet påkrevd.
+  - Kjørt lokalt:
+    - build og lint grønne;
+    - enhet 296 filer / 3650 tester, DOM 15 / 108;
+    - integrasjon, de seks berørte filene: 158 av 158;
+    - hele integrasjonssuiten (`test:integration:parallel`, nullstilt base med den nye migreringen): 203 filer / 1660 tester;
+    - e2e, de tre berørte specene: 57 av 57.
+- **Mutasjoner** (hver fil satt tilbake fra en kopi og sjekket med hash):
+  - `SET NOT NULL` tatt ut av migreringen, databasen bygget på nytt med den: testen av NOT NULL rød (`nullable: 'YES'`), og
+    migreringstesten rød (tre setninger, ikke fire).
+  - Utfyllingen (`UPDATE`) tatt ut: «tegn for tegn» og migreringstesten røde (tre setninger).
+  - Utfyllingen gjort virkningsløs (`AND false`), fire setninger: migreringen feiler på NOT NULL (23502) i migreringstesten. Slik
+    ville også `prisma migrate deploy` stoppet i et miljø med tomme felt.
+  - `courses: []` tilbake i forhåndsvisningen: fire tester røde (to i e3, to i 934-5a3).
+- **Kjente mangler:**
+  - En fane fra før 2.207.0 som sender feltene per kurs, får nå `400 validation_error`, som sidene viser som en vanlig feil, ikke
+    «last siden på nytt». Ingenting skrives.
+  - En modul i et kurs uten kravrad (bare i utkastet, eller kode som legger inn kurselementer uten `syncModuleRequirements`) følger
+    fortsatt modulens nyeste. Det er uendret og med vilje.
+  - (QA-porten, GO) I migreringstesten er påstandene om `nullable: "NO"` og CHECK-teksten etter `finally` alltid sanne (`finally`
+    setter NOT NULL selv). Dekningen kommer fra testen «databasen avviser» og tellingen av setninger; mutasjonene over bekrefter
+    det.
+  - (QA-porten) `SET NOT NULL` og CHECK-byttet tar en eksklusiv lås på tabellen. En innholdsskriving i en 2.211.1-container (opptil
+    30 s) kan holde migreringen igjen, og en container som venter på Prismas migreringslås for lenge, kan feile med P1002 og starte
+    på nytt (da er migreringen ferdig). Samme klasse som `ADD COLUMN` i 2.154.0; utrulling på kveldstid.
+- **Tilbakerulling:**
+  - Koden til 2.211.x virker: den håndterer et tomt felt, men får det aldri. Skjemaet kan stå.
+  - Koden til 2.210.1 eller eldre virker ikke mot denne migreringen (innsettingene utelater feltet). Må man dit, først
+    `ALTER TABLE "CourseModuleRequirement" ALTER COLUMN "shownModuleMajor" DROP NOT NULL;`. CHECK-en kan stå.
+  - 3a-merknaden `SET "shownModuleMajor" = NULL` virker ikke lenger.
+
+## 2.211.1 - 2026-12-11
+
+**#1199: nynorsk dato, tall og sortering også utenom de felles hjelperne.** Chromium kjenner ikke «nn» i `Intl` og faller
+tilbake til amerikansk. 2.210.1 rettet de felles hjelperne i `format-display.js`; denne versjonen retter stedene som kalte `Intl`
+selv. Bare klientkode, ingen migrering.
+
+- **Rettet:** kursbevisets dato (`certificate.js`, «December 11, 2026» → «11. desember 2026»), samtykkebanneret
+  (`consent-guard.js`), profilens dato (`profile.js`), tallene på resultatsida (`results.js`), ukedagene i aktiviteten og
+  sorteringen der (`participant-activity.js`), profilstatistikken (`static/profile-stats.js`), temaene i kurslista
+  (`static/admin-content-courses.js`) og sorteringen i de felles listene (`static/list-page.js`). Alle sender språket gjennom
+  `intlLocale` (nn → nb). Uten det sorteres æ, ø og å som ae, o og a.
+- **Ny vakt:** `test/intl-locale-guard.test.js` leser hver linje i `public/` som kaller `Intl`, `toLocale*String` eller
+  `localeCompare` med brukerens språk, og krever `intlLocale`. To unntak med grunn (de sender aldri «nn»). Leser én linje om
+  gangen: står språket på neste linje, ser den det ikke.
+- **Ny e2e:** `nn-intl-1199.spec.ts` (4): kursbeviset på nynorsk og engelsk (kontroll), og kurslista sortert «Apple, Zebra, Ærlig,
+  Øving, Ålesund» på nynorsk og bokmål (kontroll).
+- **Mutasjoner** (filene gjenopprettet fra kopi, sjekksum lik): `certificate.js` og `list-page.js` fra før → e2e rød på
+  nynorsk («December 11, 2026»; «Ærlig, Ålesund, Apple, Øving, Zebra»), kontrollene grønne; vakta rød på de tre linjene.
+- **Kjent mangel:** ukedager og månedsnavn på nynorsk blir bokmål («man.», ikke «må.»): Chromium har ikke nynorsk.
+- **Tilbakerulling:** koden til 2.211.0.
+
+## 2.211.0 - 2026-12-11
+
+**#1140 etappe 3d: hver ny kravrad får `shownModuleMajor` når den lages, og det som ble stående etter vendingen, er fjernet.**
+Første halvdel av kontraktsteget. Ingen migrering. Ingen nye ruter eller felt, men tre ruter er fjernet. Plan:
+`doc/design/PLAN_1140_E3.md`, «3d delt i to».
+
+- **Hvorfor:** feltet skal bli påkrevd (NOT NULL) i 3e, og Postgres kan ikke utsette den sjekken. 2.210.1 lager en ny kravrad uten
+  feltet og fyller det i neste setning. Er feltet påkrevd, ville en gammel container under utrullingen feilet på hver lagring av
+  kursets liste. Derfor kommer denne utrullingen først, og 3e etter (regel 13: utvid, så trekk sammen).
+- **Skriverne setter feltet når raden lages.**
+  - `syncModuleRequirements` (kursbyggeren og «Dupliser kurs») tar feltet med i `createMany`. Alle radene den lager er nye, så
+    den kaller ikke lenger `setShownModuleMajor`.
+  - `raiseModuleRequirementInCourse` (kursets «Publiser» med hoved) setter feltet når raden lages, og er da ferdig. En rad som
+    fantes fra før, løftes av `setShownModuleMajor`, og kravet heves som før.
+  - Oppførselen er den samme som før. Forskjellen er at en ny rad nå får riktig verdi i første setning, ikke i neste.
+- **Deltakerregelen uten snarvei.**
+  - `resolveShownMajors` og `prepareShownMajorScope` slår alltid opp hvilke kurs deltakeren har tilgang til, og leser låsene i
+    de kursene.
+  - Snarveien er fjernet. Den hoppet over tilgangsoppslaget når ingen kurs hadde lås. Med den er også
+    `ShownMajorScopeOutdatedError` fjernet (en lås som dukket opp mellom forberedelsen og innleveringen), og stedet i
+    `submissionService` som fanget den.
+  - Svarene er de samme. Uten lås får deltakeren fortsatt den nyeste versjonen.
+- **Fjernet:**
+  - Rutene `GET /api/admin/content/courses/:courseId/pending-versions`, `POST …/publish-pending` og
+    `POST …/publish-pending-versioned`. De to siste har svart `409 client_outdated` siden 2.208.0.
+  - På tjeneren:
+    - `getCoursePendingVersions` og typen `CoursePendingVersions`;
+    - `findAffectedCourses` og `AffectedCourse`;
+    - `coursesActorMayChoose` og `withVersionChoiceRights`.
+  - På klienten:
+    - `mountAffectedCourses` og hjelperne (`courseStateChipHtml`, `emailIfMajorText`, `affectedCourseHtml`);
+    - stilene `.course-version-course*`.
+  - Tekster på tre språk:
+    - `thisCourse`, `courseUnpublished`, `courseArchived`, `noHolders`, `otherOwners` og `emailIfMajorOne/Many/None`;
+    - tre som allerede var ubrukt: `pendingCoursesHeading`, `pendingCoursesIntro` og `changedNotice`;
+    - på deltakersiden `errors.api.affected_courses_changed`, som ingen kode på tjeneren sender.
+- **Modulsida bruker ikke lenger `courses`.**
+  - Forhåndsvisningen godtas når den har `moduleVersion` og `coursesWithModule`. Begge har vært med siden 2.207.0.
+  - Tjeneren sender fortsatt `courses: []`, til 3e, for faner som ble åpnet før 3a.
+  - Klienten talte før kursene i lista når tallet manglet. Det er fjernet.
+- **Står igjen med vilje:**
+  - `clientOutdatedForVersionChoice` (brukes av #997 på `POST …/publish` og av `publish-versioned`);
+  - `CoursePendingItem`, `PendingVersionsActor` og `countCurrentModulePasses`;
+  - de gamle feltene i skjemaet til `publish-versioned`, som gir `409 client_outdated` til 3e;
+  - leserne håndterer fortsatt et tomt felt (fjernes i 3e).
+- **Tester:**
+  - Vakta `participant-module-version-guard` sjekker at feltet bare skrives i `moduleVersioning.ts`, og bare i
+    `setShownModuleMajor`, `syncModuleRequirements` og `raiseModuleRequirementInCourse`. Den finner det ved å se på hver funksjon
+    på øverste nivå som skriver en kravrad og nevner feltet i koden. Et eget kontrolltilfelle viser at vakta fanger en ny
+    hjelpefunksjon som skriver feltet, og at den ser bort fra kommentarer.
+  - Ny i `m2-module-publish-turn-1140-e3`: «Publiser» med hoved i et kurs som mangler kravraden, lager raden med feltet satt
+    med én gang.
+  - Ny e2e i `admin-content-module-publish-934-5b`: forhåndsvisningen uten `courses`. Dialogen virker, setningen om følgene står,
+    og bare valget for modulen sendes. Svarene som e2e-testene later som tjeneren gir, har nå samme form som tjenerens svar.
+  - Enhetstestene av snarveien er byttet mot tre tester av regelen uten den.
+  - Tester av de fjernede rutene:
+    - prøvene som brukte rutene, bruker nå kursdetaljen (`newVersions`);
+    - testen i `m2-content-lock-934-4a` er flyttet, ikke fjernet. Den sjekker at eierskapet slås opp i transaksjonen, og går nå
+      mot `findCourseEditionVersions`.
+  - Testdata som lager kravrader, setter feltet. Der feltet er tomt med vilje, står `// 3e: fjernes når feltet er påkrevd`.
+  - Stage-testene er rettet så de stemmer med 2.211.0: 2.101, 2.132, 2.136 (to filer), 2.198 og 2.210.
+  - `SKILL_VERSION` er satt til 2.211.0. Toppfeltene i `package-lock.json` sto på 2.191.0 og er rettet.
+  - Kjørt lokalt:
+    - build og lint grønne;
+    - enhet 295 filer / 3647 tester, DOM 15 / 108;
+    - integrasjon, de 15 berørte filene: 282 av 282;
+    - e2e, de fire berørte specene: 73 av 73.
+  - Ikke kjørt: hele integrasjonssuiten og hele e2e-suiten.
+- **Mutasjoner** (hver fil satt tilbake fra en kopi og sjekket med hash):
+  - Snarveien tilbake (`participantModuleVersion.ts` og `submissionService.ts` fra 2.210.1): tre enhetstester røde. Integrasjonen
+    av regelen var grønn (22 av 22), som ventet, siden svarene er de samme.
+  - Feltet ut av `createMany` i `raiseModuleRequirementInCourse`: den nye testen rød (1 av 13), og vakta rød.
+  - Feltet ut av `syncModuleRequirements`: 8 av 13 røde i `m2-module-publish-turn-1140-e3`.
+  - Den gamle sjekken `Array.isArray(preview.courses)` tilbake: den nye e2e-testen rød (1 rød, 34 grønne).
+  - Eierskapet til seksjonene slått opp utenom transaksjonen i `findCourseEditionVersions`: den flyttede 4a-testen rød.
+- **Kjente mangler:**
+  - En fane fra før 2.208.0 som sender `publish-pending*`, får nå 404 i stedet for `409 client_outdated`. Ingenting skrives.
+  - Uten snarveien kjøres tilgangsoppslaget også for moduler der ingen kurs har lås. QA-porten: oppslaget er et fast antall
+    spørringer (5–6) uansett antall moduler, og etter tilbakefyllingen i 3a kjørte den gamle koden det nesten alltid. Ikke målt.
+  - (QA-porten) Vakta `participant-module-version-guard` sjekker hvem som skriver feltet, ikke at hver innsetting setter det. En
+    ny innsetting i en annen fil uten feltet slipper gjennom til 3e, der NOT NULL stopper den i integrasjonstestene.
+  - (QA-porten) Uten språk, og dermed nettleserens: sorteringen av modulkortene (`participant-console-state.js`) og tooltipen
+    «Publisert …» på versjonsmerket (`participant.js`). Fra før, ikke nynorsk-spesifikt.
+- **Rekkefølge mot 3e:** 3e (NOT NULL) går ikke til prod før 2.211.x kjører på både web og worker. Kommer de i samme pakke, er
+  2.210.1 den gamle containeren under utrullingen, og hver lagring av kurslista feiler til den er ferdig.
+- **Tilbakerulling:** koden til 2.210.1. Ingen migrering. Virker ikke etter 3e.
+
+## 2.210.1 - 2026-12-11
+
+**#1140: modul- og seksjonsnavn på leserens språk i dialogene for kursets publisering, og norsk dato på nynorsk.** To små
+rettinger fra stage-testen av 2.210.0, til prod sammen med 3a–3c i kveld. Ingen migrering, ingen nye ruter eller felt.
+
+- **Navnene i dialogene står på leserens språk.** På nb og nn sto modul- og seksjonsnavnene på engelsk i forhåndsvisningen i
+  «Publiser kurs», i «Dette går ut med kurset», i lista over nye versjoner i versjonsdialogen og i den sperrede dialogen for
+  uferdig innhold. En modul med bare bokmålstittel viste bokmål: den falt tilbake riktig, men engelsk kom først.
+  - Titlene lages ett sted, `evaluateModule` og `evaluateSection` (coursePublishService.ts), og nå med
+    `localizeContentText(locale, …)` og leserens språk (`displayTitle`). Språket trås gjennom fra ruta (`requestLocale`), som de
+    andre rutene gjør.
+  - Veiene inn (sju, alle prøvd): `GET …/publish-preview`; `POST …/publish` (409 `course_has_unpublished_items`, og 422
+    `course_publish_blocked_by_items` fra `publishCourseCascade`, også etter låsen); `GET …/:courseId` og `GET …/draft`
+    (`newVersions.items` og `leftOut`); `POST …/draft/publish` (422 `course_pending_blocked`); og den gamle `GET …/pending-versions`
+    (til 3d). 409 fra `publishCourseChecked` under låsen får også språket, men er ikke prøvd (krever et kappløp).
+  - `flattenStoredLocalized` (modulePublishGate.ts) er uendret og brukes fortsatt til målingene (lengde, blueprint). En kaller uten
+    språk får den gamle utflatingen, så ingen annen oppførsel endres.
+  - `newVersionsView` i ruta lokaliserte alt, men fikk en tittel som var flatet ut på forhånd, og hadde ingen JSON å velge fra. Den
+    lokaliseringen er fjernet; tjenesten gjør det nå.
+  - `400 course_draft_item_unusable` var riktig fra før: der sender tjeneren den lagrede teksten, og klienten lokaliserer.
+- **Datoen i kurslista på nynorsk er norsk** («11. des. 2026», ikke «Dec 11, 2026»). Chromium kjenner ikke «nn» (heller ikke
+  «nn-NO») i `Intl`, og faller tilbake til amerikansk. Den felles hjelperen `format-display.js` sender nå «nb» for «nn»
+  (`intlLocale`), som `formatRetentionDate` alt gjorde (#1185). Det retter også de andre sidene som bruker hjelperne
+  (`createDateFormatter`, `createDateTimeFormatter`, `createNumberFormatter`): modul- og seksjonslistene, tidspunktene for utkast,
+  resultatsidene, vurderingssida, kalibreringen, profilen, klassestatus og plattformadmin. Tall på nynorsk får dermed norsk
+  skrivemåte («1 234,5»).
+- **Rotårsak — hvorfor slapp dette gjennom:**
+  - Navnene: `flattenStoredLocalized` ble tatt i bruk for visningstitler i #956, da kaskaden fikk samme port som modulsida.
+    Funksjonen er laget for måling og sier det i kommentaren, men navnet sier det ikke. Alle testene av dialogene brukte titler som
+    var like på tre språk (`T(text)`), så engelsk først ga samme tekst. QA-porten for 2.209.0 fant det og det ble ført som kjent
+    mangel. Sjekken som mangler: en fikstur med ULIK tittel per språk. Den nye testen har det; en mekanisk vakt er ikke laget.
+  - Datoen: enhets- og DOM-testene kjører i Node, som kjenner «nn». Samme feil ble rettet for slettedatoen i #1185, men bare der den
+    ble funnet; de felles hjelperne ble ikke sjekket. Lærdommen står nå i `doc/FEATURE_SURFACE_MAP.md`, avsnitt 8.
+- **Tester:**
+  - Ny: `test/m2-course-titles-locale-2210-1.test.ts` (2), gjennom rutene, på nb, nn og en-GB, med titler som er ulike på hvert
+    språk: de sju veiene over, for modul og seksjon, også det som står igjen (`leftOut`, `notOwnedItems`), og en uferdig modul uten
+    nynorsk tittel (faller tilbake som `localizeContentText`). Kontroll: 422 publiserte ingenting.
+  - Ny e2e: `admin-content-date-nn-2210-1.spec.ts` (3): nynorsk «11. des. 2026»; kontroll: bokmål uendret, engelsk «11 Dec 2026».
+  - Ny enhetstest i `test/unit/format-display.test.js`: `intlLocale`.
+  - `SKILL_VERSION` fulgt med til 2.210.1 (`skill-provenance-1033`).
+  - Kjørt lokalt: build og lint grønne; enhet 295 filer / 3646 tester; DOM 15 / 108; integrasjon (parallell, nullstilt base)
+    203 filer / 1666 tester; admin-content e2e 1464 av 1464.
+- **Mutasjoner** (hver fil gjenopprettet fra en kopi og sjekket med hash):
+  - Hele rettingen i tjenesten tilbake (fila fra før): rød på «forhåndsvisningen, egen modul, nb» og «kursdetaljen, nb» (EN i stedet
+    for NB).
+  - Hver vei for seg: ruta `publish-preview` uten språk → rød på «forhåndsvisningen, egen modul, nb»; `POST …/publish` uten språk →
+    «409, egen modul, nb»; `publishCourseCascade` uten språk → «422, kollegas modul, nb»; `newVersionsView` uten språk →
+    «kursdetaljen, nb»; `publishCourseEdition` uten språk → «422, uferdig, nb»; `pending-versions` uten språk → «pending-versions,
+    nb»; seksjonen i forhåndsvisningen uten språk → «forhåndsvisningen, seksjon, nb».
+  - `format-display.js` fra før: e2e rød på nynorsk med «Dec 11, 2026», som på stage; kontrollene grønne.
+- **Kjente mangler:**
+  - Datoer som ikke går gjennom de felles hjelperne, sender fortsatt «nn» rett til `Intl`: kursbeviset (`certificate.js`,
+    «December 11, 2026» på nynorsk), samtykkedatoen (`consent-guard.js`), profilens dato (`profile.js` `formatDate`), tallene på
+    resultatsida (`results.js`), ukedagene i aktiviteten (`participant-activity.js`) og profilstatistikken (`static/profile-stats.js`).
+    Samme retting (`intlLocale`), men hver i sin fil og på sider denne versjonen ikke prøver.
+  - Ingen vakt mot at `flattenStoredLocalized` brukes til visning igjen.
+  - (QA-porten) Sortering etter navn sender også «nn» rett inn (`localeCompare(…, currentLocale)` i `participant-activity.js`,
+    `static/admin-content-courses.js` og `static/list-page.js`); æ, ø og å kan da sorteres feil på nynorsk. Samme feilklasse.
+  - (QA-porten) Testen for titlene regner ut forventet verdi med `localizeContentText` og kjører med `DEFAULT_LOCALE` = en-GB, så
+    den viser ikke at nynorsk uten nn-tittel faller tilbake til bokmål i prod (der `DEFAULT_LOCALE` = nb).
+- **Tilbakerulling:** koden til 2.210.0. Ingen migrering.
+
+## 2.210.0 - 2026-12-07
+
+**#1140 etappe 3c: beskjed til kurseierne om en ny hovedversjon, og «Publiser kurs» med samme regel for andres innhold som
+kursets «Publiser».** Plan: `doc/design/PLAN_1140_E3.md`, punkt 5. Regelendringen er avgjort av produkteier 2026-12-07 («OK» på
+anbefalingen etter QA-porten for 2.209.0), og står i `doc/DECISIONS.md` («Uferdig innhold stopper kurset …», punkt 3).
+
+> **Prod kan nå få 3a–3c samlet** (2.207.0–2.210.0), en kveld, som planen sier. Til 3d gjenstår: feltet `shownModuleMajor`
+> påkrevd (fylles først), null-grenen og hurtigveien i deltakerregelen ut, de gamle rutene (`publish-pending`,
+> `publish-pending-versioned`) og `courses: []` i modulsidas forhåndsvisning ut, og gamle tester, tekster og dokumentasjon
+> slettet. 3d kan først rulles ut når 3a–3c har vært i prod én utrulling.
+
+- **«Publiser kurs» følger kursets «Publiser» for andres innhold** (regelendringen). Gjelder et kurs som ikke er publisert
+  (kaskaden, regel I1), for en fagansvarlig. En administrator eier alt og tar alt med, som før.
+  - En modul en kollega eier og som aldri er publisert, stopper: eieren bestemmer når den går ut. Forhåndsvisningen viser den som
+    sperret (`publishable: false`, grunnen `item_not_owned` først) før trykket, i den sperrede dialogen fra 2.209.0, med teksten
+    «Ikke publisert, og eies av andre. Eieren må publisere den, eller du tar den ut av kurset før du publiserer.» og lenken
+    «Åpne modulen». Sender noen likevel, sier tjeneren nei med `422 course_publish_blocked_by_items` (samme form som dialogen
+    kjenner), og ingenting er publisert.
+  - En seksjon en kollega eier og som aldri er publisert, publiseres ikke og stopper ikke (`staysHidden: true`), som i kursets
+    «Publiser» fra 2.181.5. Dialogen sier at den ikke publiseres med kurset, og at deltakerne ikke ser den før eieren publiserer
+    den. Står bare slike seksjoner igjen, er `allPublished` sann og kurset publiseres rett (uten kaskaden).
+  - Arkivert eller borte stopper som før, uansett eier.
+  - Regelen bor i `applyCascadeOwnership` (coursePublishService.ts), brukt i forhåndsvisningen og på nytt under låsen.
+- **Merket «Ny hovedversjon» i kurslista** (planens punkt 5). `GET /courses` har `newerModuleMajors`: hvor mange moduler i kurset
+  som har en nyere publisert hovedversjon enn kurset står på (`countModulesBehindPerCourse`, samme regel som raden i kursbyggeren,
+  som hadde merket og «Ta i bruk» fra 3b). Bare for kurs du forvalter og som ikke er arkivert. Verktøytipset (og skjermleseren)
+  sier hva du skal gjøre: åpne kurset og trykk «Ta i bruk» på raden.
+- **E-post til kursets eiere** (planens punkt 5). En ny hovedversjon (2 eller høyere) av en modul gir én rad per kurs og eier i
+  ny tabell `ModuleMajorNotice`, i samme transaksjon som publiseringen, med unik nøkkel `(kurs, modul, hovedversjon, eier)`.
+  - Hvem (`findModuleMajorNoticeTargets`, ett utvalg): kursene som har modulen, ikke er arkivert og står på en lavere
+    hovedversjon; eierne utenom den som publiserte, og bare de som kan nås. Kurset som tar versjonen i bruk i samme publisering
+    (kursets «Publiser»/«Publiser kurs» med svaret hoved), er unntatt.
+  - Veiene inn: bare `publishModuleVersion` lager radene, og bare to veier gir en ny hovedversjon der: modulsida med svaret hoved
+    og kursets «Publiser»/«Publiser kurs» med svaret hoved. Import med `autoPublish`, kalibreringen og gjenopprettingen gir alltid
+    mindre. Vakt: `test/module-major-notice-write-guard.test.js` (eneste skriver og eneste kaller).
+  - Workeren sender (`ModuleMajorNoticeMonitor` hvert minutt når varselkanalen er på, utboksen `module_major_notice`), og sjekker
+    raden på nytt rett før sendingen (kurset arkivert eller borte, modulen tatt ut, versjonen tatt i bruk, en nyere
+    hovedversjon, ikke lenger eier, kan ikke nås → `skipped` med grunn).
+  - **Én e-post per kurs og eier** (QA-porten: kurs P og Q som deler to moduler, P publisert med svaret hoved, ga eieren av Q
+    to e-poster med 20 minutters mellomrom). Rett før sendingen ser behandleren etter de andre ventende radene for samme kurs
+    og eier. Hver sjekkes for seg med samme regel: den som ikke skal sendes, hoppes over med sin egen grunn; resten blir med i
+    e-posten og settes `skipped` med grunnen `bundled` og `bundledIntoId` (ny kolonne) = raden som sendes, i samme transaksjon
+    som raden tas. E-posten har emnet «Nye hovedversjoner av N moduler i kurset …» og én linje per modul, på tre språk.
+    Skal raden som sendes, selv ikke sendes (for eksempel tatt i bruk), går ingen e-post, og de andre venter på jobben. Går
+    e-posten ikke (feil, kanalen av, struping, lenkesperren), venter de sammenslåtte radene igjen; er den `uncertain`, blir de
+    stående, så ingen modul sendes to ganger.
+  - **To runder samtidig** (to workere, eller en runde som drøyer): køplassen tas under en rådgivende lås
+    (`MODULE_MAJOR_NOTICE_QUEUE_LOCK_KEY` = 1140301), og avstanden sjekkes på nytt under låsen. Før kunne to runder legge to
+    e-poster i køen. Låsen gjelder bare køplassen, ikke resten av runden.
+  - **ACS-struping (429)** også etter sendingens tre forsøk: raden går tilbake til `waiting` med grunnen `throttled`, ikke
+    `failed`, og jobben tar den igjen når avstanden er gått (`queuedAt` beholdes, så den regnes fra forsøket). Utboksen prøver
+    ikke igjen straks, heller ikke før siste forsøk: kvoten er brukt opp, og et nytt forsøk om sekunder ville bare bli strupet
+    igjen. `NotificationResult` har nytt felt `throttled`, satt av `sendViaAcs`.
+  - **Kvoten:** ACS-kvoten er 10 e-poster i timen for hele abonnementet. I dag finnes ingen samlet sperre: hver sending prøver
+    høyst tre ganger ved 429, jobben for kursets hovedversjon (4b) kan legge 20 i køen per minutt, og den ukentlige 5 i timen.
+    Denne jobben sender **høyst én e-post per 20 minutter** (tre i timen), regnet fra den siste som ble lagt i køen, og kan aldri
+    sende i bolk: en modul i ti kurs gir ti e-poster over vel tre timer. Rader som skal hoppes over, bruker ikke plassen.
+  - Teksten sier hva mottakeren skal gjøre (åpne kurset, «Ta i bruk», publiser), at det er frivillig, og hvilken versjon kurset
+    bruker. Lenken går til kurset i kursbyggeren (`/admin-content/courses/:id`, `PUBLIC_APP_BASE_URL` som de andre). Bildet er
+    «kurs-ny-versjon». Grunnen nederst: «Du får denne e-posten fordi du eier kurset.» På nynorsk er «versjon» hankjønn i hele
+    teksten («deltakarane får han», «Slik tek du han i bruk»).
+  - Prod → stage-kopien setter ventende rader til `skipped` (`neutralizeModuleMajorNoticesAfterProdCopy`).
+- **«Eierne av N kurs får beskjed» på modulsida er sann.** Forhåndsvisningen har `coursesNotified`, regnet med samme funksjon som
+  radene. Er det kurs med modulen, men ingen får beskjed, sier dialogen det (ny tekst `majorNoneNotified`). En server uten feltet:
+  klienten bruker `coursesWithModule` som før.
+- **Valg planen ikke avgjorde:**
+  - Den unike nøkkelen har eieren med: `(kurs, modul, hovedversjon, eier)`, ikke `(kurs, modul, hovedversjon)`. E-posten har én
+    mottaker, og et kurs kan ha flere eiere (som `CourseVersionNotice`).
+  - Avstanden på 20 minutter, og at den regnes for denne jobben alene (ikke mot de andre e-postene).
+  - Sammenslåingen skjer når e-posten sendes, ikke når radene lages: én rad per modul som før (de sjekkes hver for seg), og en
+    modul som får en ny hovedversjon mens den første e-posten venter, kommer med i den.
+  - Struping går tilbake til `waiting` også før utboksens siste forsøk, ikke bare på det siste.
+  - Bare kurs med minst én eier utenom den som publiserte, teller i N. Et kurs du eier alene, får ingen e-post, men merket.
+  - Arkiverte kurs får ingen rad (merket vises heller ikke der).
+  - Kaskadens nei bruker `422 course_publish_blocked_by_items` med `item_not_owned`; kursets «Publiser» bruker fortsatt
+    `400 course_draft_item_unusable`. Samme regel, to former, fordi hver knapp har sin dialog fra før.
+  - Merket løser ikke at kurslista mangler «Publiser» for et publisert kurs som bare har nye **mindre** versjoner (kjent mangel
+    fra 2.208.0): å regne ut `newVersions` per kurs i lista er for dyrt. For en ny hovedversjon er veien merket → «Ta i bruk» →
+    utkastet → «Publiser».
+- **Migrering** `20261207120000_module_major_notice`: ny tabell (med `bundledIntoId`, og `ADD COLUMN IF NOT EXISTS` for en base
+  der tabellen fantes uten), indekser og fremmednøkler, alt `IF NOT EXISTS` (kan kjøres på nytt). Bare utvidelse: gamle containere under utrullingen lager ingen rader. En gammel worker som får hendelsen, kjenner ikke
+  typen og gir opp etter fem forsøk; jobben legger raden tilbake etter seks timer (`lost_event`).
+- **Tester:**
+  - Ny: `test/m2-course-notice-1140-2210.test.ts` (11), gjennom rutene, med kontroll i hver:
+    - kaskaden som fagansvarlig: kollegas modul sperret med `item_not_owned`, kollegas seksjon `staysHidden`, egne elementer
+      uten; 422 ved sending og ingenting publisert; en administrator publiserer alt (kontroll);
+    - bare kollegas seksjon: rett publisering og seksjonen upublisert, også med kaskaden; egen seksjon gir 409 (kontroll);
+    - modulsida: mindre gir ingen rader (kontroll), `coursesNotified` 2 = kursene som fikk rader (X → eier, W → eier av et
+      upublisert kurs), ingen for kurs bare forfatteren eier, arkivert, uten lås eller med en eier som ikke kan nås; merket 1 for
+      eieren, 0 for en som ikke forvalter kurset, 0 etter «Ta i bruk»; en ny mindre gir ingen nye rader;
+    - kursets «Publiser» med hoved: kurset selv og medeieren unntatt, det andre kurset får rad;
+    - jobben: én i køen per runde, ingen etter 5 min og 20 min minus 1 ms, én etter 20 min; arkivert og ikke lenger eier hoppes
+      over; behandleren sender med riktige tall, sender ikke to ganger, og hopper over et kurs som har tatt versjonen i bruk;
+      ryddingen (`lost_event`, `uncertain`);
+    - QA-sonden: P og Q deler to moduler, P publisert med hoved → eieren av Q får én e-post med begge; et tredje kurs med
+      samme eier får sin egen (kontroll);
+    - sjekkene per modul i e-posten: en tatt i bruk og en utdatert av en nyere hovedversjon er ikke med, den nyere er;
+    - alle modulene tatt i bruk: ingen e-post, jobben hopper over resten; bare den første tatt i bruk gir e-post om resten
+      (kontroll);
+    - struping på siste forsøk → `waiting`, bunten sluppet, ikke igjen før avstanden, så én e-post med begge; en sikker feil
+      → `failed` og bunten sluppet (kontroll);
+    - to runder: en som så plassen ledig før den andre tok den, legger ingenting inn; to på en gang legger én; en runde som
+      kommer mens en annen holder låsen, venter og ser plassen brukt (kontroll: ingenting i køen før).
+  - Ny: `test/unit/module-major-notice-email-1140-3c.test.ts` (14): tekst på tre språk, ingen rå plassholdere, lenken til
+    kursbyggeren med og uten `PUBLIC_APP_BASE_URL` (kontroll), bildet, nynorsk «han», flertall for flere moduler på tre
+    språk (kontroll: én modul gir entall), og `throttled` fra `sendViaAcs` ved 429 (kontroll: 400 gir det ikke).
+  - Ny vakt: `test/module-major-notice-write-guard.test.js` (5), lagt i enhetsporten.
+  - Ny e2e: `admin-content-course-notice-1140-2210.spec.ts` (6): den sperrede dialogen før trykket med tekst og lenke, på tre
+    språk; merknaden for kollegas seksjon i den sperrede og den enkle dialogen; egen seksjon uten merknad (kontroll); merket i
+    kurslista (én, tre, ingen) og på 390 px.
+  - E2e `admin-content-module-publish-934-5b.spec.ts`, 6 nye: `coursesNotified` 2, 1 og 0 (ny tekst, tre språk), og «bare
+    nummeret» når modulen ikke er i noe kurs (kontroll). De gamle testene uten feltet er kontrollen for en gammel server.
+  - Oppdatert: `m2-course-cascade-publish` («en kaller uten aktør» kjører som administrator, ellers stopper `item_not_owned`
+    før aktørsjekken den vokter), `participant-module-version-guard` (to nye lesere av låsen gjennom den ene leseren).
+  - Kjørt lokalt etter rettingene fra QA-porten: build og lint grønne; enhet 295 filer / 3645 tester; DOM 15 / 108; integrasjon
+    (parallell, nullstilt base) 202 filer / 1664 tester; admin-content e2e 1461 av 1461.
+- **Mutasjoner** (34, alle drept på riktig påstand; hver fil gjenopprettet fra en kopi og sjekket med hash, og hele treet sjekket
+  mot hashen fra før):
+  - Tjeneren, drept av `m2-course-notice-1140-2210`: kollegas modul ikke sperret; `staysHidden`-seksjoner publisert likevel;
+    kollegas seksjon ikke skjult; ingen rader; kurset som tar versjonen i bruk ikke unntatt; den som publiserte ikke utelatt;
+    arkiverte kurs med; låsen ignorert (kurs uten lås med); eier som ikke kan nås med; ingen avstand; flere i køen i én runde;
+    regelen for arkivert, for «tatt i bruk» og for «ikke lenger eier» fjernet; ryddingen av mistede hendelser borte; tallet på
+    modulsida fra alle kursene; merket teller likt som bak; merket for kurs du ikke forvalter.
+  - Klienten, drept av e2e: merknaden for kollegas seksjon borte; merket borte; entall og flertall like i merket;
+    `coursesNotified` ignorert; teksten for «ingen får beskjed» borte; oversettelsen av `item_not_owned` borte.
+  - Rettingene etter QA-porten (10, alle drept): ingen sammenslåing; de andre radene ikke sjekket hver for seg; bunten ikke
+    sluppet når e-posten ikke går; avstanden ikke sjekket på nytt under låsen; låsen borte (drept av låsetesten; to runder på
+    en gang alene fanget den ikke); struping → `failed`; struping nullstiller `queuedAt`; `throttled` aldri satt; flertallet
+    borte; nynorsk «den».
+- **Rotårsak, røde underveis:**
+  - Vakta `content-lock-write-guard` (enhet): `countModulesBehindPerCourse` leste kravradene direkte. Jeg sjekket vakta for
+    låsens leser (`participant-module-version-guard`), men ikke vakta for leserne av kravradene. Rettet i koden: funksjonen leser
+    låsene gjennom `findShownModuleMajors` (som nå tar bare kursene), ikke i vakta. Samme lærdom som 2.209.0: en ny lesing av en
+    delt tabell → kjør vaktene med tabellnavnet før full kjøring.
+  - `m2-course-cascade-publish` «en kaller uten aktør» ventet 500 og fikk 422: fiksturen sa ingenting om eierskap, og regelen
+    endret hva en aktør uten roller kan publisere. Forventet; testen kjører nå som administrator.
+- **Kjente mangler:**
+  - Kurslista har fortsatt ingen «Publiser» for et publisert kurs som bare har nye mindre versjoner (fra 2.208.0).
+  - E-posten sendes én om gangen med 20 minutters avstand uansett hva annet som sendes; den samlede kvoten er fortsatt ikke
+    vaktet på tvers av jobbene (fra før).
+  - Ingen ny e-post når eierskapet til et kurs endres etter at raden er laget: en ny eier får ingen; en som er fjernet, hoppes over.
+  - Reglene `module_removed`, `newer_version`, `recipient_unreachable` og `course_gone` i sjekken før sending er ikke
+    mutasjonstestet (utvalget som lager radene, er).
+  - Teksten «publiser kurset» i e-posten passer ikke helt for et kurs som aldri er publisert («Ta i bruk» lagres der rett i
+    kurset).
+  - Fortsatt fra 2.209.0: `otherCourses` teller aldri publiserte kurs, stage-testene fra 3b er ikke oppdatert. (Modulnavnene på
+    engelsk i dialogene for norske lesere: **rettet i 2.210.1**.)
+  - «Ta i bruk» lagret i utkastet til et publisert kurs, men ikke publisert, gir fortsatt merket og e-posten: kurset står
+    fortsatt på den gamle versjonen til utkastet publiseres.
+  - En eier uten forfatterrolle (for eksempel en som har mistet rollen) får e-posten, men kan ikke åpne kursbyggeren.
+  - Under utrullingen: en hovedversjon publisert fra en gammel web-container lager ingen rader (ingen e-post, men merket
+    kommer), og en fane lastet før utrullingen kjenner ikke `staysHidden` (kollegas seksjon vises som vanlig upublisert).
+  - Jobben sender også om natta og i helgene.
+  - QA-porten runde 2 (GO for stage og prod): dør workeren mellom at hovedraden blir `failed` på siste forsøk og at bunten
+    slippes, blir de sammenslåtte radene stående som `bundled` inn i en rad som feilet (finnes via `bundledIntoId`). En lokal
+    utviklingsbase som kjørte den første utgaven av migreringen, mangler `bundledIntoId`; kur: `migrate reset`.
+  - 4b (`courseMajorVersionEmail.ts`) har samme mønster som ble rettet her: struping (429) på siste forsøk gir `failed`, ikke
+    `waiting`. Ikke endret i denne versjonen.
+- **Tilbakerulling:** koden til 2.209.0. Tabellen `ModuleMajorNotice` kan stå (ingen gammel kode leser den). Ventende rader
+  sendes ikke av gammel kode; ved en ny utrulling av 2.210.0 sender jobben dem, så sett dem til `skipped` først om det ikke er
+  ønsket. Regelendringen i kaskaden går tilbake med koden.
+
+## 2.209.0 - 2026-12-07
+
+**#1140: oppfølging av 3b — uferdig innhold stopper kurset, og forfatteren ser hvorfor; en ny modul går ut med kurset.**
+Produkteier 2026-12-07, ordrett: «Vi må tenke enkelt: er ikke de underliggende elementene ferdig så bør ikke et kurs kunne
+publiseres, det må eventuelt være et valg om at underliggende element publiseres samtidig.» En administrator tar med andre
+forfatteres utkast, som før. Avgjørelsen står i `doc/DECISIONS.md`. Plan: `doc/design/PLAN_1140_E3.md`, punkt 4.
+
+> ⚠️ **Ikke til prod uten 3c**, som 2.208.0.
+
+- **Sperren står, og forfatteren ser hva som mangler.** Kan noe som skulle gått ut med kurset, ikke publiseres, stopper kursets
+  «Publiser» (`422 course_pending_blocked`) og «Publiser kurs» (`422 course_publish_blocked_by_items`) som før.
+  - Før trykket: raden i kursbyggeren sier «Ikke ferdig til å publiseres» (utkastets nye `notReady`), og «Publiser» viser den
+    sperrede dialogen med elementet, det som mangler (på tre språk) og en lenke til modulen. Det fantes fra 3b, men uten test.
+  - Når tjeneren sier nei (noe ble uferdig etter at dialogen ble åpnet): samme sperrede dialog, med elementene fra feilen. Før
+    sa kursets «Publiser» «Kurset er endret etter at du åpnet det», og «Publiser kurs» viste tjenerens engelske melding, uten elementene.
+- **En ny modul forfatteren eier, publiseres (1.0) med kursets «Publiser»** (planens punkt 4, QA-funn 4). Den står i settet
+  dialogen viser (`newVersions`, fra 3b), og raden sier «Ikke publisert ennå. Publiseres sammen med kurset.» (utkastets nye
+  `publishesWithCourse`). Før stoppet `course_draft_item_unusable` den, mens dialogen listet den.
+  - Regelen ligger i `publishCourseEdition` (`assertDraftItemsUsable`): ruta finner elementene som ikke kan brukes, og funksjonen
+    slipper gjennom en upublisert modul som står i settet. Settet avhenger av lista som publiseres, så det kan ikke avgjøres i
+    ruta.
+  - Andres upubliserte modul stopper som før for en fagansvarlig (`400 course_draft_item_unusable`, «ikke publisert, eies av
+    andre»). En administrator eier alt og tar den med.
+  - En fane uten `versionIds` har ikke bekreftet noe sett, og da stopper modulen som før.
+  - Seksjoner: en egen ny seksjon gikk alt ut med kurset fra 3b. Raden sier nå det samme som for moduler, i stedet for
+    «Deltakerne ser den ikke før den er publisert». Andres seksjon har den gamle merknaden og stopper ikke.
+- **Dialogen sier hvor de nye versjonene går** (QA-funn 3). `newVersions.otherCourses` er hvor mange andre kurs som får det som
+  går ut som mindre versjon (`countEditionOtherCourses`, samme utvalg som publiseringen og modulsidas «til N kurs»). Dialogen
+  sier det, og nevner nye versjoner som står igjen fordi kurset står på en eldre hovedversjon (`leftOut`, `older_line`), med
+  råd om «Ta i bruk». Både i den enkle dialogen og i versjonsspørsmålet.
+- **Valg planen ikke avgjorde:**
+  - `notReady` og `publishesWithCourse` er nye felt på utkastets elementer, i stedet for at klienten regner det ut av
+    `newVersions`. Tjeneren eier regelen.
+  - Etter den sperrede dialogen ved 422 lastes kurset på nytt, så raden viser det som står nå.
+  - Teksten for en upublisert modul som stopper («Ikke publisert, og eies av andre …») forutsetter at forfatterens egen går ut.
+    Bare en fane uten `versionIds` (fra før 3b) kan få den for en egen modul, og den har sine gamle tekster.
+  - `otherCourses` teller også kurs som aldri er publisert eller er arkivert, som modulsida; de får ingen synlig endring.
+- **Tester:**
+  - Ny: `test/m2-course-edition-1140-2209.test.ts` (4), gjennom rutene, med en kontroll i hver:
+    - egen ny modul: radene merkes, uten `versionIds` 400 (kontroll), med `versionIds` 200, modulen aktiv som 1.0, kravet
+      {1,1}, kurset 1.1 og utkastet slettet;
+    - andres upubliserte modul: 400 og `leftOut` `not_owned` for en fagansvarlig, en administrator tar den med (kontroll);
+    - uferdig ny modul (bare bokmålstittel): `notReady`, `publishable: false` og 422 med `translation_incomplete`, ingenting
+      publisert;
+    - `otherCourses` er 2 (seksjonen i ett kurs, modulen i et annet), et kurs uten felles innhold gir 0 (kontroll), og begge
+      kursene står på 1.1 etterpå.
+  - E2e `admin-content-course-adopt-1140-e3b.spec.ts`, 13 nye (24 i alt): raden «Ikke ferdig» og den sperrede dialogen før
+    trykket på tre språk; 422 fra kursets «Publiser» og fra «Publiser kurs» gir den sperrede dialogen (ingen «kurset er
+    endret»); den sperrede dialogen på 390 og 360 px; egen modul og seksjon «publiseres sammen med kurset», andres modul og
+    seksjon, og at «Publiser» sender modulens versjon; fotnoten med og uten andre kurs og eldre linje, med en kontroll der
+    teksten er nøyaktig den gamle, på tre språk.
+  - Oppdatert for nye felt og tekster: `m2-course-draft-1140-e2` (`publishesWithCourse`, `notReady`) og e2e
+    `course-draft-1140` (teksten for en upublisert modul og banneret).
+  - Kjørt lokalt: build og lint grønne; enhet 293 filer / 3626 tester; DOM 15 / 108; integrasjon (parallell, nullstilt base)
+    201 filer / 1653 tester; admin-content e2e 1449 av 1449.
+- **Mutasjoner** (tretten, alle drept; hver fil gjenopprettet fra en kopi og sjekket mot den med hash):
+  1. En egen ny modul stopper fortsatt: drept av `2209`-testene 1 til 3.
+  2. Andres upubliserte modul slippes gjennom: drept av test 1 og 2.
+  3. Elementene sjekkes ikke i det hele tatt: drept av `e2`-testene «arkivert eller slettet» og «AVPUBLISERT» og `2209` 1–2.
+  4. `publishesWithCourse` alltid usann: drept av test 1–3. 5. `notReady` alltid usann: drept av test 3.
+  6. Rekkevidden uten moduler, og 7. tellingen tar med kurset selv: begge drept av test 4 (før og etter at utvalget ble delt).
+  8. Klienten: 422 fra kursets «Publiser» vises ikke (e2e linje 491), 422 fra «Publiser kurs» vises ikke (514), raden ser
+     bort fra «publiseres sammen» (575), `notReady` ignoreres (436, 462, 478), fotnoten uten andre kurs og uten eldre linje
+     (626, 634, 649, 656), seksjonens merknad fra biblioteket (575) og merknaden «publiseres sammen» borte (575).
+- **Rotårsak etter første runde:** vakta `content-in-use-guard` (enhet) ble rød. Tellingen for andre kurs leste koblingen
+  mellom kurs og elementer med en ny spørring i `coursePublishService.ts`, og vakta tillater bare de kjente leserne. Jeg
+  sjekket ikke vakta for nye lesere (punkt 2 og 3 i oppslagene). Rettet i koden, ikke i vakta: utvalget er trukket ut som
+  `findMinorVersionReach` i `courseVersioning.ts`, og både publiseringen og tellingen bruker det. Ellers var de røde
+  forventede: `m2-course-draft-1140-e2` (nye felt på radene) og e2e `course-draft-1140` (endret tekst).
+- **Kjente mangler:**
+  - Forhåndsvisningen i «Publiser kurs» (kaskaden) viser ikke fotnoten om andre kurs.
+  - `otherCourses` gir flere spørringer i kursdetaljen og utkastets GET. Mål svartiden for store kurs på stage, sammen med
+    `newVersions` fra 3b.
+  - En modul som aldri er publisert, telles mot alle kursene den står i, også der den ikke får noen versjon.
+  - Stage-testene fra 3b er fortsatt ikke oppdatert.
+  - `course-draft-1140` linje 612 er ustabil (fra før, se 2.208.0).
+  - Fortsatt fra 2.208.0: kurslista uten «Publiser» for nye versjoner, eksport og import uten eldre linje, ruter og nøkler
+    til 3d, og spørsmålet om hoved eller mindre også når tjeneren gjør det til mindre.
+  - QA-porten (2026-12-07, GO for stage, sonde mot testbasen):
+    - «Publiser kurs» for et kurs som aldri er publisert, publiserer en kollegas upubliserte modul også når en fagansvarlig
+      trykker (regel I1, fra før). Kursets «Publiser» stopper den samme modulen. Åpent spørsmål til produkteier (DECISIONS).
+      **Avgjort og rettet i 2.210.0** (samme regel i begge knappene).
+    - Modulnavnene i dialogene (`newVersions`, 422-elementene, forhåndsvisningen i kaskaden) står på engelsk for norske lesere:
+      `evaluateModule` flater ut tittelen med engelsk først (fra før). **Rettet i 2.210.1.**
+    - `otherCourses` teller også kurs som aldri er publisert, og som ikke får noen versjon. Tallet kan bli for høyt.
+    - Raden sier ingenting når en ny versjon av en modul som er ute, ikke er ferdig (`notReady` gjelder bare nye elementer).
+      Dialogen før trykket viser det.
+    - Med svaret hoved får andre levende kurs med en ny 1.0-modul ingen mindre versjon (med svaret mindre får de det). Sjeldent.
+    - `PUT …/items` på et publisert kurs uten utkast godtar en upublisert modul (fra før; kursbyggeren bruker utkastet).
+- **Tilbakerulling:** koden til 2.208.0. Ingen migrering. En modul som er publisert som 1.0 med kurset, står publisert.
+
+## 2.208.0 - 2026-12-05
+
+**#1140 etappe 3b: «Ta i bruk» og den ene «Publiser».** Plan: `doc/design/PLAN_1140_E3.md`, punkt 3 og 4. Det deltakerne ser i
+et kurs, endres bare når noen publiserer kurset.
+
+> ⚠️ **Ikke til prod uten 3c.** Dialogen på modulsida sier at eierne av kursene «får beskjed». Det kommer i 3c; på stage får ingen
+> beskjed ennå. Før prod gjelder også det 2.207.0 lister (tellingene på stage-kopien), og stage-testen med ekte data i planen
+> (modul v2, kurs A tar den i bruk, kurs B ikke, deltakeren får v2 i A og v1 i B).
+
+- **«Ta i bruk» på modulens rad i kursbyggeren.** Har modulen en nyere hovedversjon enn kurset står på, sier raden «Ny
+  hovedversjon tilgjengelig (v2)» med knappen «Ta i bruk». Etter et trykk står det «Bytter til v2 når kurset publiseres (nå v1)»
+  og «Avbryt».
+  - Det er en vanlig endring i skjemaet. På et publisert kurs går den til utkastet og ut med «Publiser». På et kurs som aldri er
+    publisert, lagres den rett i kurset, uten versjonsspørsmål.
+  - Elementlista har `shownMajor` på moduler, fra alle tre veier inn: `PUT …/content`, `PUT …/draft` og `PUT …/items`. Regelen
+    ligger der lista skrives (`writeCourseItemRows` → `adoptModuleMajorsInCourse`): bare opp, og ikke over den nyeste publiserte
+    (`400 course_item_major_invalid`, med navn). Lagringen av utkastet sjekker det samme, så feilen kommer ved lagring.
+  - Det er endret innhold: versjonsspørsmålet stilles når noen har kursbevis, og øyeblikksbildet tas før. Med **hoved** heves
+    kravet bare for modulene som ble tatt i bruk. Med **mindre** står kravet, og nye deltakere får den nye versjonen.
+  - `GET …/items` og `GET …/draft` gir hver modul `liveShownMajor`, `shownMajor` og `newestMajor`.
+- **Den ene «Publiser»** (`publishCourseEdition`, ny fil `courseEditionPublish.ts`). Utkastet og forfatterens nye versjoner i
+  kurset går ut i ÉN transaksjon, med ett svar og én økning. Funksjonen eier rekkefølgen: sjekk av utkast og sett,
+  øyeblikksbildet, de nye versjonene, utkastets felt og liste, én versjonsendring, så slettes utkastet og de andre kursene på
+  linja får mindre versjon.
+  - Ruta er `POST …/draft/publish`, også uten utkast (da med kursets teller, `{ expectedRevision }`). `versionIds` er de nye
+    versjonene skjemaet viste. Kursdetaljen og utkastet har `newVersions`.
+  - Settet tas fra lista som publiseres, ikke den publiserte. En modul som er tatt ut i utkastet, publiseres ikke. Står kurset på
+    en eldre hovedversjon av en modul, tas modulens nye versjon ikke med før den nyeste er tatt i bruk (MÅ 3, `leftOut` med
+    `older_line`).
+  - Knappen heter «Publiser» (var «Publiser utkastet») og står når kurset har et utkast eller nye versjoner. Dialogen lister det
+    som går ut, og sier hvor mange nye versjoner andre eier.
+- **«Publiser kurs» (kaskaden)** stopper ikke lenger på moduler som har vært publisert før
+  (`course_publish_has_republished_modules` er borte). Forhåndsvisningen lister forfatterens nye versjoner, merket
+  «ny versjon», og de går ut med kurset.
+- **Fjernet:** «Publiser nye versjoner (N)», `#pendingPublishDialog`, valget per kurs og `?publishPending=1` fra importen.
+  Importen sier nå at de nye versjonene går ut med «Publiser». `publish-pending` og `publish-pending-versioned` svarer
+  `409 client_outdated` i én utrulling og slettes i 3d. `GET …/pending-versions` står til 3d. Mangel 63 i `DESIGN_934.md` er
+  løst.
+- **Kjente mangler fra 3a som er lukket:** «Publiser nye versjoner» uten linjefilter (ruta er borte), MÅ 3, og dialogen på
+  modulsida som lovet «Ta i bruk».
+- **Valg planen ikke avgjorde** (prinsippet over):
+  - Et kurs som svarer **mindre**, blir stående på den eldre linja. Før fikk det en mindre versjon av den nye.
+  - Uten utkast brukes samme rute med kursets teller. Ingenting å publisere gir `409 course_nothing_to_publish`.
+  - «Ta i bruk» på et publisert kurs uten utkast krever Lagre først (det lager utkastet), som for moduler. Knappen «Publiser»
+    står bare når det finnes et utkast eller nye versjoner.
+  - «Avbryt» på raden setter tilbake hovedversjonen kurset står på (lista sendes uten `shownMajor`).
+  - Alt eller ingenting beholdes: kan én ny versjon ikke publiseres, publiseres ingenting (`422 course_pending_blocked`).
+  - En modul blir hovedversjon bare når kurset blir det, versjonen ikke har nummer, og mer enn tittel eller beskrivelse er
+    endret.
+  - `course_pending_failed` er borte; en feil er en vanlig 500, og hele transaksjonen er rullet tilbake.
+  - Kursets knapp har egen tekstnøkkel (`courses.edition.publishAction`). Modulens «Publiser utkastet» er uendret.
+  - `mountAffectedCourses` og tekstnøklene for valget per kurs står ubrukt til 3d.
+- **Tester:**
+  - Ny: `test/m2-course-edition-1140-e3b.test.ts` (9) prøver dette gjennom rutene, med en kontroll i hver blokk:
+    - «Ta i bruk» fra alle tre veier inn, avvisning av ned og for høyt;
+    - svaret mindre (kravet står, ny tekst etter publisering) og hoved (kravet heves bare for modulen som ble tatt i bruk);
+    - «Avbryt» som angrer, og et kurs som aldri er publisert (ingen spørsmål);
+    - utkast og nye versjoner i ÉN økning med øyeblikksbildet tatt før, publisering uten utkast, en modul tatt ut i utkastet,
+      og en modul på en eldre linje (`older_line`).
+  - Ny: e2e `admin-content-course-adopt-1140-e3b.spec.ts` (11): raden, «Ta i bruk», «Avbryt», fokus, tre språk, 390/360 px,
+    «Publiser» med og uten spørsmålet, Avbryt i dialogen, «ny versjon» i kaskaden og 409 som gir melding og ny lasting.
+  - Skrevet om: `m2-module-pass-per-course-934-5a3` (52, fra svar per kurs til den ene «Publiser»),
+    `m2-course-publish-pending-versions` (5), `m2-course-versions-934`, `m2-course-major-email-934-4b`,
+    `m2-module-publish-turn-1140-e3`, `m2-course-cascade-publish`, `m2-archived-readonly-1151`, `m2-archived-readonly-lock-1151`,
+    vaktene `course-draft-guard`, `archived-is-readonly-guard`, `content-lock-write-guard`, `course-assignment-ways-in-guard`,
+    `participant-module-version-guard` og `unit/module-pass-switch-934-5a3`. E2e: `course-major-email-934-4b` (over 200 via
+    «Publiser»), `course-version-934`, `course-draft-1140`, `course-publish-dialog-1164`, `header-duplicate-archive-1169`.
+  - Slettet: e2e `admin-content-course-publish-pending.spec.ts` og `admin-content-course-pending-934-5b.spec.ts` (dialogen er
+    borte).
+  - Ikke oppdatert: stage-testene `release-2-101-publiser-alle`, `manuell-934-versjonsvalg-ui`, `release-2-157-kursutkast` og
+    `release-2-193-hoder-og-rader` bruker de gamle knappene.
+  - Kjørt lokalt: build og lint grønne; enhet 293 filer / 3626 tester; DOM 15 / 108; integrasjon (parallell, nullstilt base)
+    200 filer / 1649 tester; admin-content e2e 1435 av 1436. Den ene røde er `course-draft-1140` linje 612 (velgeren lukkes
+    før klikket). Den er ustabil også på 2.207.0: med 30 gjentakelser og 8 arbeidere feilet den 5 ganger på 2.207.0 og 6 med
+    3b. Alene går den 5 av 5.
+- **Mutasjoner** (elleve, alle drept; hver fil gjenopprettet fra en kopi og sjekket mot den med hash):
+  1. Øyeblikksbildet tatt etter publiseringen: drept av `e3b` linje 337 (radene i bildet).
+  2. «Ta i bruk» uten versjonsspørsmål ved publisering: drept av linje 244 (mindre) og hoved-testen (versjonen ble null).
+  3. «Ta i bruk» uten spørsmål i elementlista: drept av linje 306 (kontrollen fikk 204, ikke 400).
+  4. Kravet hevet for alle modulene: drept av linje 267.
+  5. Settet ikke sjekket: drept av linje 378, «eldre linje» og `publish-pending-versions` («et annet sett»).
+  6. Modul på en eldre linje tatt med: drept av linje 403.
+  7. For høy hovedversjon tillatt: drept av linje 200. 8. Utkastet ikke sjekket ved lagring: drept av linje 202.
+  9. Den publiserte lista brukt i stedet for utkastets: drept av linje 244, hoved-testen, «modul tatt ut» og «eldre linje».
+  10. Klienten: nøkkelen ser bort fra «Ta i bruk», Lagre dropper `shownMajor`, knappen ser bort fra nye versjoner,
+      `versionIds` sendes ikke, «Avbryt» beholder valget. Alle fem drept av e2e `adopt-1140-e3b` (linje 187, 241, 264, 289,
+      302, 323 og 372).
+- **Rotårsak etter første e2e-runde:** omtrent 40 røde e2e-tester. Jeg endret teksten i `courses.draft.publishAction` til
+  «Publiser», men modulhodet og modulbiblioteket leser samme nøkkel. Jeg søkte ikke etter leserne av nøkkelen (punkt 1 og 2 i
+  oppslagene). Kurset har nå egen nøkkel (`courses.edition.publishAction`). Én fikstur i den nye integrasjonstesten la en ny
+  versjon klar før «Publiser kurs» og fikk `course_has_unpublished_items`. Det er riktig etter 3b (kaskaden lister nye
+  versjoner); fiksturen legger den nå klar etter publiseringen.
+- **Kjente mangler:**
+  - Teksten «Eierne av N kurs får beskjed» på modulsida er ikke sann før 3c.
+  - Kurslista har ikke lenken «Publiser» for et publisert kurs som bare har nye versjoner (uten utkast). Knappen står i
+    kursets hode. Merket i lista kommer i 3c.
+  - Kursdetaljen regner nå ut `newVersions` (vurderer hvert element). Mål svartiden for store kurs på stage.
+  - «Ta i bruk» med svaret hoved lager varsler som før «Publiser nye versjoner» (ACS-kvoten er 10 i timen).
+  - Eksport og import kjenner ikke den eldre linja (etappe 4).
+  - Under utrullingen: en gammel fane som kaller `publish-pending` får `409 client_outdated`; en ny side mot en gammel server får
+    400 på `versionIds`. Begge løses med ny lasting.
+  - Til 3d: rutene `publish-pending*`, `GET …/pending-versions`, `mountAffectedCourses`, tekstnøklene for valget per kurs og
+    toleransen for `shownMajor` som mangler.
+  - QA-porten (2026-12-05, GO for stage), åpne spørsmål til produkteier før prod:
+    - En administrator regnes som eier av alt, så kursets «Publiser» og «Publiser kurs» tar med andre forfatteres modulutkast,
+      og som mindre versjon går de videre til andre kurs på linja.
+    - Et eget utkast som ikke kan publiseres, stopper hele kurspubliseringen (`422 course_pending_blocked`), også en ren
+      navneendring. Før 3b var slike utkast ikke med.
+  - Kursdialogen sier ikke at nye versjoner også går til andre kurs på linja, og nevner ikke utkast på en eldre linje.
+  - Planens punkt 4 (en ny, upublisert egen modul publiseres som 1.0 med kurset) er ikke bygget: utkastet stopper den
+    (`course_draft_item_unusable`), mens `newVersions` lister den.
+  - Ingen e2e for det sperrede utfallet av kursets «Publiser»; klienten viser `course_pending_blocked` som «kurset er
+    endret». Klienten spør om hoved eller mindre også når tjeneren gjør endringen til mindre (bare tekst).
+  - En modul som tas ut og legges inn igjen over to publiseringer, får modulens nyeste hovedversjon (fra før).
+  - Kommentarer omtaler fortsatt «Publiser nye versjoner» som en levende vei (ryddes i 3d).
+- **Tilbakerulling:** koden til 2.207.0. Ingen migrering. `shownModuleMajor` som «Ta i bruk» har hevet, står; det er det
+  2.207.0 ville skrevet med «Publiser nye versjoner» og svaret hoved. Et kursutkast med «Ta i bruk» som ikke er publisert,
+  mister valget uten varsel (2.207.0 kjenner ikke `shownMajor` og fjerner feltet). Det samme skjer når en gammel fane lagrer
+  utkastet under utrullingen.
+
+## 2.207.0 - 2026-12-04
+
+**#1140 etappe 3a: vendingen. En ny versjon av en modul endrer ikke lenger kurs av seg selv.** Plan:
+`doc/design/PLAN_1140_E3.md`, punkt 1 og 2. Det deltakerne ser i et kurs, endres bare når noen publiserer kurset.
+
+> ⚠️ **Ikke til prod alene.** Prod får 3a–3c samlet (planen). Med 3a alene lover dialogen på modulsida en beskjed til
+> kurseierne (3c) og en «Ta i bruk» (3b) som ikke finnes: et kurs kan da bare få en ny hovedversjon ved omveier. Og «Publiser
+> nye versjoner» kan gi modulen hovedversjon fra ett kurs mens forfatterens eget kurs blir stående på den gamle (MÅ 3, i 3b).
+> Før prod: tellingene på stage-kopien (QA-porten: rader del 1 lager og deltakere som da blir ferdige; aktive eller publiserte
+> versjoner uten nummer; krav over den aktive versjonens hovedversjon; aktiv eldre enn høyeste mindre i linja).
+
+- **Hvert kurs står på en hovedversjon av hver modul.** Migreringen `20261204120000_course_module_shown_major_fill` (bare data,
+  kan kjøres flere ganger):
+  - Den lager en kravrad for hver modul i et kurs som manglet en. Krav og vist settes til modulens nåværende hovedversjon.
+  - Den fyller `shownModuleMajor` der feltet er tomt. Verdien er den aktive versjonens hovedversjon, ellers den som var aktiv
+    før arkiveringen, ellers den høyeste publiserte. Den blir aldri lavere enn kravet.
+  - Deltakerne ser det samme som før, men låst.
+- **Én skriver, én leser.**
+  - Feltet skrives bare av `setShownModuleMajor`. Den kalles fra `syncModuleRequirements`, slik at en ny modul i kurset får
+    nyeste hovedversjon og «Dupliser kurs» får kildekursets. Den kalles også fra `raiseModuleRequirementInCourse`, slik at
+    «Publiser nye versjoner» med hoved setter vist og krav i samme skriving. Feltet senkes aldri.
+  - Feltet leses bare av `findShownModuleMajors`.
+- **En modul publisert fra egen side:**
+  - En **mindre** versjon går til kursene på linja: kurs som viser samme hovedversjon, eller som ikke har låst noen. Det skjer
+    gjennom den ene veien `applyMinorVersionToCoursesContaining`. Den veien brukes også av det gamle endepunktet, importen og
+    kalibreringen.
+  - En **hoved**versjon endrer ingen kurs.
+  - Dialogen har ingen kursliste. Den sier i én setning hva valget betyr, og spør alltid når modulen ligger i et kurs.
+  - De gamle feltene per kurs gir `409 client_outdated`. Forhåndsvisningen svarer `coursesWithModule`, `coursesOnLine` og
+    `courses: []` i én utrulling.
+- **En eldre versjon i samme hovedversjon settes ikke live igjen** (`409 module_version_older_minor`). Sjekken ligger i
+  kommandoen `publishModuleVersion`, ikke i skriveren, så «Gjenopprett» med kurset virker som før. Å sende den aktive på nytt
+  avvises ikke.
+- **Valg planen ikke avgjorde** (prinsippet: det deltakerne ser i et kurs, endres bare når noen publiserer kurset):
+  - En kravrad uten lås, eller et kurs uten rad, regnes som «på linja», fordi den følger nyeste i dag. Gamle containere kan lage
+    slike rader under utrullingen.
+  - Linja for en mindre versjon er den aktive versjonens hovedversjon. Har den aktive ikke nummer, går den til alle kurs med
+    modulen, som før.
+  - Første publisering som hoved (blir 1.0) regnes som mindre for kursene. Det finnes ingen eldre linje å skille fra.
+  - `coursesWithModule` teller alle kurs med modulen, også upubliserte og arkiverte. Det er dem eierne skal få beskjed om i 3c.
+  - Dialogen spør også når modulen ikke ligger i noe kurs, men noen har bestått den. Valget endrer da bare nummeret.
+  - Migreringen bruker også `activeVersionIdBeforeArchive`, slik at en modul arkivert med kurset kommer tilbake på riktig linje.
+- **Tester:**
+  - Ny: `test/m2-module-publish-turn-1140-e3.test.ts` (12) prøver dette gjennom rutene:
+    - migreringen, med kontroll av at den kan kjøres på nytt;
+    - skriveren fra hver vei inn;
+    - mindre til kursene på linja, med kontrollkurs på en eldre linje der deltakeren fortsatt får 1.0;
+    - at hoved ikke endrer noe;
+    - avvisning av en eldre mindre versjon, med kontroller (den aktive sendt på nytt, gjenopprett-så-publiser,
+      avpubliser-så-publiser).
+  - Skrevet om: `test/m2-module-pass-per-course-934-5a3.test.ts` (52), e2e `admin-content-module-publish-934-5b.spec.ts` (29,
+    tre språk, 390/360 px) og vakta `participant-module-version-guard.test.js` (én skriver, én leser, kallerne listet).
+  - Oppdatert: `m2-module-credit-934-5a2`, `m2-module-version-text-1177`, `m2-archived-readonly-1151`, `unit/admin-content-service`,
+    `archived-is-readonly-guard`, `content-in-use-guard` (ny leser i `findModuleCourseReach`) og
+    `unit/module-pass-switch-934-5a3`.
+- **Mutasjoner** (seks, alle drept; hver fil gjenopprettet fra en kopi og sjekket mot den med hash):
+  1. Linjefilteret fjernet: drept av `turn-1140-e3` linje 278 og 302 (kurset på 1 fikk 1.2).
+  2. Tomt felt regnet som eldre linje: drept av linje 285 (forhåndsvisningen ga 2 på linja, ikke 3). Publiseringen og
+     forhåndsvisningen bruker samme filter.
+  3. Hoved endrer kurs igjen: drept av linje 333 (to kurs fikk versjon).
+  4. Skriveren hoppet over i `syncModuleRequirements`: åtte røde, blant dem linje 207 (PUT /items) og 223 («Dupliser kurs»).
+  5. Skriveren hoppet over i `raiseModuleRequirementInCourse`: 19 røde. CHECK-en gir 500, blant annet MÅ 2-testen (linje 232).
+  6. Sjekken for en eldre mindre versjon fjernet: drept av linje 366.
+- **Rotårsak etter første fulle runde:** elleve røde integrasjonstester i tre filer, alle i filene planen listet. Ti sendte de
+  gamle feltene per kurs. Én fikstur satte kravet til 7 uten låsen, og CHECK-en stoppet den: fiksturen sa ikke alt regelen leser
+  (punkt 4 i oppslagene). Én test (`5a2`, «tilbake til 1.0») festet regelen som avgjørelse 2 endrer, og er skrevet om til den
+  nye regelen med en kontroll for `module_version_number_fixed`.
+- **Kjente mangler:**
+  - «Publiser nye versjoner» (`publish-pending-versioned`) spør fortsatt per kurs og gir de ANDRE kursene med modulen en mindre
+    versjon, også kurs på en eldre linje. Deltakerne ser sin versjon, men kurset får et versjonsnummer uten endring. Svarer
+    eieren hoved for et annet kurs, heves kravet og låsen der. Rettes i 3b. («Publiser kurs» og den gamle `publish-pending` går
+    gjennom `applyMinorVersionToCoursesContaining` og når bare kursene på linja.)
+  - Teksten «Eierne av N kurs får beskjed» er ikke sann før 3c. På stage får ingen beskjed ennå.
+  - Under utrullingen kan en ny side mot en gammel server få `400` på hoved: den gamle krever `expectedCourseIds`. Da laster
+    forfatteren siden på nytt.
+  - Under utrullingen kan en gammel container som publiserer en hovedversjon treffe CHECK-en og svare 500. Ingenting blir skrevet.
+  - Et kurs med en rad uten lås følger nyeste ved en hovedversjon, uten ny kursversjon. Etter migreringen finnes slike rader
+    bare fra gamle containere under utrullingen.
+  - Den raske veien i deltakerregelen («ingen lås noe sted») forsvinner når alle rader har lås. Mål svartiden for modullista
+    på stage.
+- **Tilbakerulling:** koden til 2.206.x og `UPDATE "CourseModuleRequirement" SET "shownModuleMajor" = NULL;`. Da følger hvert
+  kurs modulens nyeste igjen, som før. Radene migreringen la til, kan stå; de er det `syncModuleRequirements` ville laget.
+
+## 2.206.0 - 2026-12-04
+
+**Skillet endrer modultittelen i fila.** Bare skillet; plattformen er uendret.
+
+- **Det som skjedde:** et kurs ble justert med skillet, og en test ble delt i to. Den gamle modulen skulle hete
+  «Test 2: Sikker kommunikasjon og kvanteberedskap». Modellen endret navnet på spørsmålssettet (`mcqSet.title`), men lot
+  modulens tittel og beskrivelse stå, og forfatteren måtte rette dem for hånd etter importen.
+- **Rotårsak:** `adjust-course.md` sa at importen ikke endrer en moduls tittel og beskrivelse, og at forfatteren skal rette
+  dem i admin-UI. Det var sant før #1177. Fra 2.196.0 legger importen fila sin tittel og beskrivelse inn i den nye
+  versjonen, og fra 2.197.0 leser deltakerne dem derfra. Regelen ble ikke oppdatert da #1177 ble bygget: skillets
+  dokumentasjon var ikke blant «lesere» i planens kart. Skillets egen kontroll (`checkChanges`) tok allerede med tittelen.
+- **Retting:** regelen sier nå at tittel og beskrivelse skrives i `module.title` / `module.description` og går inn i den nye
+  versjonen, som en seksjons tittel; at `mcqSet.title` ikke er det deltakerne ser, og skal følge modulens tittel; og at
+  nivået fortsatt settes i admin-UI. Regelen om en **ny modul** i et publisert kurs ber nå modellen nevne modulen ved navn
+  før importen og gi forfatteren stegene etter den (publiser under Moduler, legg inn i kurset, publiser kurset).
+- **Kjent mangel (plattformen):** når en modul en annen forfatter eier byttes ut med en kopi, ser importen bare på
+  innholdet, ikke tittel og beskrivelse. En ren tittelendring på en slik modul forsvinner. Den veien fjernes i #1140 etappe 4.
+- **Kjent mangel (plattformen):** en ny modul i et publisert kurs legges fortsatt utenfor kurset. Løses i #1140 etappe 4,
+  der importen skriver til kursutkastet.
+
+## 2.205.0 - 2026-12-01
+
+**Vakten fra 2.204.0 gjelder også oppdateringer.** Bare skillet; plattformen er uendret.
+
+- **Det som skjedde, samme kveld:** kurset ble eksportert, justert med skillet og importert som
+  oppdatering. Så ba forfatteren om flere endringer, og skillet bygde en ny fil fra samme arbeidskopi.
+  Den bar fortsatt eksportens versjonsnumre (v1), mens plattformen nå hadde v2. Plattformen avviste
+  fila som utdatert (`origin_stale`) — riktig, ingenting ble skrevet over, men forfatteren fikk feilen
+  først ved importen.
+- **Vakten:** `produce-course.mjs` skriver nå ned hver levering av en kursfil, ny eller oppdatering
+  (`kind` i `delivered-course.json`). En ny oppdatering fra samme arbeidskopi stopper i **changes** og
+  ber modellen spørre forfatteren: importert → fersk eksport i en ny mappe, og bare endringene siden
+  overføres; ikke importert → `--not-imported`. Notatet har fått sin egen modul, `delivery-record.mjs`.
+- **Etter QA-porten (GO, tre funn rettet):**
+  - Notatet ligger nå ved **pakken** (`package.json`), ikke ved importfila. Det er arbeidskopien som
+    kommer på etterskudd; med notatet ved importfila slapp en annen `--out` forbi, og en fersk eksport
+    pakket ut i `work/` ryddet ikke et notat som lå i nedlastingsmappa — et falskt stopp i hovedveien.
+    Skillets egne eksempler (`examples/`) er ingen arbeidskopi og får ikke noe notat.
+  - `adjust-from-export.mjs` avviser en fil skillet selv har levert (den bærer `provenance`; plattformens
+    eksport gjør det aldri). Den bar de gamle versjonene, og å pakke den ut ville slettet notatet. Plattformen
+    fanger bare elementer som har fått ny versjon: hadde forrige import bare lagt til elementer, ville de
+    kommet en gang til.
+  - Den sletter notatet bare når eksporten er **nyere** enn leveringen som er skrevet ned; en eldre eksport
+    avvises og notatet blir liggende.
+- **Dokumentasjon:** SKILL.md-raden gjelder nå også justerte kurs; `check-and-produce.md` og nytt avsnitt
+  «More changes after delivering» i `adjust-course.md`.
+- **Tester:** én ny i `skill-adjust-course-1095` (andre oppdatering fra samme mappe stopper, og slipper
+  gjennom med `--not-imported`); hovedveien tilbake prøver nå at den ferske eksporten sletter notatet; og
+  rundturen påstår at oppdateringen skrives ned. De andre 1095-testene produserer flere ganger fra samme
+  mappe for å prøve **changes**, og kjører derfor med `--not-imported`. Seks mutasjoner (vakten for
+  oppdateringer av, oppdatering ikke skrevet ned, `--not-imported` ignorert for oppdateringer, vakten for
+  nytt kurs av, merket skrevet når importfila feilet, fersk eksport rydder ikke), alle drept av riktig test.
+  Etter QA: fire nye tester (annen `--out` slipper ikke forbi, eksempelet får ikke notat, skillets egen fil
+  avvises også i en ny mappe, eldre eksport avvises) og fire mutasjoner til, alle drept. Den ene var først
+  blind: den leverte fila ble avvist av datokontrollen i samme mappe, så testen prøver nå en ny mappe.
+- **Kjente mangler:** løse seksjoner og moduler får ikke notat (et duplikat er et upublisert utkast); en
+  fersk eksport pakket ut i en ny mappe sammenlignes ikke med notatet i den gamle; `import-package.mjs`
+  kjørt to ganger lager to kurs. Notatet lever så lenge arbeidsmappa gjør det.
+- **Rotårsak:** i 2.204.0 valgte jeg bevisst å la oppdateringer være, fordi «en fil med id-er kan ikke
+  bli et kurs nummer to». Det var riktig om duplikater, men feil spørsmål: feilen var aldri duplikatet,
+  den var at arbeidskopien ligger bak plattformen etter en importert levering. Det gjelder like mye
+  for oppdateringer. QA-porten fanget det ikke, fordi den fikk min avgrensning som premiss.
+
+## 2.204.0 - 2026-12-01
+
+**Skillet leverer ikke et kurs som nytt to ganger.** Bare skillet; plattformen er uendret.
+
+- **Det som skjedde:** et kurs ble laget med skillet, importert, og så «videreutviklet» i samme
+  samtale uten ny eksport. Skillet bygde fila fra sin egen arbeidskopi, som ikke har plattformens
+  id-er (`origin`). Plattformen kunne ikke vite at det var samme kurs, og importen laget et kurs til.
+- **Vakten:** `produce-course.mjs` skriver ned leveransen av et nytt kurs i `delivered-course.json` ved
+  siden av importfila. Lages et nytt kurs uten `origin` fra samme mappe igjen, stopper kontrollen
+  **changes** og ber modellen spørre om fila ble importert: ja → be om eksporten og bruk
+  `adjust-course.md`; nei → kjør igjen med `--not-imported`. En oppdatering (med `origin`) skrives ikke ned.
+- **Dokumentasjon:** ny rad i SKILL.md («et kurs du leverte tidligere i samtalen»), og avsnittet
+  «After the file is delivered» i `check-and-produce.md`.
+- **Tester:** fire nye i `agent-authoring-produce-course-1079` og én ny i `skill-adjust-course-1095`
+  (hovedveien tilbake: et merke i `work/` stopper ikke en oppdatering). Seks mutasjoner (vakten av,
+  merket ikke skrevet, merket skrevet ved oppdatering, merket skrevet når importfila feilet,
+  `--not-imported` ignorert, vakten sjekket også for oppdateringer), alle drept av riktig test.
+- **Etter QA-porten (GO):** eksempelkommandoen i `examples/README.md` skriver nå til `work/example/`, så
+  den ikke legger et merke i `work/`. Meldingen sier at bare forfatteren kan svare, og gir en egen vei ut
+  for et *annet* kurs (egen mappe) og for en fil som ikke er gitt til forfatteren ennå.
+- **Rotårsak:** regelen om å be om eksporten sto i `adjust-course.md`, men virket bare når modellen
+  valgte den arbeidsflyten. Ingen kontroll kjørte når den ikke gjorde det. Nå stopper produksjonen
+  uansett hvilken vei modellen gikk. Kjent mangel: merket finnes bare så lenge arbeidsmappa gjør det
+  (ChatGPT og Claude.ai kan nullstille den); en advarsel ved import på plattformen er foreslått, ikke laget.
+
+## 2.203.0 - 2026-12-01
+
+**Kursets Innstillinger ryddet.** Produkteier 2026-12-01: «UI for Innstillinger under kurs ser ikke helt optimalt ut». Bare
+klientkode.
+
+- **Avkrysningene** (diskusjon, e-post til eierne) sto midt i en halv rad, langt fra teksten sin: boksen fikk full bredde fra
+  shared.css. De bruker nå samme stil som modulens Innstillinger (`.settings-check`, #1062/#1173), som er flyttet fra
+  `admin-content.html` til `shared.css`.
+- **E-posten til eierne står rykket inn** under diskusjonen (`.settings-check-sub`), siden den hører til den.
+- **Hjelpeteksten under «Hvem ser kurset» følger valget.** Den forklarte «Åpent for alle» også når kurset sto på «Bare for de som er
+  tildelt»; nå har det valget sin egen tekst (`courses.visibilityHelpRestricted`).
+- **Tester:** to nye i `e2e/course-open-vs-required-1197` (hjelpeteksten følger valget; boksen ved venstre kant og teksten rett
+  ved, innrykket, ingen sideveis rulling, på 1280 og 390 px). Fem mutasjoner (stilen, innrykket, lytteren, teksten ved åpning,
+  den sterkere velgeren), alle drept.
+- **QA-porten (GO):** `.form-field label` i shared.css har samme vekt som `.settings-check` og står lenger ned, så etiketten ble
+  en halvfet, grå blokk med boksen på grunnlinjen. Rettet med en sterkere velger (`.form-field label.settings-check`); testen måler
+  nå visning, skriftvekt og avstand, ikke bare plasseringen (den første testen hadde for romslige grenser til å se det).
+
+## 2.202.0 - 2026-12-01
+
+**Kursvelgerne på Resultater og Status viser bare aktive kurs.** Produkteier 2026-12-01: lista var «forsøplet av mange gamle,
+arkiverte og irrelevante kurs». Avgjørelsen: `doc/DECISIONS.md`, «Kursvelgerne viser aktive kurs». Bare klientkode.
+
+- **Som standard** står bare kurs som er publisert og ikke arkivert. Avkrysningen «Vis også upubliserte og arkiverte kurs» ved
+  velgeren gir alle, med merkene «(ikke publisert)» og «(arkivert)». Resultater fikk også merket «ikke publisert», som Status
+  hadde fra før.
+- **Et kurs som står valgt, blir stående** når avkrysningen tas bort, så rapporten under ikke bytter kurs uten at noen ba om det.
+  Avkrysningen tegner bare lista på nytt; rapporten hentes ikke.
+- Felles regel: `public/static/course-option-filter.js` (`coursesToOffer`). Serverne sender alle kurs som før.
+- **Status** fikk samme regel. Det endrer #967 («et avpublisert kurs står merket i velgeren»): kurset finnes fortsatt, men bak
+  avkrysningen. #967-testen krysser av først.
+- **Tester:** `unit/course-option-filter` (7), `e2e/course-picker-active-only` (2), `e2e/cohort-status` justert. Seks mutasjoner
+  (filteret av, valgt kurs ikke holdt igjen, avkrysningen ikke lest eller ikke lyttet på, på begge sidene), alle drept.
+- **Rettet samme sted (QA-porten, eksisterende):** et språkbytte på Status med et kurs valgt tømte oversikten mens velgeren
+  fortsatt viste kurset (`loadCohort()` uten kurs). Nå hentes oversikten på nytt for kurset; testen i `e2e/cohort-status`.
+- **Kjent mangel:** avkrysningen huskes ikke mellom besøk. På Resultater hentes kurslista ikke ved språkbytte (som før), så
+  titlene står på det gamle språket mens merkene følger det nye.
+
+## 2.201.0 - 2026-11-30
+
+**#1170: produsentnavigasjonen — samme fane, og tilbake fører dit man kom fra.** Plan: `doc/design/PLAN_1170_PRODUSENTNAVIGASJON.md`
+(lest av en Claude-agent før byggingen; 13 funn tatt inn). Avgjørelsene: `doc/DECISIONS.md`, «Produsentnavigasjon». Bare klientkode.
+
+- **«Åpne» i kursbyggeren åpner i samme fane.** Har kurset ulagrede endringer, lagres det først (som «Publiser utkastet»); feiler
+  lagringen, blir produsenten stående med feilmeldingen. Ctrl- og midtklikk åpner fortsatt i ny fane.
+- **Appens tilbake og nettleserens tilbake fører til samme sted** på kurs, seksjon, klasse og modul (som deltakerens, #1158). Ligger
+  kurset eller lista rett under i historikken (merket i `history.state`, satt fra forrige side når fanen har historikk), går appens
+  tilbake ett steg; ellers følger den lenka som før. Felles kode: `public/static/return-to.js` (også `safeReturnTo`, flyttet fra
+  seksjonene; modulens svakere kontroll av `returnTo` er borte).
+- **Modulen åpnet fra et kurs** har «← Tilbake til kurset». **Kursskjemaets lenke heter «← Tilbake til alle kurs».**
+- **Fanen står i adressen** (`?tab=edit|preview|settings`) på alle fire sidene, skrevet av `form-page.js` uten nye oppføringer i
+  historikken; modulens egen kode for dette er flyttet dit.
+- **Første lagring** av en ny seksjon, modul eller klasse beholder `returnTo` og fanen. Et nytt kurs bytter adressen på stedet
+  (`replaceState`) i stedet for å laste sida på nytt, så tilbake går til kurslista, ikke til et tomt «nytt kurs».
+- **Kurset, kurslista og modullista laster dataene på nytt** når de vises fra nettleserens hurtigbuffer (`pageshow` med
+  `persisted`; kurset bare når ingenting er ulagret). QA-porten (NO-GO, rettet): uten det viste lista etter appens tilbake ikke det
+  nye kurset eller den nye modulen, og forfatteren kunne lage den på nytt. Merket «rett under» settes bare ved en vanlig navigering
+  (`performance` sier `navigate`), ikke når sida lastes på nytt fra historikken, så «Tilbake» ikke blir en død knapp. Lenka til en
+  blokkert modul i publiseringsdialogen kjenner kurset; «Dupliser» av en seksjon åpnet fra et kurs gjør ikke det.
+- **Tester:** `e2e/producer-navigation-1170` (31), `unit/return-to-1170` (18); `course-links-library-filter` og
+  `form-page-asks-once-1155` er snudd til samme fane. Hver fiks er mutasjonssjekket (fjernet, testen ble rød på riktig påstand).
+- **Kjente mangler:** et avbrutt «forlate uten å lagre?» etter nettleserens tilbake legger inn oppføringen på nytt og mister
+  fram-historikken (lagt bort, avgjort av produkteier); sletting fra et element åpnet fra lista legger lista inn som ny oppføring;
+  «Ikke funnet»-sida for kurs har en vanlig lenke; hurtigbuffer-omlastingen er bare testet med et simulert `pageshow` (Chromium i
+  Playwright har den av); første lagring av en ny modul med `returnTo` har ingen egen test (veien finnes nesten ikke).
+- Adressene beholder sine ulike former (avgjort).
+
+## 2.200.1 - 2026-11-29
+
+**#1177: workeren fyller modulversjoner uten tittel** — i stedet for et manuelt skript i prod-containeren. Produkteier spurte om jeg
+hadde kontroll på det steget; det hadde jeg ikke: «samme måte som tellingen 28.11» gjaldt stage (Docker hjemme), og å kjøre et skript i
+Azure App Service var ikke prøvd.
+
+- `refillModuleVersionText` (`src/modules/content/moduleVersionTextRefill.ts`): bare rader med `title = NULL`, under innholdslåsen, tåler
+  å kjøres så ofte som helst. `ModuleVersionTextRefillMonitor` i workeren: første runde etter 15 minutter (den gamle koden går fortsatt
+  under en utrulling), så hver time; sammendraget står i workerens helsesvar. Skriptet bruker samme funksjon.
+- 2.200.0 ble rullet ut til prod uten fyllingen. Rader gammel kode laget under den utrullingen, fylles første gang 2.200.1 kjører.
+- **Tester:** `unit/module-version-text-refill-monitor` (4: fristen, runden, en feil, stoppet), og en integrasjonstest (fyller bare
+  rader uten tittel; en ny runde finner ingenting). Vaktene peker på den nye skriveren.
+- **Kjent mangel (sjelden, QA-porten):** døper en forfatter om en modul i minuttene mellom en utrulling og første runde, og gammel
+  kode skrev en publisert versjon uten tittel i samme vindu, får den publiserte versjonen det nye navnet — og «Forkast utkast» tar det
+  ikke tilbake. Leseren viste allerede det navnet (den faller tilbake på modulen); workeren gjør det varig. Migreringene hadde samme svakhet.
+- **Også:** `npm run lint` sjekker nå skråstrek foran backtick eller ${ i endrede linjer (`scripts/check-escaped-chars.mjs`), og den
+  flaky e2e-testen i `participant-module-course-context-1140` er rettet (hjelperen leste siden midt i en ny tegning).
+
+## 2.200.0 - 2026-11-29
+
+**#1179: «Forkast utkast» for moduler og seksjoner** (plan: doc/design/PLAN_1179_FORKAST_UTKAST.md, kartlagt og planlest; produkteier
+29.11.2026, doc/DECISIONS.md «Forkast utkast for moduler og seksjoner», 1–4 som anbefalt; prinsipp 5).
+
+- **Tjeneren:** `POST …/modules/:id/discard-draft` og `POST …/sections/:id/discard-draft` sletter de upubliserte versjonene over den
+  publiserte og setter arbeidstittelen (og modulens beskrivelse) tilbake til den publiserte versjonens; deltakerne merker ingenting.
+  Fanen skal ha sett det den forkaster (revisjonen er påkrevd, 409). Avvist uten publisert versjon og for arkiverte (ikke som
+  kursets forkasting, som virker også der: for moduler og seksjoner finnes «Gjenopprett vN» og arkiver/slett). En publisert, ikke
+  aktiv versjon over den aktive, eller en innlevering på en gammel upublisert rad, gir 409, ikke 500.
+- **Nummeret fortsetter å stige:** `discardedUpToVersionNo` på `Module` og `CourseSection` (migrering, bare tillegg). Modulene får
+  nummer bare fra `getNextVersionNo`; seksjonene fra den nye `nextSectionVersionNo` (ny vakt: `test/section-version-number-guard.test.js`).
+  Konfliktsjekkene og importens `origin_stale` leser det ikke.
+- **Kriteriene (planlesingen, blokker):** «ensure» og «Behold kriteriene» tok modulens NYESTE rubrikkrad. Etter en forkasting ville
+  neste lagring da tatt de forkastede kriteriene tilbake. Forkastingen merker kriteriene bare utkastet brukte, som ikke aktive (de
+  beholdes, spørsmål 1), og oppslaget tar den nyeste AKTIVE (finnes ingen, den nyeste, som før).
+- **`discardable`** i listene, modulbunten og seksjonsdetaljen: knappen vises bare når tjeneren sier at noe kan forkastes (spørsmål 2).
+- **Importen (spørsmål 4):** en kursfil som har med et forkastet utkast, avvises med `origin_discarded`.
+- **Tester:** `m2-module-discard-draft-1179` (7), `m2-section-discard-draft-1179` (4, også at figuren står), vakta for seksjonens
+  nummer. **Mutasjoner, tjeneren:** 16 av 16 røde etter én retting: vakta for seksjonens nummer så bare at funksjonen ble kalt et sted,
+  ikke at nummeret i `create` kom fra den.
+- **Kjent mangel:** etter «Gjenopprett vN» kan «ensure» fortsatt gi kriteriene i en nyere versjon (gjenopprettingen merker ingen rader
+  som ikke aktive); det har vært slik siden #896.
+- **Gjennomgang (Claude-agent): GO.** Kjente mangler: lista og redigereren ser ikke etter innleveringer på gamle upubliserte rader, så
+  knappen kan vises der tjeneren svarer 409 (`module_changed`, som også tømmer det ulagrede i modulredigereren, som forfatteren alt har
+  sagt ja til); har modulen ingen aktiv kriterierad, gir reserven i oppslaget den nyeste, også en forkastet; modulnumrene har ingen
+  mekanisk vakt (seksjonene har); fokus havner på siden etter forkastingen, som etter andre radhandlinger. Brukerdokumentasjonen
+  (`doc/roles/admin-content.md`), flatekartet (§41) og skillens beskrivelse av `origin_discarded` er lagt til.
+
+## 2.199.0 - 2026-11-29
+
+**#1177 skive 4 av 4: lagringen oversetter bare det som er endret, og et språk som ikke ble oversatt, står tomt** (plan:
+doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md, «4. Oversettingen»; produkteier 28.11.2026, spørsmål 5; prinsipp 3 og 5).
+
+- **Tjeneren:** `replaceText: true` på lagringen gjør tittelen og beskrivelsen til hele kartet; et språk som mangler (oversettingen
+  feilet), står tomt i versjonen og arbeidstittelen, og porten sier fra. Uten flagget slås de sammen som før (faner fra før
+  utrullingen, «Døp om», importen). Brødtekstfeltene og flervalgstekstene tok alt imot et delvis kart.
+- **Redigereren:** lagringen oversetter bare feltene som er endret siden sist lagret (`changedFieldTranslations`, som seksjonene),
+  fra språket som ble endret, og bare spørsmålene som er endret (sammenlignet på innhold, ikke på plass). Grunnlinjen settes fra
+  bundelen og byttes ut når et generert utkast tas inn. Fanebyttet slår sammen spørsmålene per språk i stedet for å skrive over de
+  oversatte. Knappen heter «Fyll inn det som mangler», som for seksjoner.
+- **Valgt under byggingen (likt seksjonene):** en rettelse i nynorsk oversettes til de andre språkene. Egne saker: kommandoen
+  «oversett» i samtalen, og tekst innstillingsfanen lagrer uten oversetting.
+- **Tester:** tre integrasjonstester for flagget i `m2-module-version-text-1177`, `unit/module-save-translation-1177`,
+  `e2e/module-save-translation-1177`, og to eksisterende e2e som festet «oversett alt» (`admin-content-workspaces`,
+  `translation-structure-1109`) følger nå regelen. **Mutasjoner, tjeneren:** 4 av 5 røde; den femte (`null` når alle språk er tomme)
+  er forsvar: skjemaet avviser tomme språk før komponisten.
+- **Gjennomgang og mutasjoner (Claude-agent): NO-GO, rettet.** Et spørsmål ble oversatt fra et språk som bare HADDE tekst, ikke fra
+  språket som var endret: endret forfatteren stammen på bokmål og lagret fra nynorsk, ble den gamle nynorsken oversatt over
+  endringen, uten et ord (bekreftet med en e2e-probe). Nå finnes spørsmålets lagrede motstykke (likt på flest språk), og kilden er et
+  endret språk; har forfatteren endret to språk, står begge (`keepAuthoredLocales`), som for tekstfeltene. Mutasjoner i klienten: 10 av
+  12 røde i gjennomgangen; de to som overlevde, fikk test (en tømt beskrivelse sendes som `null`: rød nå) eller føres under. Rettingen
+  er mutert: kilden og språkene som holdes, er røde i enhetstestene.
+- **Kjente mangler:** at redigereren holder forfatterens tekst på to språk i samme spørsmål, er prøvd i enhetstesten av hjelperen, ikke
+  i e2e (språkbyttet midt i en redigering spør om å forkaste). Påfyllingen av spørsmålsbanken fra samtalen har ingen test for
+  grunnlinjen. Etter en lagring som feilet på nettet, lagrer «Lagre» i hodet fra en annen fane utkastet uten oversetting (tittelen
+  slås da sammen, som før skive 4), og en tømt beskrivelse tømmes ikke da; «Prøv igjen» i loggen virker riktig. Ny modul der første
+  lagring bare har navnet: må sjekkes mot ekte tjener (mocken lager alltid et fullt kart). Tekstfelt kan gå gjennom
+  seksjonsoversetteren når kildespråket mangler oppgave eller veiledning, og da hoppes strukturkontrollen fra #1109 over.
+
+## 2.198.0 - 2026-11-29
+
+**#1177 skive 3 av 4: lagringen og «Døp om» skriver utkastet, og konfliktsjekken** (plan: doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md;
+produkteier 28.11.2026, spørsmål 2 og 4). Prinsipp 2 og 6 i «felles prinsipper» gjelder nå også modulens navn.
+
+- **Utkastet:** lagringen lager en ny versjon med tittelen og beskrivelsen og setter arbeidstittelen; den publiserte versjonen er
+  urørt, så deltakerne ser det gamle navnet til noen publiserer. «Døp om» og «Oversett titlene som mangler» i lista skriver navnet i
+  utkastet: i den nyeste versjonen når den er upublisert, ellers i en ny upublisert kopi av den nyeste (samme rubrikk, ledetekst og
+  spørsmålssett). En versjon som har vært publisert, endres aldri (`publishedAt: null` i `where`). Meldingen sier «lagret i
+  utkastet». Speilingen fra skive 1 er fjernet.
+- **«Gjenopprett vN»** setter arbeidstittelen og -beskrivelsen til vN sine (spørsmål 4), så en lagring eller «Døp om» etterpå bygger
+  på dem (de to kjente manglene fra 2.196.0 er borte).
+- **Konfliktsjekken:** lagringen (redigereren og innstillingsfanen) og «Døp om» sender `expectedVersionNo` og `expectedTitle`;
+  er modulen lagret siden, `409 module_changed`, og ingenting skrives. En fane fra før utrullingen lagrer som før i én utrulling.
+- **Bare tittel eller beskrivelse → alltid mindre** (spørsmål 2): innholdet sammenlignes med den aktive versjonen (også kriteriene,
+  ledeteksten og spørsmålene, ikke id-ene: lagringen lager nye komponentrader hver gang). `publish-versioned` og «Publiser nye
+  versjoner» gjør hoved om til mindre; forhåndsvisningen sier `textOnly`, og dialogen spør ikke.
+- **Fra gjennomgangen av skive 2:** en fylling som kan kjøres på nytt (`20261129010000_module_version_text_refill`, bare
+  `title IS NULL`) for versjoner gammel kode lager under prod-utrullingen; deltakeroppslaget for kursinnhold gir versjonens tittel,
+  ikke arbeidstittelen.
+- **Tester:** `test/m2-module-version-text-1177.test.ts` (16: de to om speilingen er byttet med skive 3), `unit/module-revision-1177`,
+  e2e i `admin-content-list-rename-894` (+2) og `admin-content-module-publish-934-5b` (+1); vakta har en ny regel (en versjons tittel
+  endres bare i et utkast).
+- **Mutasjoner:** 27 av 27 røde: 20 i første runde (utkastet, kopien og beskrivelsen, et utkast fra gammel kode, konfliktsjekken på nummer og tittel,
+  gjenopprettingen, «bare tekst» i tjeneren og i forhåndsvisningen, fyllingen, og i klienten raden som sendes, meldingen, ny lasting
+  ved 409, dialogen og nummeret fra bundelen). `publishedAt: null` i skriveren av utkastets tittel er dobbel sikring (kommandoen
+  sender bare utkast); vakta leser den og er rød uten den.
+- **Funnet i den fulle runden:** regelen gjorde også en versjon der INGENTING var endret til mindre, og 22 tester i #934-fila
+  publiserer nettopp det som hoved. Avgjørelsen gjelder en versjon der tittelen eller beskrivelsen er endret; regelen krever nå det.
+- **Gjennomgang (Claude-agent): GO**, ingen vei til en falsk 409 i vanlig bruk (alle lagringene laster bundelen på nytt). Rettet:
+  «Publiser nye versjoner» der alt som står klar, er omdøpte moduler, gir kursene mindre versjon uansett svaret (ellers hovedversjon
+  og e-post til kursbevisholderne uten endret innhold); `replaceExisting` («Oppdater kurs», «Erstatt fra fil») setter
+  arbeidstittelen og -beskrivelsen til fila sine (ellers ga neste lagring det gamle navnet tilbake; som for seksjoner, og #896-testen
+  som festet at modulen beholdt sitt navn, er endret: den regelen var fra før utkastene, da et nytt navn nådde deltakerne straks); «Prøv igjen» vises ikke etter
+  `module_changed`; kontrolltester for spørsmål, kriterier, eksempelsvar og regler, og for en uendret versjon. Sju mutasjoner for rettingene er røde.
+- **Utrulling til prod (skive 1–4 samlet):** fyllingen i migreringen kjører i SAMME utrulling som den første, så versjoner gammel kode
+  lager i minuttene utrullingen tar, får `title = NULL`. ~~Kjør skriptet for hånd etter prod-utrullingen~~ — rettet i 2.200.1: det var
+  et steg ingen hadde prøvd i Azure (stage er Docker hjemme). Workeren fyller nå selv (`ModuleVersionTextRefillMonitor`).
+- **Kjente mangler:** dialogen i «Publiser nye versjoner» spør fortsatt per kurs når bare omdøpte moduler står klar (tjeneren gjør det
+  mindre uansett). En 409 for én rad i «Oversett titlene som mangler» meldes som at oversettingen feilet for den. Klientens «Prøv
+  igjen» etter `module_changed` og fyllingsskriptet har ingen automatisk test.
+
+## 2.197.0 - 2026-11-28
+
+**#1177 skive 2 av 4: leserne tar tittelen i versjonen** (plan: doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md, «Leserkartet for
+skive 2»; produkteier 28.11.2026, spørsmål 1). Til skive 3 er bygget, speiler lagringen fortsatt navnet i den aktive versjonen, så det
+deltakerne ser, endres ikke ennå i vanlig bruk; forskjellen vises først når et kurs har låst en eldre hovedversjon.
+
+- **Deltakerne:** modullista og modulsida (versjonen de ser, også den kurset har låst), kursdetaljen (`items` og `modules` fra samme
+  kart, `findCourseShownModuleTexts`; en modul uten aktiv versjon viser den nyeste publiserte, aldri arbeidstittelen), resultatene,
+  «Min statistikk» (`loadActivitySources` har nå `moduleVersionId`) og e-postene om vurdering, manuell overstyring og anke (opprettet,
+  tatt, avgjort): innleveringens versjon. `activeVersion` i svaret bærer ikke lenger versjonens rå tekst.
+- **Administratoren:** rapportene (fullføring, bestått, deltakere, vurdering, anke, sertifisering, flervalg, kurs, aktivitetstidslinja),
+  ankekøen og vurderingskøen (søket følger tittelen), kalibreringen og feilede vurderinger: den nyeste publiserte versjonens tittel
+  (`publishedModuleTextSelect`/`publishedModuleTitle`). Arbeidsflatene for én anke eller én manuell vurdering: innleveringens versjon
+  (valgt under byggingen, står i planen). Forfatterflatene og `?adminFacing=true` beholder arbeidstittelen.
+- **Portene og eksporten:** modulens publisering og kursets publisering med moduler måler teksten i versjonen som publiseres; eksporten
+  skriver den eksporterte versjonens tekst; «Oppdater kurs» teller en endret tittel eller beskrivelse som en endring for forfatterens
+  egen modul (en fil uten beskrivelse teller som uendret på den).
+- **Tester:** `test/m2-module-title-readers-1177.test.ts` (11, gjennom rutene; fiksturen har arbeidstittelen, v1 og v2 med hver sin
+  tittel, så hver leser må velge riktig), +1 i `m2-course-update-import-1095`, +2 i `unit/assessment-job-service`,
+  `unit/published-module-title-1177`. Tre enhetstester fikk `versions: []` i fiksturene.
+- **Mutasjoner:** 27 av 27 røde (hver leser tilbake til arbeidstittelen, låsen og «uten aktiv» i kursdetaljen, upubliserte versjoner
+  tatt med, versjonens rå tekst i svaret, portene, eksporten, «Oppdater kurs», og hver rapport og kø for seg). Fire overlevde først:
+  e-postene da anken ble tatt og avgjort, overstyringen og vurderings-e-posten hadde ingen test; to rapporter (flervalg, feilede
+  vurderinger) hadde ingen data i testen; og «blokkert» i kursporten var grønn av feil grunn (flervalgssettet fiksturen lånte, var ikke
+  oversatt). Testen ser nå at det er tittelen som blokkerer. Køene står eldste først med en grense, så testen ber om største side og
+  avgrenser rapportene til modulen: i den fulle kjøringen legger andre testfiler inn anker samtidig.
+- **Gjennomgang (Claude-agent): GO**, ingen regresjon; ingen klient i `public/` leser feltene som er tatt ut. To funn tas i skive 3 (en
+  ny fyllemigrering for versjoner gammel kode lager under prod-utrullingen; deltakeroppslaget for kursinnhold gir fortsatt
+  arbeidstittelen til andre kallere enn kursdetaljen).
+- **Kjente mangler:** modullista sorteres fortsatt på arbeidstittelen (rekkefølgen kan endres av en upublisert omdøping). Rader som
+  alt står i utboksen, beholder tittelen de ble lagt inn med. Ingen vakt for nye LESERE (bare skriversiden har en); §40 i
+  FEATURE_SURFACE_MAP sier hvilken hjelper en ny leser skal bruke. Rapporttesten skiller ikke «nyeste publiserte» fra «aktiv» (v2 er
+  begge); en arkivert modul i rapportene er ikke testet. Resultatene og arbeidsflatene har valgfrie felt i de håndskrevne typene, så
+  et utvalg som glemmer tittelen, faller stille tilbake på modulens.
+
+## 2.196.0 - 2026-11-28
+
+**#1177 skive 1 av 4: tittelen og beskrivelsen skrives i modulversjonen** (doc/design/PLAN_1177_MODUL_TITTEL_I_UTKASTET.md, planlest;
+produkteier 28.11.2026, doc/DECISIONS.md «Modulens tittel i utkastet», 1–5 som anbefalt). **Ingen endring i det som vises:** leserne
+bruker fortsatt modulens tittel; skive 2 flytter dem.
+
+- **Databasen:** `ModuleVersion.title` og `.description`, valgfrie. Én migrering, bare tillegg, som fyller dem fra modulen for alle
+  versjoner som finnes (`20261128220000_module_version_text`). `title = NULL` er det ene merket på en rad gammel kode laget under
+  utrullingen; da leses begge fra modulen (`moduleVersionText`, `src/modules/content/moduleTitle.ts`).
+- **Hver vei som lager en versjon, skriver teksten** (`title` og `description` er påkrevd i `createModuleVersion` i repositoryet):
+  lagringen og den rå veien skriver modulens tekst slik den står etter lagringen; «Gjenopprett vN» vN sin (avgjørelse 4;
+  arbeidstittelen settes i skive 3); «Legg til spørsmål» den nyeste versjonens, også når den bygger på den aktive; kalibreringen den
+  aktives; importen fila sin tittel, og `replaceExisting` uten beskrivelse i fila lar den nyeste stå. Seedingen og ryddejobben for
+  dupliserte titler tar versjonene med.
+- **Speilingen til skive 3:** «Døp om» i lista skriver navnet også i den aktive og den nyeste versjonen; lagringen (som lager en ny
+  versjon med navnet) bare i den aktive. En versjon uten tittel røres ikke.
+- **Vakt:** `test/module-version-text-guard.test.js` — bare repositoryet lager modulversjoner, og bare de navngitte skriverne skriver
+  modulens tittel eller beskrivelse, og de speiler. Mutert: tre nye skrivere er røde.
+- **Tester:** `test/m2-module-version-text-1177.test.ts` (9, gjennom rutene), `test/unit/module-version-text-1177.test.ts` (5).
+  **Mutasjoner:** 13 av 13 røde, og vakta rød for fire nye skrivere (også en i repositoryet utenfor de to funksjonene). To rettinger
+  underveis: en versjon uten tittel var verken den aktive eller den nyeste i testen (åpnet nå), og en standardverdi ingen brukte, er
+  fjernet.
+- **Gjennomgang (Claude-agent): GO.** Rettet: vakta for arkiverte elementer og atomisitetstesten for lagringen kjente ikke de nye
+  skrivingene (ville blitt røde); `moduleVersionText` krever begge feltene i typen, så en leser i skive 2 som glemmer beskrivelsen,
+  får en typefeil; vakta sjekker repositoryet per funksjon; vedlikeholdsskriptet `translate-course-titles` speiler også; to tester
+  skiller nå den nyeste versjonens tekst fra modulens (en kode som leste modulen, ville passert).
+- **Kjente mangler (til skive 3):** en lagring etter «Gjenopprett vN» tar modulens tittel, og «Døp om» skriver over utkastets; skive 3
+  setter arbeidstittelen. Omdøper noen i gammel kode i minuttene etter migreringen (bare stage: prod får alle fire skivene samlet),
+  beholder versjonene det gamle navnet; en ny omdøping retter det. `bootstrapSeed.mjs` lager versjoner uten tittel (reserven dekker).
+- **Funnet under byggingen:** speilingen skrev først også i den nyeste versjonen ved lagring, FØR den nye ble laget, så den forrige
+  versjonen mistet sin egen tittel. Gjenopprett-testen fant det. Rettet: lagringen speiler bare i den aktive.
+
+## 2.195.0 - 2026-11-28
+
+**#1153: kopier husker opphavet** (etappe 5, den siste, i #1148; doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md, planlest; produkteier
+28.11.2026, doc/DECISIONS.md «Kopier husker opphavet», 1–6 som anbefalt) **og «Dupliser kurs» tar kildens modulkrav** (DECISIONS
+#1169 punkt 10).
+
+- **Databasen:** `copiedFromId` på `Module`, `CourseSection` og `Course`, selvrelasjon med `ON DELETE SET NULL` og indeks. Én
+  migrering, bare tillegg (`20261128190000_content_copied_from`). Ingen tilbakefylling: opphavet til eksisterende kopier er ukjent.
+- **Når koblingen settes:** bare når en rad lages, av `createModule`, `createSection` og `createCourse`, som slår id-en opp i samme
+  transaksjon (`resolveCopiedFrom`): en id som ikke finnes her, eller som hører til en annen type, gir ingen kobling og ingen feil.
+  - import fra fil med `createNew` (modul, seksjon, og elementene i et nytt kurs): modul- og seksjonseksporten har nå `origin` på
+    konvolutten (`{ moduleId }` / `{ sectionId }`), og «Dupliser» av modul og seksjon er en slik import;
+  - «Dupliser kurs» (`duplicateCourse`);
+  - «Oppdater kurs» som bytter ut en annens element med en kopi (avgjørelse 5).
+  - Ikke: `replaceExisting`, `updateExisting` (med unntaket over), og en import med agent-token (`viaAgentToken`; `agent`-feltet i
+    ruta er revisjonsloggens spor og sendes for alle, så det kunne ikke brukes).
+  - Vakt: `test/copied-from-writer-guard.test.js` — ingen `update`/`updateMany`/`upsert` nevner feltet.
+- **Det som vises:** listene (kurs, modul, seksjon) har «Kopi av «…»» under navnet, med lenke, og originalen «2 kopier» (arkiverte
+  kopier telles ikke). Hodet viser «Kopi av «…»» og «Kopiert til: «…», «…»». En arkivert original står med «(arkivert)». En slettet
+  original gir ingenting. Tjeneren regner listene i minnet fra radene den alt henter (`copyLinksFor`), uten nye spørringer;
+  detaljen gjør to små (`findCopyDetail`). Navnet er på visningsspråket (også i seksjonslista, som ellers sender lagret tekst).
+- **«Dupliser kurs», modulkravet:** kopien krever samme hovedversjon av hver modul som kilden (`syncModuleRequirements` med
+  `requirementsFrom`), ikke modulens nåværende. Før kunne et eldre bestått telle i kilden, men ikke i kopien (kjent mangel i 2.191.0).
+- **Tester:** `test/m2-content-copied-from-1153.test.ts` (7, også «Importer som nytt kurs» og «Erstatt fra fil»), utvidet `m2-course-update-import-1095` (kopien kobles til det den
+  erstattet), `m2-course-duplicate-1169` (+1, modulkravet), `test/e2e/copied-from-1153.spec.ts` (6), vakta.
+  **Mutasjoner:** 13 av 13 røde (modul- og seksjonsimporten ser bort fra `origin`, id-en slås ikke opp, agent-tokenet kobler,
+  arkiverte kopier telles, «Oppdater kurs» kobler ikke, modulkravet fra kilden, kursimporten kobler ikke kurset eller seksjonene,
+  «Erstatt fra fil» kobler; i klienten linja i lista, linja i hodet, «(arkivert)»).
+- **Gjennomgang (Claude-agent): GO.** Rettet: en test for «Importer som nytt kurs» (manglet), vakta ser alle `create`-kall som nevner
+  feltet (ikke bare én skriveform), og API-referansen sier at «Dupliser kurs» tar kildens krav og kobler kopien.
+- **Funnet på stage (skjermbildet fra stage-testen):** linja sto i flukt med navnet. Skriptet satte stilen inn foran
+  `.row-more-menu--start`, som sto midt i velgeren `.row-more-menu.row-more-menu--start`: regelen havnet inne i den og virket ikke
+  (og «Mer»-regelen ble svakere, men virket). Rettet, og e2e måler nå stilen (`getComputedStyle`), ikke bare teksten; mutasjonen
+  er rød. Rotårsak: ankeret var et ord, ikke en hel linje (sjekken «nøyaktig én gang» var grønn).
+- **Kjente mangler:** eldre filer uten `origin` (formatet `modules[]`, og elementer løftet ut av en kursfil) gir ingen kobling. En
+  kopi laget av gammel kode under utrullingen får ingen kobling. Filteret «Har kopier» kommer ikke nå (avgjørelse 4).
+
+## 2.194.0 - 2026-11-28
+
+**#1155: de kjente manglene fra 2.158.1** — jobber som blir ferdige etter at forfatteren har gått videre. Bare klient.
+
+- **Klasser:** jobbene i skjemaet (et kurs tildelt, en deltaker fjernet, en frist lagret), lagringen, og «Arkiver», «Gjenopprett» og
+  «Slett» i hodet tar `sameView()` før de venter, og rører skjermen etterpå bare når **den samme adressen** står (samme klasse,
+  eller lista). Før tegnet en jobb som ble ferdig etter «← Tilbake», klassen over lista, og en lagring som ble ferdig mens forfatteren
+  skrev i en annen klasse, merket den andre «Alt lagret» (den sier fortsatt «Lagret»). Adressen, ikke visningstelleren
+  (gjennomgangen): en jobb som henter klassen på nytt, teller opp, og da hoppet en annen jobb i samme klasse («Fjern» på to
+  deltakere rett etter hverandre) over sin egen henting, og en lagring som gikk samtidig, sto som ulagret.
+- **Seksjoner og klasser:** lista har fått `stillShown` (`list-page.js`): en treg liste tegnes ikke over et skjema som er åpnet
+  mens den lastet (tilbake og fram i samme øyeblikk).
+- **«Hopp til hovedinnhold»** endrer bare `#…`, og nettleseren melder det som en navigering. Seksjonen eller klassen ble hentet på
+  nytt, og med ulagret tekst spurte sida. Nå ser tilbake-lytteren bort fra en endring bare av `#…`.
+- **Tester:** 9 nye i `test/e2e/form-page-asks-once-1155.spec.ts` (26 i alt). **Mutasjoner:** 9 av 9 røde (adressen i stedet for
+  telleren, arkiver og slett, kurstildelingen, lagringen, hopp-lenka i begge sidene, `stillShown` i seksjonene og i lista).
+- **Gjennomgang (Claude-agent): GO**, med to funn i min egen første utgave (telleren, over) som er rettet, og arkiver/gjenopprett/
+  slett som hadde samme feil. En telleroppgang jeg la i `goToList`, ble tatt ut igjen: med adressen vokter den ingenting (lenka
+  «← Tilbake» står ikke mens klassen lastes).
+- **Kjent mangel:** en ny klasse som lagres første gang, fulgt av tilbake til lista før svaret: lista ble hentet før klassen fantes,
+  og klassen vises først når lista hentes på nytt. Meldingen «opprettet» kommer.
+
+## 2.193.0 - 2026-11-28
+
+**#1169/#1171 skive 5: det mindre fra #1171** (doc/design/PLAN_1169_1171_HODER_OG_RADER.md, «Skiver», punkt 5). Bare klient.
+
+- **Meldingene (toast) står nederst til høyre,** ikke øverst. Øverst la de seg over handlingsknappene i sidehodet (Lagre, Publiser,
+  «Mer») på 1280 px, og en feilmelding, som ikke forsvinner av seg selv, dekket dem til den ble lukket. Ingenting på sidene står fast
+  nederst. På smal skjerm går meldingen fra kant til kant, også når regionen er åpen som popover (den nullstilte `inset`, så
+  meldingen krympet til teksten). Krysset har fått sin egen bredde: den felles knappestilen ga det en bred boks, og meldingen brøt
+  etter to ord (sett på skjermbildet, rettet samtidig).
+- **Kursbyggerens søk forklarer moduler som ikke er publisert.** De tilbys fortsatt ikke (#440), men matcher søket en modul uten
+  publisert versjon, står det under treffene: «Ikke publisert ennå, og kan ikke legges inn: «…». Publiser modulen først.» Linja er
+  ikke et valg. Arkiverte moduler nevnes ikke. At elementene i lista viser om de er publisert, fantes fra #1140 skive 2c
+  («Ikke publisert ennå» på en seksjon).
+- **«?»-hjelp på tema-siden** (`admin-content-themes` i workspace-help-content.js): hva tema er, at bare administrator endrer lista,
+  oversettingen, sletting og «Andre kurs».
+- **Ny modul åpner fortsatt på Innstillinger** (produkteier 26.11.2026, § 4 punkt 4, som anbefalt): ingen endring.
+- **Tester:** `test/e2e/toast-placement-1171.spec.ts` (6), `test/e2e/course-picker-unpublished-1171.spec.ts` (3), tema-hjelpen i
+  `admin-content-themes.spec.ts` og `workspace-help-contracts`. **Mutasjoner:** 7 av 7 røde (øverst igjen, smal skjerm uten popoveren,
+  krysset, forklaringen bare uten treff, arkiverte med, forklaringen uten søketekst, tema-siden uten hjelp).
+- **Gjennomgang (Claude-agent): GO.** Rettet: krysset har et treffområde på minst 24 × 24 px (det fikk 11 × 18 da bredden ble tatt
+  bort); «ennå» er ute av forklaringen i søket («draft» er også en modul som er avpublisert igjen); tema-hjelpen sier at lista ses av
+  innholdsforvaltningen, og at «Mine kurs» er som før (satt plassering, så alfabetisk) til et av deltakerens kurs har tema. Typesjekken
+  av testene stoppet på `import("/static/toast.js")` i en e2e; stien står nå i en variabel (`npm run build` alene før neste runde).
+- **Kjent, fra før:** `certificate.html` laster `toast.js` uten `toast.css`, så en melding der vises som nettleserens standardboks.
+  Forklaringen i søket leses ikke av skjermleser (som «ingen treff» før). På smal skjerm kan en feilmelding nederst ligge over de
+  siste knappene når siden er rullet helt ned, til den lukkes.
+- **Kjent, fra før:** en melding vises over en modal dialog (toppsjiktet, stage 14.09), men kan ikke klikkes mens dialogen er åpen —
+  dialogen gjør alt utenfor seg inert. En feilmelding lukkes derfor først når dialogen er lukket. På smal skjerm med en høy dialog kan
+  en melding nå ligge over dialogens knapper nederst (før lå den over tittelen); suksessmeldinger forsvinner av seg selv.
+
+## 2.192.0 - 2026-11-28
+
+**Bestått modul teller bare i kurs deltakeren ser** (produkteier 28.11.2026, doc/DECISIONS.md #1169 punkt 9;
+doc/design/PLAN_MODULER_TELLER_DER_DELTAKEREN_SER.md) **og #1169 skive 4c, «Døp om» for kurs** (punkt 8; PLAN_1169_4B_DUPLISER_KURS.md
+§ 6). Begge planlest av en uavhengig agent før bygging (Codex står på utgiftstaket).
+
+**Bestått modul, synligheten:**
+- **Regelen** står i `findModuleProgress` (moduleCredit.ts), den ene veien til fremdrift i kurs: et bestått teller i et kurs bare
+  når deltakeren ser kurset (åpent, eller begrenset og tildelt; samme regel som lesinger fra #1156, `findLearnersSeeingCourses`),
+  og i et arkivert kurs bare et bestått på en besvarelse **levert** fram til arkiveringen (`Submission.submittedAt`). Ikke
+  `passedAt` (planlesingen, blokker): en sak som ventet ved arkiveringen, kan bli bestått etterpå og skal holde kurset igjen.
+  Ståstedet er `null`, ikke «ta modulen på nytt». Synligheten slås opp i én omgang per kall, bare for begrensede kurs kalleren ikke
+  alt vet om (`knownVisibleCourseIds`/`visibilityComplete`, som for lesinger).
+- **Veiene inn:** kursbevisporten sender det den vet om synligheten til både moduler og seksjoner; workeren etter et bestått
+  (`checkAndIssueCourseCompletions`) hopper over kurs deltakeren ikke ser, som for lesinger; arkiveringens utstedelse regner
+  synligheten for alle kandidatene én gang under låsen; kursdetaljen og «Mine kurs» sier at deltakeren ser kursene. Kursrapporten,
+  «midt i kurset» og slettevakta slår opp. Modulrapportene med kurs valgt er **uendret med vilje** (`visibility: "ignore"`).
+- **Ikke bygget etter full runde:** en regel om at et kurs som aldri har vært publisert, ikke holdes igjen av «fullført uten
+  kursbevis». «Aldri publisert» leses av `publishedAt`/`slug`/kursbevis, og fiksturene uten slug viste at det ikke kan leses sikkert
+  for eldre kurs; en feil der lar et kurs slettes mens noen har fullført uten kursbevis, og det kan ikke rettes. Tvil gir «beholdes».
+  Følgen: en ÅPEN kopi som aldri ble publisert og så arkiveres, holdes igjen av dem som har bestått modulene (en begrenset kopi,
+  standarden, gjør det ikke lenger).
+- **Følgen:** en publisert, begrenset kopi med bare moduler gir ikke lenger kursbevis til alle som har bestått modulene. Mister en
+  deltaker tildelingen til et begrenset kurs, teller beståttene ikke der lenger; utstedte kursbevis står. Et åpent kurs er uendret.
+  Utrullingen utsteder ingen kursbevis.
+- **Før prod:** `npm run maint:count-module-credit-visibility` (bare lesing) teller per begrenset kurs hvor mange rader i
+  rapporten som får færre beståtte, og hvor mange uten kursbevis som har bestått alle modulene før og etter. I containeren:
+  `node dist/src/scripts/countModuleCreditVisibility.js` (flyttet til src/scripts i 2.193.0, så bygget tar den med).
+- **Ikke gjort, med vilje (fra planlesingen):** innleverne filtreres ikke på synlighet i kursrapportens deltakere og i «midt i
+  kurset». Rapporten tar dem med for å dekke Entra-klasser (#996, festet i `course-report-audience-969`), og «midt i» teller i den
+  trygge retningen. Følgen er en kjent mangel: i en begrenset kopi står de som har levert på de delte modulene et annet sted, som
+  rader «Pågår» i rapporten og som «midt i» i arkiveringsdialogen (de sto der før også, med en annen status).
+
+**«Døp om» for kurs:**
+- **Tjeneren:** `PATCH /api/admin/content/courses/:courseId/title` (eiervakta) → `renameCourse` (courseDraft.ts), alt under én
+  innholdslås. `{ title, expectedTitle }`: hele språkkartet og den lagrede teksten raden viste. Arbeidstittelen er utkastets når et
+  utkast finnes; er den en annen enn `expectedTitle` (`sameLocalizedText`), `409 course_changed`. Samme navn: ingenting skrives.
+  Publisert kurs → navnet i utkastet (et nytt utkast har bare tittelen og kursets elementer, med `discussionsEnabled`; publiseres
+  det, endres bare navnet, mindre versjon). Upublisert → rett i kurset (`updateCourse` med telleren, i samme transaksjon). Svar
+  `{ renamedIn: "draft" | "course" | "unchanged" }`. Kurslista får `draftTitle` (`findCourseDraftTitles`).
+- **Klienten:** «Døp om» først i «Mer» i kurslista for eieren, ikke for et arkivert kurs; redigering i raden som for modul og
+  seksjon (`list-rename.js`), fra utkastets tittel når et utkast har en. Meldingen sier når navnet ligger i utkastet.
+- **Felles:** `courseItemInputsFromRows` (courseCommands.ts) gjør kursets rader om til elementlista med `discussionsEnabled`, for
+  «Dupliser kurs» og «Døp om». Uten flagget ville en publisering skrevet `?? true` og slått diskusjonen på igjen.
+
+**Tester:** `test/unit/module-credit-visibility.test.ts` (9), `test/m2-module-credit-visibility.test.ts` (7),
+`test/m2-course-rename-1169.test.ts` (11, med trådene), `test/e2e/course-rename-1169.spec.ts` (4). Endret: fiksturene i
+`course-certificate-gate-invariant`, `course-items-accessor` og `module-pass-switch-934-5a3` sier nå kursets `enrollmentPolicy` og
+besvarelsens `submittedAt` (en fikstur som tier om et felt regelen leser, fester standardverdien); «Døp om» i `row-slots-1169`;
+ruta i `m2-content-read-by-producers-1165` og i agent-tokenets liste.
+**Mutasjoner:** 7 av 7 røde for synligheten (sjekken, `passedAt`, arkivgrensen, `REVISED`, modulrapporten, workeren, «aldri
+publisert», tatt ut igjen sammen med regelen); 7 av 7 for «Døp om» (forventet tittel, publisert rett i kurset, `discussionsEnabled`, uendret navn, `===`, og i
+klienten forventet tittel og starttittel). `===` overlevde først: testen sendte den lagrede teksten, så den målte ikke
+sammenligningen. Nå sender den samme tittel i en annen rekkefølge.
+**Kjente mangler:** se «Ikke gjort, med vilje» over. Raden viser kursets publiserte navn også etter en omdøping i utkastet (merket
+«Nyere utkast» sier at noe venter). Som for seksjoner endres bare språket lista viser.
+
+**Rettet (fantes fra før, funnet i planlesingen og QA-porten):** hver lagring av kursets elementer (kursskjemaet, «Publiser
+utkastet», importen) sletter elementene og lager dem på nytt, og en diskusjonstråd på en seksjon eller modul mistet elementet sitt
+(`DiscussionThread.courseItem` er `SetNull`) og havnet på kursets tavle. «Døp om» gjorde det til ett klikk. Nå noterer
+`writeCourseItems` trådene først og gir dem elementet med samme modul eller seksjon tilbake (`relinkItemThreads`), med sitt eget
+`updatedAt`, så rekkefølgen i trådlista står. En tråd på et element som er tatt ut, blir på kursets tavle, som før. Tråder som
+alt er flyttet i prod, flyttes ikke tilbake (de har ikke noe element å gå tilbake til). Det samme i `setCourseModules` (den gamle
+`PUT …/modules` og importens gren for bare moduler; QA-porten, runde 2). Mutasjoner: 3 av 3 røde.
+**Full runde:** grønn bortsett fra to e2e som feiler av og til under last: `participant-module-course-context-1140:233` (kjent) og
+`admin-content-course-draft-1140:612` (velgerens nedtrekk «not stable» under full runde). Den siste: 87/87 i fila ×3 både på
+committet kode og i arbeidstreet, 8/8 alene begge steder.
+**Endret i eldre tester (full runde):** fiksturene i `m2-course-archive-follow-1150`, `m2-course-delete-1152` og
+`m2-archived-retention-1152` lager nå åpne kurs (deltakerne der er ikke tildelt, og et nytt kurs er begrenset), og
+besvarelsene er levert før arkiveringen. Begge deler var stille antakelser fiksturene ikke sa noe om.
+
+## 2.191.0 - 2026-11-28
+
+**#1169 skive 4b · «Dupliser kurs»** (doc/design/PLAN_1169_4B_DUPLISER_KURS.md; produkteier 26.11.2026, doc/DECISIONS.md punkt 2).
+
+- **Tjeneren:** `POST /api/admin/content/courses/:courseId/duplicate` → `duplicateCourse` (courseCommands.ts). Et NYTT kurs med DE
+  SAMME modulene og seksjonene, i samme rekkefølge og med samme `discussionsEnabled`, i én transaksjon under innholdslåsen:
+  `createCourse` (den eneste opprettelsesveien: begrenset, den som kopierer blir eneste eier) og `setCourseItems` (elementvaktene,
+  modulkravene). « (kopi)» på navnet i hvert språk; beskrivelse, nivå, diskusjonsvalg og tema kopiert; upublisert, v1.0, ingen slug
+  og ingen fast plass. Ikke med: eiere, klasser og tildelinger, påmeldinger, kursbevis, et utkast som venter, versjonsrader. Ingen
+  eierskapsvakt (lesing er åpen for alle produsenter, #1165). Kilden arkivert → `400 course_archived`; et arkivert element →
+  `400 course_item_archived`; i begge tilfeller er ingenting laget. Idempotensnøkkelen har kildens id (#906). Revisjonslogg
+  `course_duplicated { courseId, sourceCourseId, itemCount }`. Agent-tokenet når ikke ruta.
+- **Klienten:** «Dupliser» først under «Mer» i kurslista og kursets hode (Dupliser · Eksporter · …), også for et kurs du ikke
+  eier; ikke for et arkivert. Sidas egen bekreftelse sier hva kopien er (de samme modulene og seksjonene, uten klasser, tildelinger,
+  kursbevis og utkast). Arbeidsdialogen mens ruta går, så åpnes kopien. Sperren står til den nye sida har tatt over;
+  `leaveAnswered()` før navigeringen (som modulens hode).
+- **Følger av delt innhold (produkteierens avgjørelse, sagt i veiledningen):** en lest seksjon teller i kopien når den er
+  publisert og deltakeren ser den (#1156). Et **bestått i en modul teller i kopien også når deltakeren ikke ser den** — regelen
+  fra #1156 gjelder bare seksjoner («Moduler er uendret», courseCompletionService.ts). En kopi med bare moduler gir derfor
+  kursbevis til alle som har bestått modulene, så snart den er publisert, også i et begrenset kurs de ikke er tildelt. Regelen
+  fantes fra før (et kurs bygget av de samme modulene for hånd), men duplisering gjør det til ett klikk. Lagt fram for
+  produkteier før prod. Så lenge kopien finnes, er modulene «i bruk» og kan ikke avpubliseres eller arkiveres; modulens versjoner
+  berører begge kursene.
+- **Planlest** av en uavhengig agent før bygging (Codex nådde utgiftstaket): ingen blokkere, ti rettelser lagt inn i planen (400,
+  ikke 409; nøkkelen med kursets id; temaene lest i låsen; `contentRevision` 1; `leaveAnswered`; fem eldre e2e).
+- **Endret i eldre tester:** «Dupliser» først i kursets «Mer» (`header-slots-1169`, `row-slots-1169`,
+  `admin-content-readonly-others-1165`, `admin-content-course-draft-1140`); `/duplicate` i agent-tokenets `FORBIDDEN`.
+- **Tester:** `test/m2-course-duplicate-1169.test.ts` (5), `test/e2e/header-duplicate-archive-1169.spec.ts` (+4).
+- **Mutasjoner:** 10 av 10 røde (elementene, « (kopi)», arkivert kilde, nøkkelen, temaene, begrenset; i klienten Dupliser for en
+  annens kurs, bekreftelsen, idempotensnøkkelen, arkivert kurs).
+- **Gjennomgang (Claude-agent): GO.** Rettet: tellingene i integrasjonstesten gjelder nå bare det fila lager (parallelle
+  kjøringer), og en e2e for kursets hode med ulagrede endringer (ett spørsmål fra nettleseren, ikke «forlate sida?» i tillegg).
+- **Kjente mangler:** «Påbegynt» i kurslista teller for en ny, upublisert kopi alle som har levert på de delte modulene (eksisterende
+  regel); kursets hode med ulagrede endringer spør først med nettleserens spørsmål, så med sidas dialog; feilmeldingene
+  (`course_item_archived` «gjenopprett dem først», `course_archived`) er skrevet for endring, ikke for kopi. «Døp om» for kurs
+  (planens § 6) gjenstår. Modulkravet i kopien er modulens nåværende hovedversjon, ikke
+  kildens (et eldre bestått kan telle i kilden, men ikke i kopien). Eldre data med samme element to ganger gir
+  `course_duplicate_item`.
+
+## 2.190.0 - 2026-11-28
+
+**#1169 skive 4a · Handlingene som manglet i hodene og listene** (doc/design/PLAN_1169_1171_HODER_OG_RADER.md § 2). Bare klienten.
+
+- **Modulens hode:** «Dupliser» og «Arkiver» under «Mer» (Dupliser · Eksporter · Erstatt fra fil · Avpubliser · Arkiver). Arkiver
+  bruker samme forhåndsvisning og dialog som lista (#1168) og viser den arkiverte modulen etterpå. Dupliser åpner kopien. Begge
+  spør først om ulagrede endringer (som Publiser, #1189). En annens modul har Dupliser · Eksporter; en arkivert har ikke Dupliser.
+- **Seksjonens hode:** «Dupliser» under «Mer»; kopien åpnes. Ikke for en arkivert seksjon.
+- **Én kopi:** `content-duplicate.js` lager kopien for lista og hodet (eksportpakken med « (kopi)», importert som nytt, modulen
+  upublisert). Før lå koden i hver liste.
+- **«Publiser» i modullista** (et lagret utkast som aldri er publisert) og **«Publiser utkastet»** i modullista og kurslista
+  (publisert, med et nyere utkast): lenker som åpner elementet med `?publish=1` / `?publishDraft=1`, og hodets publisering kjøres
+  der, med spørsmålene og porten der. Flagget fjernes fra adressen, så en omlasting ikke publiserer på nytt. Et tomt modulgrunnlag
+  har ingen Publiser.
+- **QA-porten (NO-GO, rettet):** «Dupliser» fra modulens hode kopierte den publiserte versjonen, ikke det nyere utkastet
+  skjermen viste (eksportpakken tar den publiserte uten `moduleVersionId`; eksporten i hodet sender den, dupliseringen gjorde ikke).
+  Nå sendes versjonen som vises. Og etter «ja» til de ulagrede endringene spurte nettleseren en gang til da kopien ble åpnet; «Bli»
+  lot kopien stå uten et ord. Nå regnes svaret (`formPage.leaveAnswered()`, samme regel som #1155). Rotårsak: den felles
+  kopifunksjonen ble laget av listas kode, og lista har ingen «versjon som vises»; at hodet viser noe annet enn lista, ble ikke
+  sjekket. Seksjonens eksport tar den nyeste versjonen som standard (#931), så seksjonen var riktig.
+- **Gjennomgang 2 (Claude-agent, Codex nådde utgiftstaket): GO**, med fire funn rettet. En adresse med `?publish=1` fra
+  nettleserens historikk eller et bokmerke publiserte modulen uten spørsmål når ingen hadde bestått, og ingenting skal publiseres
+  uten at et menneske klikker. Nå spør sida først i sin egen dialog («Publisere «{navn}»?»). Flagget uten noe å publisere ga stillhet;
+  nå sier sida «Ingenting å publisere» (modul og kurs). En Publiser-lenke for en annens modul er sperret og testet. Sperren mot et
+  nytt klikk på Dupliser står nå til den nye sida har tatt over (før kunne et klikk til lage en kopi til).
+- **Kjente mangler:** modullista kopierer den publiserte versjonen, modulens hode den som vises (lista kjenner ikke id-en til et
+  nyere utkast); seksjonen tar alltid den nyeste. Når et ulagret, generert utkast er åpent i modulen, står ikke Dupliser og Arkiver
+  i hodet (som Eksporter og Erstatt fra fil, eksisterende mønster).
+- **Tester:** `test/e2e/header-duplicate-archive-1169.spec.ts` (12), `admin-content-course-draft-1140.spec.ts` (+2: flagget, og
+  kontroll uten utkast); `header-slots-1169` følger den nye rekkefølgen.
+- **Mutasjoner:** 14 av 14 røde (seks for rettelsene fra de to gjennomgangene).
+- **Ikke i denne:** «Dupliser kurs» (ny rute på tjeneren) og «Døp om» for kurs — skive 4b.
+
+## 2.189.0 - 2026-11-28
+
+**#1169 skive 3 · Radene har hodets regel** (doc/DECISIONS.md, produkteier 26. og 28.11.2026; prototypen
+https://claude.ai/artifact/RuABRhvRBxfQwnzJ2jYMU8). Bare klienten.
+
+- **Regelen** (`list-page.js` tar `{ primary, more, after }`, `slotActionsHtml`): **Åpne** · hovedhandlingen for tilstanden
+  (Publiser, Publiser utkastet, Gjenopprett) · **Mer** i fast rekkefølge (Døp om · Dupliser · Eksporter · Avpubliser · Arkiver /
+  Slett) · «Kun for eier». Hovedhandlingen er ikke fylt i en rad (prototypen): en fylt knapp i hver rad ville ikke skilt noe ut.
+  Før viste raden de tre første handlingene og resten under «Mer» først når det var flere enn fire.
+- **Kurs, modul, seksjon og klasse.** En klasse leseren ikke eier, har ingen «Mer» (ingenting å vise der).
+- **«Slett» i seksjonslista** for en arkivert seksjon, som for kurs, moduler og klasser (før bare i den åpnede seksjonen, #1046
+  D3). Bekreftelsen nevner seksjonen ved radens navn. «Slett seksjon» heter «Slett», som ellers.
+- **Fokus etter en dialog:** ligger knappen som åpnet dialogen i en lukket «Mer», får «Mer» fokuset (kursets `returnFocusTo`,
+  som `focusBack` i modul- og seksjonsdialogene). Før gikk fokuset til en skjult knapp og forsvant.
+- **Flyttet til skive 4:** «Publiser» i modullista og «Publiser utkastet» i kurslista. Begge trenger publiseringsflyten fra
+  hodet (ulagrede endringer, bestått som erstattes, versjonsspørsmålet); publiser fra det åpnede elementet til da.
+- **Endret i eldre tester:** handlinger som nå ligger under «Mer», åpnes med `revealRowAction` eller telles
+  (`admin-content-list-rename-894`, `list-mobile-labels-1080`, `section-draft-1163`, `admin-content-workspaces`,
+  `content-owner-surfaces`, `form-page-asks-once-1155`); fokusen etter dialogen går til «Mer»
+  (`admin-content-course-archive-dialog-1150`); «lista har ingen Slett» er snudd (`section-editor`);
+  `list-fits-frame-1084` måler ikke lenger 1024 px som for bredt (raden er smalere nå; 800 px står) og teller to synlige knapper,
+  ikke fire.
+- **QA-porten (GO):** tre funn rettet, alle rundt den nye «Mer»-stien. Kursets slettedialog fikk ikke knappen som åpnet den, så
+  fokuset forsvant etter Avbryt/Escape (nå tilbake til «Mer»). Sletting fra seksjonslista la lista i historikken en gang til, så
+  første «Tilbake» gjorde ingenting (nå tegnes lista på nytt). Escape fra et valg i «Mer» lukket menyen, men lot fokuset stå i det
+  skjulte (nå får «Mer» det). Rotårsak: samme for alle tre — en handling flyttet inn i en lukket meny, og det som skjer ETTER
+  handlingen (fokus, historikk), ble ikke fulgt. Med i sjekken for skive 4.
+- **Tester:** `test/e2e/row-slots-1169.spec.ts` (9).
+- **Mutasjoner:** 11 av 11 røde (de tre QA-rettelsene, Publiser under «Mer» i kurslista, «Kun for eier» borte, ingen Slett i seksjonslista,
+  slettedialogen uten radens navn, «Mer» for en annens klasse, «Publiser utkastet» ikke ved Åpne, fokus til en skjult knapp,
+  `after` tegnes ikke).
+
+## 2.188.0 - 2026-11-28
+
+**#1169 skive 2 · Hodene har faste plasser** (doc/DECISIONS.md, produkteier 26. og 28.11.2026; prototypen
+https://claude.ai/artifact/RuABRhvRBxfQwnzJ2jYMU8). Bare klienten.
+
+- **Regelen** (`slotActionsHtml` i `row-actions.js`, brukt av `form-page.js`): Lagre/Avbryt · hovedhandlingen for tilstanden som
+  fylt knapp (`is-primary`: Publiser, Publiser utkastet, Gjenopprett) · modulens innholdsverktøy · «Mer», alltid når den har noe,
+  i fast rekkefølge: Eksporter · Erstatt fra fil · Forkast utkast · Avpubliser · Arkiver / Slett. Før viste hodet de tre første
+  handlingene og resten under «Mer» først når det var flere enn fire, så hva som havnet der, avhang av tilstanden.
+- **Alle fire hodene:** kurs (`courseDetailActions`), modul (`moduleHeaderSlots`), seksjon (`sectionActions`), klasse.
+  «Publiser nye versjoner (n)» i kurset står ved hovedhandlingen (fylt bare når den er alene).
+- **Smal skjerm (under 700 px):** modulens innholdsverktøy ligger først under «Mer»; hodet tegnes på nytt når bredden krysser
+  grensen.
+- **«Mer» åpner mot høyre** når menyen ellers ville gått ut av skjermen til venstre (`row-more-menu--start`). Gjelder også
+  listene.
+- **Navn:** «Publiser ny versjon» (seksjon) heter «Publiser utkastet», som kurset; modulen sier «Publiser utkastet» når den er
+  publisert og har et nyere utkast. Modulens «Importer» heter «Erstatt fra fil», som seksjonens.
+- **Merkene:** «Publisert · v2.1 · Nyere utkast» i alle lister og hoder (`lifecycleBadge(item, t, { versionChip })`). Skive 1
+  satte versjonen etter «Nyere utkast» i listene og i kursets og seksjonens hode.
+- **Endret i eldre tester:** handlinger som nå ligger under «Mer», åpnes med `revealRowAction` eller telles i stedet for å kreves
+  synlige (`admin-content-course-draft-1140`, `admin-content-course-publish-pending`, `section-publish-new-version-1095`,
+  `section-jobs-stay-in-their-section-1154`); rekkefølgen i hodet (`admin-content-archived-readonly-1151`, `…-course-draft-1140`);
+  de nye navnene (`admin-content-module-publish-unsaved-1189`, `admin-content-workspaces`, `section-publish-new-version-1095`);
+  «Nyere utkast» er ikke lenger første brikke.
+- **QA-porten (GO):** to funn rettet. Klassens hode bandt klikklytteren direkte på `.form-page-actions`; når hodet tegnes på nytt
+  (bredden krysser 700 px), fulgte lytteren med det gamle elementet, og «Arkiver» gjorde ingenting. Nå delegert fra `pageContent`,
+  bundet én gang, som kurset og seksjonen. Rotårsak: den nye grunnen til å tegne hodet på nytt (bredden) ble ikke sjekket mot
+  hvem som lytter på hodet; minnet «omtegnet hode dreper lyttere» gjaldt. «Mer» hadde `aria-label="… handlinger"` på bokmål
+  i alle språk («More handlinger»); nå er navnet knappens tekst.
+- **Kjent mangel (eksisterende):** `participant-module-course-context-1140.spec.ts:233` feiler to av seks ganger også på 2.187.1
+  (målt med endringene lagt til side); deltakersiden er ikke rørt.
+- **Tester:** `test/e2e/header-slots-1169.spec.ts` (15).
+- **Mutasjoner:** 9 av 9 røde (klassens lytter på det gamle hodet, verktøyene aldri under «Mer», «Mer» bare med to eller flere, Gjenopprett ikke fylt, menyen ut av
+  skjermen, versjonen etter «Nyere utkast», «Publiser» i stedet for «Publiser utkastet», ingen ny tegning ved bredde, «Mer» uten
+  fast rekkefølge). Menyen-ut-av-skjermen overlevde først: på 390 px står «Mer» aldri så langt til venstre; testen kjører nå på
+  320 px og krever at forutsetningen holder.
+- **Ikke i denne skiven:** radene (skive 3), Dupliser og Arkiver der de mangler (skive 4).
+
+## 2.187.1 - 2026-11-28
+
+**#1171 · Arkiverte kurs beholder versjonsbrikken.** Sjekket mot ekte stage-data etter 2.187.0: 20 av 51 arkiverte kurs står på
+v1.0 uten `publishedAt` og mistet brikken. Om de var publisert, kan klienten ikke vite (kurset har ikke noe «noen gang
+publisert»-felt; `CourseVersion` får rader bare ved en hovedversjon). Regelen er nå: ingen brikke bare for et kurs i utkast på v1.0
+uten `publishedAt`. Kjent mangel som står igjen: et kurs på v1.0 som er avpublisert, mister brikken (0 slike på stage). Seksjoner:
+210 på stage, 126 publiserte med brikke, 84 arkiverte uten (før viste kolonnen «v1» for dem uansett).
+
+- **Tester:** `test/e2e/state-words-1171.spec.ts` (kurslista: et arkivert v1.0-kurs har «v1.0»). Mutasjon: 1 av 1 rød (den gamle
+  regelen tilbake).
+
+## 2.187.0 - 2026-11-27
+
+**#1171 skive 1 · Ett ord per tilstand, versjonen som egen brikke, «Alt lagret» bare når noe er lagret**
+(doc/design/PLAN_1169_1171_HODER_OG_RADER.md, «Merkene»). Bare klienten.
+
+- **Ordene:** «Utkast», «Publisert» og «Nyere utkast» overalt. I modulen viker «Arbeidsutkast» (hodet for en ny modul,
+  «Forhåndsvisning viser»), «Live» og «Live + utkast» (forhåndsvisningens merke; «Live + utkast» sto også for et utkast som
+  aldri var publisert), «Modulgrunnlag», og «Live» / «Åpen nå» i versjonslista (nå «Publisert» / «Åpen»). Samtaleloggen sier
+  «Publisert v2.1» i stedet for «Live – Modul v2.1». To nøkler som ikke lenger brukes, er fjernet (`stateRail.editing.workingDraft`,
+  `stateRail.live.published`).
+- **Versjonen** står som egen brikke ved merket, likt for kurs, modul og seksjon, i lista og i hodet (`versionChipHtml` i
+  `content-status-badge.js`). Modulens hode sa «Publisert v2.1» i ett merke; seksjonslista hadde en egen versjonskolonne som viste
+  «v1» også for et utkast som aldri var publisert. **Ingen brikke før første publisering**: et nytt kurs viste «v1.0».
+- **Én form:** modullistas lokale pille (`admin-content-library.html`) er borte; merket er det i `shared.css`.
+- **«Alt lagret»** står ikke på en ny side før noe er lagret (`isNew` i `form-page.js`, satt på kurs, modul, seksjon og klasse).
+- **Ikke en feil likevel:** planen kalte «Ulagrede endringer» rett etter at en ny modul er lagret med bare navnet en feil. QA-porten
+  viste at det er sant: typen (fritekst/flervalg) lagres på modulversjonen, ikke med navnet (`POST /modules` tar den ikke), og
+  finnes bare i det beholdte utkastet til innholdet lagres. Den første rettelsen (merke utkastet som plassholder) ville vist «Alt
+  lagret» mens typen gikk tapt ved å gå bort, og er tatt ut. Testen fester nå at merket står. Skal merket bort, må typen lagres med
+  navnet (en tjenerendring), og det hører til en senere skive.
+- **Avpublisert modul:** hodet sa «Utkast v2.1» i ett merke; nå «Utkast» og versjonsbrikken (QA-porten).
+- **Én form også i forhåndsvisningen:** modulens forhåndsvisningsmerke brukte en egen pille (`admin-content.html`); nå
+  `.status-badge--*` som ellers (QA-porten).
+- **Kjente mangler:** brikken forsvinner når innholdet ikke er publisert NÅ. Kurset har ikke noe «noen gang publisert»-felt, så et
+  kurs på v1.0 som er avpublisert eller arkivert, mister brikken (regelen: publisert nå, eller versjon over 1.0). Modul- og
+  seksjonslista viser versjonen tjeneren kaller aktiv, og den er tom etter avpublisering. Modulens hode viser den (fra den åpnede
+  versjonen). Rettes eventuelt med et felt fra tjeneren; sjeldent, og ingen data går tapt.
+- **Endret i eldre tester:** fire e2e-er leste versjonen inne i «Publisert»-merket eller fant én `.status-chip` der det nå er to
+  (`admin-content-module-header-newer-draft`, `module-version-number-934-5b`, `section-draft-1163`,
+  `section-publish-new-version-1095`); `admin-content-state-rail.test.js` festet nøklene som er borte (også
+  `shell.header.draftVersion`).
+- **Tester:** `test/e2e/state-words-1171.spec.ts` (10).
+- **Mutasjoner:** 7 av 7 røde («Alt lagret» på ny side, kursbrikke før publisering, seksjonsbrikke for utkast, «Nyere utkast» for et
+  utkast uten publisert versjon, ingen versjonsbrikke i modulhodet, «Utkast v2.1» i ett merke, «Arbeidsutkast» tilbake).
+- **QA-porten:** NO-GO i første runde (plassholderen over, riktig funnet), rettet. Rotårsak: planen kalte merket en feil ut fra
+  koden (`sessionDraft` legges tilbake), uten å spørre hva utkastet bar. Sjekken som fanget det, var porten; pre-flight punkt 2
+  («hvem leser tilstanden jeg skriver») ville også gjort det — det var ikke kjørt for en endring som så ut som ren visning.
+
+## 2.186.1 - 2026-11-27
+
+**#1198 · «Alle deltakere» viste «Deltakere (0)»** (produkteier 27.11.2026, etter stage-sjekken av 2.186.0). Systemklassen har
+ingen medlemsrader: alle med deltakerrollen er med (`getUserClassIds`). Inne i klassen sto likevel «Deltakere (0)» og «Ingen
+deltakere ennå», som leste som en tom klasse. Nå står overskriften «Deltakere» uten tall og linja «Alle med deltakerrollen er med
+i denne klassen automatisk. De står ikke oppført her, fordi medlemskapet følger rollen.» (nb, nn, en-GB). Bare klienten.
+
+- **Fra QA-porten (GO):** klasselista viste «0» i Medlemmer-kolonnen for systemklassen; nå «Alle» (størst ved sortering).
+  Administrator fikk søkefeltet for å legge deltakere til systemklassen, som tjeneren alltid avviser; det er borte (kurs kan
+  fortsatt tildeles). Flatekartet §14 har fått systemklassens flater.
+- **Tester:** `test/e2e/class-read-by-producers-1198.spec.ts` (+2: linja og «Alle» i lista med produksjonsformen
+  `_count.members: 0`, ikke «0» og ikke «Ingen deltakere ennå»; administrator uten deltakersøk, med kurstildeling som kontroll).
+- **Mutasjoner:** 3 av 3 røde (linja aldri vist, lista viser tallet, søket vises for systemklassen).
+
+## 2.186.0 - 2026-11-26
+
+**#1198 · Produsenter kan lese alle klasser** (produkteier 26.11.2026, doc/DECISIONS.md). En produsent kan åpne enhver klasse,
+også andres og systemklassen «Alle deltakere», og se kursene med frister og deltakerne. Bare eierne og administrator kan endre.
+Samme regel som for innhold (#1165, #1180).
+
+- **Tjeneren:** de tre lesingene (`GET /classes/:id`, `…/members`, `…/courses`) er åpne for alle produsenter; detaljen bærer
+  `canManage` for den som leser. Alle skriveveiene (endre, arkivere, gjenopprette, slette, legge til og ta bort deltakere og kurs,
+  endre frist) står bak eierskapsvakta som før. En deltaker kommer fortsatt ikke inn. #943 hadde lukket lesingen fordi
+  `/members` gir navn og e-post; produkteier åpnet den med det i tankene (produsentene ser alt deltakerne i kursrapporten).
+- **Klienten:** en klasse leseren ikke eier, har «Åpne» i lista (før bare «Kun for eier»), og åpnes skrivebeskyttet: navn og
+  beskrivelse sperret, linja «Du kan lese, men bare eierne kan endre.», kursene med frist og deltakerne med e-post, men ingen
+  «Fjern», ingen fristfelt, ingen søk etter deltakere, ingen tildeling, ingen Lagre og ingen Arkiver. Hjelpeteksten «Bare en eier
+  … kan åpne» heter nå «… kan endre».
+- **Endret i eldre tester:** `m2-content-ownership-enforcement.test.ts` festet at lesingen var vaktet (#943); den måler nå at
+  den er åpen, og vakta for ueide klasser måles på en skrivevei.
+- **Tester:** `test/m2-class-read-by-producers-1198.test.ts` (7: lesing med `canManage: false`, eier og admin som kontroll,
+  ni skriveveier som alle gir 403 uten å endre noe, eieren kan endre, systemklassen, en deltaker utenfor, 404),
+  `test/e2e/class-read-by-producers-1198.spec.ts` (2: skrivebeskyttet med alt synlig og ingen skrivekall; eieren som kontroll).
+- **Mutasjoner:** 5 av 5 røde (vakta tilbake på medlemslista, `canManage` alltid sann, ingen «Åpne», aldri skrivebeskyttet,
+  Lagre alltid skjult).
+- **QA-porten (Claude, bare lesing): GO.** Ingen skrivevei er åpnet (alle åtte skriverutene og
+  `CLASS_OWNER_ASSIGNS_ANY_COURSE` krever eierskap; eierpanelets skriving vaktes for seg). Bare ADMINISTRATOR og
+  SUBJECT_MATTER_OWNER slipper inn i ruteren; agent-tokenet når ingen klasserute. To svakheter i e2e-testen er rettet: mocken
+  for eierpanelet sendte et felt panelet ikke leser (nå `canManage`, og testen sjekker at «Rediger» for eiere mangler, med eieren
+  som kontroll), og skrivinger mot deltakere og kurs ble ikke fanget. Kjent mangel: en arkivert klasse leseren ikke eier, viser
+  ikke arkivlinja i skjemaet (merket «Arkivert» står i hodet).
+- **Integrasjon:** 1548 av 1548.
+
+## 2.185.0 - 2026-11-26
+
+**#1197 · Skjermen sier forskjellen på «åpent for alle» og «påkrevd for alle».** En SME så flere kurs i «Mine kurs» enn klassene
+hans skulle gi. Det var ikke en feil: 14 av 16 publiserte kurs sto som «Åpen», og ett var tildelt «Alle deltakere» (data fra
+stage-kopien av prod, 22.11). Produkteier 26.11.2026: begge måtene beholdes, fordi de betyr ulike ting (doc/DECISIONS.md).
+«Åpen» gjør kurset tilgjengelig og frivillig; tildelt «Alle deltakere» gjør det påkrevd for alle, med frist, påminnelser, e-post
+og «utestående».
+
+- **Kursets Innstillinger:** feltet heter «Hvem ser kurset», valgene «Åpent for alle (frivillig)» og «Bare for de som er
+  tildelt», og en hjelpetekst under (knyttet til feltet med `aria-describedby`) sier at et påkrevd kurs for alle tildeles klassen
+  «Alle deltakere».
+- **Klassen «Alle deltakere»:** en linje om at kursene der er påkrevd for alle, og at et frivillig kurs heller settes til «Åpent
+  for alle».
+- **Publiseringsdialogen:** «Alle deltakere, som et frivillig kurs. … uten frist eller påminnelser.»
+- Tre språk. Brukerveiledningen (`doc/roles/admin-content.md`) har en tabell over de to.
+- **Tester:** `test/e2e/course-open-vs-required-1197.spec.ts` (3: Innstillinger på bokmål og engelsk, systemklassen med en vanlig
+  klasse som kontroll). Teksten i publiseringsdialogen er oppdatert i `admin-content-course-publish-dialog-1164.spec.ts` (tre
+  språk). Mutasjoner: 3 av 3 røde (hjelpeteksten borte, merknaden borte, merknaden i alle klasser).
+
+## 2.184.0 - 2026-11-25
+
+**#1162 skive 5 · Modulen åpnes som seksjonen** (produkteier 21.11.2026; prototypen godkjent 25.11.2026: «ja, bygg skive 5»).
+En åpnet modul tar over kurskortet i lesemodus, som en seksjon, og rammen er lik:
+
+- Merket i hodet bruker ordene fra lista: «Test» og «Lesestoff» (før «Arbeidsflate» og «Leser»). «Steg 2 av 3» står også for
+  modulen, og «← Tilbake til kurset» står til høyre.
+- Én knapp videre nederst, og bare når modulen er bestått (avgjørelse 3): «Gå videre», eller «Avslutt kurset» på siste steg.
+  «Avslutt kurset» sender ingenting: beståtten har alt fullført kurset. Den lukker modulen og henter kurslista, som viser kurset
+  som fullført og feirer. Gjenstår noe annet, står hva og en knapp dit, som i seksjonen. «Gå til neste element: …», som sto
+  alltid, også før modulen var bestått, er borte.
+- Knappen i kurslista heter «Ta testen» (før «Gjennomfør»; engelsk «Take the test»).
+- Modulens innhold (oppgave, innlevering, resultat) er urørt.
+- **Prototypen** var den ekte deltakersiden med testdata, med rammen endret i DOM-en, ikke en tegning. Den fant tre ting som er
+  med: tittelen må også stå på arket (lesemodus skjuler tittelen i hodet på telefon, og modulen hadde ingen), merket «Test» skal
+  stå på telefon (skive 2 skjulte det utenfor lesemodus), og «← Tilbake til kurset» sto midt i hodet uten seksjonens
+  breddevelger.
+- **Endret oppførsel:** mens en modul er åpen, er resten av kurset og «← Tilbake til Mine kurs» borte, som for en seksjon. Veien
+  ut er «← Tilbake til kurset». Kursbeviset i kurshodet nås derfor etter at modulen er lukket.
+- **Ryddet bort:** CSS-regelen som skjulte knappen på det aktuelle steget når steget før sto åpent uten lesemodus (2.101.0), og
+  testen av den. Uten åpne steg utenfor lesemodus kan den ikke slå til. Nøklene `courses.section.readerTag`,
+  `courses.module.workspaceTag` og `courses.item.next` er tatt bort (ubrukte).
+- **Tester:** `test/e2e/participant-module-reading-1162.spec.ts` (10): lesemodus og hodet, ingen knapp før bestått, «Gå
+  videre», «Avslutt kurset», noe igjen på siste steg, knappen kommer når kurset tegnes på nytt med modulen bestått (og
+  arbeidsflaten og et skrevet svar står), «Lesestoff» og «Ta testen», engelsk, telefon på 390 og 360 px med bredeste font,
+  og tilbake til høyre på desktop. Fem eldre tester gikk via «← Tilbake til Mine kurs» mens en modul var åpen; de lukker nå
+  modulen først (`participant-module-course-context-1140`, `-course-retake-934-5a3`), og to er skrevet om til den nye veien
+  (`participant-item-url-1158`: historikken som for seksjonen; `participant-flow-1162`: beviset etter at modulen er lukket,
+  og svaret står).
+- **Mutasjoner:** 8 av 8 røde på nøyaktig den testen som skal fange dem. Telefontesten var først ustabil (1 av 5): merket og
+  knappen ble målt i to kall mens siden ruller jevnt til raden; nå i én lesing, 50 av 50 grønne.
+- **QA-porten (Claude, bare lesing): GO.** To funn er rettet, med test og mutasjon:
+  - **Blindvei (innført av skiven):** ble kurset tegnet på nytt mens modulen ble hentet (kurslista svarer etter «Marker lest og
+    gå til testen»), og hentingen feilet, sto panelet i lesemodus med resten av kurset skjult, og verken «← Tilbake til
+    kurset» eller Escape virket. Nå lukkes elementet ordentlig (`collapseInlineOpen`) når hentingen feiler.
+  - **Fokus:** etter at kurset er tegnet på nytt (bestått, språkbytte) sto fokus på `<body>`; nå på modulens tittel, som for
+    seksjonen, når fokus alt var tapt.
+- **Kjente mangler (QA-porten):** fra en seksjon til en modul blinker kurset fram et øyeblikk før modulen får lesemodus (den
+  settes når modullista er hentet; å sette den før ville vist et tomt kurs). Ingen test går gjennom et ekte bestått (testen
+  tegner kurset på nytt med språkbyttet; at et avgjort bestått henter kurset på nytt, er målt i
+  `participant-course-retake-934-5a3`). Escape i KI-dialogen lukker også modulen (fra før).
+- **Full runde:** enhet 3528, DOM 108, integrasjon 1541, e2e 1299 + 1 ustabil under last (`admin-content-course-draft-1140`,
+  nedtrekkslista; 3 av 3 grønne alene, ikke rørt av denne endringen).
+
+## 2.183.0 - 2026-11-25
+
+**#1178 skive 2 · Publiseringen sjekker kursets navn og beskrivelse** (prinsipp 4 i «felles prinsipper»). Et kurs publiseres
+ikke før navnet finnes på nb, nn og en-GB, og beskrivelsen også, hvis den har tekst. Mangler noe, sier meldingen hva, og
+«Fyll inn det som mangler» oversetter bare hullene, lagrer og publiserer på nytt med de samme svarene. Som seksjonene (#1163).
+Plan, veiene inn og gjennomlesingen: `doc/design/PLAN_1178_KURS_PUBLISERINGSPORT.md`.
+
+- **Veiene:** «Publiser» og kaskaden (`publishCourse`, til slutt i kaskadens transaksjon, så elementene rulles tilbake);
+  «Publiser utkastet» (etter at utkastet er skrevet til kurset, i samme transaksjon; utkastet står); import av et publisert
+  kurs (holdes tilbake som upublisert, `heldBackByTranslationGate`). Ny kode: `422 course_translation_incomplete` med
+  `details.issues`. Én regel: `courseTextGateIssues` (src/modules/course/courseTextGate.ts).
+- **Hvorfor nå:** skive 1 lar et språk stå tomt når oversettingen feiler. Uten porten kunne kurset da publiseres med et hull.
+  Kommentaren i kurssiden sa at «publiseringsgaten krever alle tre»; det stemte ikke før nå.
+- **Tom beskrivelse:** `null`, blank, eller et språkkart med bare blanke verdier er tomt og dermed komplett (Codex-
+  gjennomlesingen av planen, punkt 4).
+- **Endret i en eldre test:** `m2-admin-courses.test.ts` oppdaterte kurset med navn og beskrivelse på bare engelsk og
+  publiserte det. Porten avviser det, med rette; fiksturen sender nå alle tre språk. Ingen andre av 1532 integrasjonstester
+  publiserte et kurs med et språk som manglet.
+- **Tester:** `test/m2-course-text-gate-1178.test.ts` (9: alle fire veier med kontroll, beskrivelse på bare bokmål, ingen
+  elementer publisert når kaskaden stopper, utkastet står), `test/unit/course-text-gate-1178.test.ts` (5),
+  `test/e2e/course-publish-text-gate-1178.spec.ts` (3: utfylling fra lista med hull i to felt, 409 under utfyllingen, og
+  «Publiser utkastet»).
+- **Mutasjoner:** 9 av 9 røde på riktig sted: porten borte i `publishCourse` (traff vei 1 og 2), i «Publiser utkastet» og i
+  importen; beskrivelsen aldri sjekket; et tomt kart regnet som tekst; nytt forsøk med andre svar; språk med tekst oversatt på
+  nytt; utkastlagringen oversetter videre; lagring uten telleren som ble hentet. Den første utgaven av e2e-testen kunne ikke se
+  at et språk med tekst ble oversatt på nytt (alle målene var hull i begge feltene); fiksturen har nå en beskrivelse med
+  nynorsk og uten engelsk.
+- **Kjente mangler** (fra gjennomlesingen):
+  - «Oppdater dette kurset» fra en kursfil skriver navnet rett i et publisert kurs, forbi porten. Sjelden, bare mennesker, og
+    følgen er at en deltaker ser navnet på et annet språk.
+  - En gammel fane (fra før #1140) kan lagre navnet direkte på et publisert kurs.
+  - «Fyll inn» er ikke bundet til revisjonen forfatteren bekreftet; publiseringsruta tar ingen teller (gjelder all
+    publisering).
+  - Vedlikeholdsskriptet for titler skriver uten innholdslås.
+  - (QA-porten, GO) Tømmer forfatteren beskrivelsen på ett språk for å fjerne den, oversettes ikke tømmingen videre; porten
+    sier da at bokmål mangler, og «Fyll inn» oversetter den gamle teksten tilbake. Å fjerne beskrivelsen helt (alle tre tømt)
+    lar den stå på tjeneren, som før pakken.
+  - (QA-porten) Import med `replaceExisting` (bare via API) mot et publisert kurs med ufullstendig navn avpubliserer det, som
+    når en modul mangler språk (#996).
+  - (QA-porten) «Fyll inn» fra «Publiser» på et avpublisert kurs med et utkast liggende igjen får `409 course_has_draft`;
+    forkast utkastet først, som ved vanlig lagring.
+  - (QA-porten) «Fyll inn» på et kurs som har vært ute, kan gi to versjonsøkninger (navnet gir en mindre, kaskaden forfatterens
+    svar). Bare nummeret; e-post går etter svaret.
+- **QA-porten (Claude, bare lesing) for 2.181.9–2.183.0:** GO. Fant ingen vei til publisering av kursets navn utenom planens.
+- **Mot ekte data (stage hjemme, 25.11.2026):** 67 kurs, 16 publisert. Ingen mangler bokmålsnavnet, og ingen har navn eller
+  beskrivelse med et språk som mangler. Porten stopper altså ingen eksisterende kurs, og et kurs uten bokmålsnavn (som skive 1
+  ikke lenger fyller inn av seg selv ved lagring) finnes ikke.
+- **Full runde:** enhet 3528, DOM 108, integrasjon 1541, e2e 1290 + 1. Den ene e2e-testen («Sist endret» i kurslista) hadde
+  et kurs med navn bare på engelsk; den gamle lagringen oversatte navnet til bokmål av seg selv når beskrivelsen ble endret.
+  Fiksturen har nå navn på alle tre språk, som alle kurs på stage.
+
+## 2.182.0 - 2026-11-25
+
+**#1178 skive 1 · Kurset oversetter bare det som er endret** (prinsipp 3 i «felles prinsipper», doc/DECISIONS.md, godtatt
+15.11.2026). Kursets navn og beskrivelse oversettes ved lagring bare når teksten er endret siden sist lagring, fra språket som
+ble endret, og bare feltet som ble endret. Samme regel som seksjonene (`changedFieldTranslations`, 2.167.0).
+
+- **Hva som var galt:** hver lagring oversatte navn og beskrivelse til de andre språkene, også når ingen tekst var endret (for
+  eksempel bare en ny rekkefølge eller et annet nivå). Det ga to KI-kall per lagring og skrev over rettelser gjort for hånd. Ble
+  bare navnet endret, ble beskrivelsen også oversatt på nytt.
+- **En oversettelse som ikke kom, står tom** og meldes, som i seksjonene. Før ble den gamle teksten beholdt (#1037,
+  `preserveExisting`); da ble alt oversatt ved hver lagring, og den gamle teksten var fortsatt en oversettelse av det samme.
+  Nå er den en oversettelse av noe som ikke står der lenger. Unntak: navnet på bokmål, som lagringen krever. Feiler
+  oversettingen til bokmål, står det lagrede navnet, så en nettverksfeil ikke stopper lagringen.
+- Meldingen ved en oversettelse som ikke kom, ba om å bruke «Oversett»; kurs har ingen slik knapp. Nå: «Når du publiserer,
+  kan du fylle inn det som mangler.» Det blir sant med skive 2 (publiseringsporten for navn og beskrivelse), som går til prod
+  i samme pakke. Planen: `doc/design/PLAN_1178_KURS_PUBLISERINGSPORT.md`.
+- Punkt 3 i saken (publisering uten dialog når alt innhold er publisert) var alt rettet i #1164.
+- **Tester:** `test/e2e/course-save-translation-1178.spec.ts` (5): ingen endret tekst gir ingen KI-kall og beholder rettelsen,
+  bare navnet oversettes når bare navnet er endret, to språk endret, en oversettelse som feiler (tom og meldt), og unntaket for
+  bokmålsnavnet. De to eldre e2e-testene for oversetting av kurs er grønne uendret. `test/dom/course-localization-failure-1037.dom.test.js`
+  leser den nye funksjonen; testen for `preserveExisting` er tatt bort med begrunnelse.
+- **Mutasjoner:** 5 av 5 røde på riktig sted (beskrivelsen regnet som endret, den gamle teksten blir stående, uten unntaket
+  for bokmål, språket forfatteren står i blir oversett, feilet språk meldes ikke). Den første utgaven av den første mutasjonen
+  overlevde: når alle språk regnes som endret, har regelen ingen mål å oversette til, så mutasjonen gjorde ingen forskjell. Den
+  ble byttet med en som ligner den gamle feilen (bokmål regnes som endret uten å være det).
+
+## 2.181.9 - 2026-11-25
+
+**#1192 · Klasseskjermen varsler før en frist krever en ny versjon** (produkteier 2026-11-25: «Det bør tydelig varsles om dette
+hvis kurset ikke er i versjon 1.x»). Når en ny dato skrives inn for et kurs i versjon 2 eller høyere, står det under raden:
+«Kurset er i versjon 2. Med denne fristen må de i klassen som har kursbevis for en eldre versjon, ta versjon 2.» Det samme
+vises under «Tildel kurs» når et slikt kurs er valgt og en dato er fylt ut. Varselet står i advarselsfarge og vises før lagring.
+
+- Ikke for kurs i versjon 1, ikke for en tom dato (den fjerner fristen og gjør versjonen frivillig igjen), og ikke når datoen er
+  den lagrede.
+- `GET /api/admin/content/classes/:id/courses` har et nytt felt, `courseVersionMajor`. Kurslista hadde alt `versionMajor`.
+- Varselet sier ikke hvor mange i klassen det gjelder. Det krever en telling per kurs og klasse; tas hvis det savnes.
+
+Tester: `test/e2e/admin-content-classes.spec.ts` (raden, tildelingen, kontroll for versjon 1 og tom dato, 360 px) og
+`test/m2-effective-deadline-1192.test.ts` (feltet i lista, og `dueAt: null` sendt eksplisitt). Tre mutasjoner, alle røde på
+riktig sted.
+
+## 2.181.8 - 2026-11-24
+
+**#1192 punkt 2 · En ny frist etter en ny hovedversjon gjør kurset uferdig igjen** (produkteier 2026-11-24). En ny hovedversjon
+av et kurs er frivillig til noen setter en ny frist. Har personen bare kursbevis for en eldre hovedversjon, og fristen som gjelder
+ble satt etter at den nye versjonen ble publisert, er kurset ikke lenger fullført. Uten ny frist står det fortsatt som fullført.
+Plan: `doc/design/PLAN_1192_BESTATT_OG_FRIST.md`, del 2.
+
+- **Én regel for hvilken frist som gjelder** (`src/modules/course/effectiveDeadline.ts`). Før slo fire steder sammen fristene
+  hver på sin måte, så samme person kunne ha ulik frist i Status, påminnelsene, mandagse-posten og `/api/courses/enrollments`.
+  Nå: en tildeling til personen vinner, også uten frist; en egen påmelding (SELF) skjuler ikke klassens frist; ellers den
+  tidligste fristen fra aktive klasser. Påminnelsene velger fristen før de ser på påminnelsesvinduet.
+- **Når fristen ble satt:** nytt felt `dueSetAt` på `CourseEnrollment` og `CourseGroupAssignment` (migrering
+  `20261124210000_course_deadline_set_at`, bare tillegg, ingen tilbakefylling). Det skrives bare når datoen endres. Eksisterende
+  frister har ikke feltet og regnes som satt før den nye versjonen (svar B), så utrullingen sender ingen påminnelser og endrer
+  ingen status i Status, «Mine kurs» eller påminnelsene. **Kursrapporten endres ved utrulling:** den som bare har kursbevis for en
+  eldre hovedversjon, går fra «Må ta ny versjon» til «Fullført (versjon 1)», og fullføringsandelen i sammendraget stiger. Det
+  følger av avgjørelsen, men tallene ser annerledes ut samme dag.
+- **Statusen** (`src/modules/course/newVersionDeadline.ts`): `/enrollments`, Status, påminnelsene, mandagse-posten og
+  kursrapporten (detalj og sammendrag) bruker samme regel. Kursrapporten viser versjonen ved «Fullført» når beviset gjelder en
+  eldre hovedversjon, også i CSV-fila.
+- **Tildelingse-posten** sier «Ny versjon av et kurs du har fullført» og går bare når en klassefrist er satt etter den nye
+  versjonen.
+- **Fristen endres i klassen** (produkteier 2026-11-25): hver kursrad i en aktiv klasse har et datofelt og «Lagre frist». Før var
+  eneste vei å fjerne kurset og legge det til igjen, som også sendte «Du har fått et nytt kurs» på nytt. Lagres med knappen, ikke
+  når datoen endres: et datofelt melder en endring for hver gyldig dato mens året skrives, og hver lagring flytter `dueSetAt`. En
+  tom dato fjerner fristen. Arkivert klasse eller kurs: bare tekst, som før. Ingen ny rute (`POST …/classes/:id/courses` på et
+  kurs klassen har, oppdaterer fristen). Brukerveiledning: `doc/COURSE_CERTIFICATES_GUIDE.md`, «Ny hovedversjon».
+- **Resertifiseringsrapporten:** `passedAt` følger statusen fra `ModulePass` (rest fra QA i 2.181.7).
+- **Opprydding:** `isCertificationPassed` og `CERTIFICATION_PASSED_STATUSES` er fjernet, og vakta lister ingen lesere av dem.
+
+**Valgt under byggingen** (`doc/DECISIONS.md`): SELF er ikke en tildeling. En tildeling vinner også uten frist. Ved lik dato
+gjelder den sist satte. «Påbegynt» etter en ny hovedversjon teller også lesinger fra den gamle versjonen, så en som må ta kurset
+på nytt, blir gjerne «I gang» eller «Forfalt», ikke «Tildelt». «Mine kurs» er ikke endret: den viser ingen frister, og et eldre
+kursbevis viser alt «Ny versjon».
+
+**Kjente mangler:** Tildelingse-posten ser bare klassefrister; har personen også en individuell tildeling eller en annen klasse
+med tidligere frist, kan e-posten og Status være uenige. En frist som endres mens gammel kode ennå kjører under utrullingen,
+beholder et eldre tidspunkt. `passedAt` i resertifiseringsrapporten er alltid tom når rapporten er filtrert på kurs (ingen flate
+bruker det). `selfEnroll` overskriver en eksisterende tildeling og fjerner fristen (fantes fra før, egen sak). Fra QA-porten (GO,
+Claude-agent): administratorens påmeldingsliste for et kurs bruker radens egen frist, ikke klassens, så en SELF-påmelding med
+klassefrist kan stå som «Fullført» der og «Forfalt» i Status. Regelen er «tidligste frist», så en gammel frist fra en annen klasse
+eller en individuell tildeling uten ny frist kan stoppe at en ny frist gjør kurset utestående (produkteier 2026-11-25: sjeldent,
+føres som kjent mangel). Fra QA av fristfeltet (GO): en halvskrevet dato (året slettet) gir tom verdi, så «Lagre frist» fjerner
+fristen; en dato skrevet men ikke lagret på en annen rad faller tilbake når en rad lagres og klassen lastes på nytt. En flyttet frist
+etter en ny hovedversjon krever den nye versjonen (svar C), og skjermen sier ikke det; veiledningen gjør.
+
+Tester: `test/m2-effective-deadline-1192.test.ts` (6), `test/m2-new-version-deadline-1192.test.ts` (5),
+`test/unit/effective-deadline-1192.test.ts` (6), og endrede tester som holdt fast ved den gamle regelen (kursversjoner,
+modulpass per kurs, tildelingse-posten og -regelen, ukeposten, og `m2-course-assignment-readded-1146`, som avleggeren ikke kjørte
+og den fulle runden fant). E2e: `admin-content-classes.spec.ts` (fristen på raden, arkivert klasse og kontroll, 390 px) og
+`course-versions-934.spec.ts` («Fullført (versjon 1)»). 23 mutasjoner, alle røde på riktig sted.
+
+## 2.181.7 - 2026-11-24
+
+**#1192 punkt 1 · En bestått modul står til modulen revideres, også i modulrapportene, profilen og resertifiseringen.** Før
+svarte fire steder hver sin regel (siste forsøk, siste vedtak, ethvert bestått), så samme person kunne være bestått i
+kursrapporten og `FAILED` i modulrapporten. Nå leser alle fra `moduleCredit.ts`: `findModuleStanding` på modulnivå (et pass
+gjelder på modulens nyeste hovedversjon, svar A), og kursets krav når rapporten er filtrert på ett kurs. Plan:
+`doc/design/PLAN_1192_BESTATT_OG_FRIST.md`, del 1.
+
+- **Modulrapportene** («Fullføring per modul», pass-rates, detaljene, CSV): et gjeldende pass er bestått uansett senere forsøk.
+  Bare pass på en eldre hovedversjon gir «må ta ny versjon», og det gamle vedtaket gir aldri bestått tilbake. Uten pass avgjør
+  siste forsøk som før. Pass-rates har et nytt felt `revisedCount` (ikke med i `decisionCount` eller andelen), detaljene
+  `totals.needsNewVersion`. Datofilteret velger personer med innlevering i perioden og viser ståstedet nå.
+- **Profilen** («Moduler bestått» og totalen): bare gjeldende pass. Ukestallene er hendelser og står som før.
+- **`/api/reports/recertification`**: statusen kommer fra `ModulePass` (ACTIVE, SUPERSEDED, NOT_CERTIFIED). Et bestått som er
+  omgjort i en anke, står ikke lenger som ACTIVE (DESIGN_934 mangel 41).
+- **Tallene i publiseringsdialogen** (`/modules/:id/passed-count`, `passedCount`): gjeldende pass.
+- `CertificationStatus` skrives fortsatt, men ingen flate leser statusen derfra.
+
+**Valgt under byggingen:** et pass på en versjon uten nummer regnes som hovedversjon 1 (som `currentModuleMajor`). Har en
+revidert modul et nyere forsøk som strøk, viser rapporten det forsøket, ikke «må ta ny versjon». Kursfilteret bruker kursets
+krav bare når ett kurs er valgt, ikke for en fagansvarligs tillatte kurs. Autostart av flervalgsmodul utenfor kurs og
+«Fullført» på modulkortet er ikke endret: begge nås bare utenfor kursmodus (`PARTICIPANT_COURSE_ONLY` er på), og «Fullført»
+der betyr at forsøket er ferdig, ikke bestått.
+
+**Kjente mangler:** Resultatsida viser ikke `revisedCount`, så bestått, ikke bestått og under vurdering summerer ikke til
+totalen når noen må ta ny versjon. Raden i detaljene kan vise poeng og dato fra siste forsøk når statusen er bestått på grunn
+av et tidligere pass. Ukestallet «bestått» i profilen teller pass som tilbakefyllingen har ugyldiggjort. Statusfilteret kan
+ikke velge «må ta ny versjon». Fra QA-porten (GO, Claude-agent): i resertifiseringsrapporten kommer `passedAt` fortsatt fra
+`CertificationStatus`, så en som besto og så strøk, står som ACTIVE uten dato; vakta i `content-lock-write-guard.test.js` lister
+fortsatt `reviewAppealReport.ts` som leser av `isCertificationPassed`, som ikke har kallere lenger; fiksturen i
+`completion-per-person.test.ts` lager bestått uten `ModulePass` og måler bare reserveveien; `hasValidModulePass` (spørsmålet i
+moduldialogen) teller også pass på eldre hovedversjoner. `revisedCount` står sist i pass-rates, så CSV-kolonnene før den ikke
+flyttes.
+
+Tester: `test/m2-module-standing-reports-1192.test.ts` (7, gjennom rutene), `test/unit/reporting-service.test.ts` og
+`test/unit/my-stats-1138.test.ts` (nye og endrede), og to fiksturer som lagde et bestått uten `ModulePass`
+(`m2-course-publish-pending-versions`, `m2-module-revision-supersedes-997`). Ni mutasjoner, alle røde på riktig sted.
+
+## 2.181.6 - 2026-11-24
+
+**Prod-planen går fra B1 til B2** (produkteier 2026-11-24). Utrullingen av 2.181.4 samme kveld ga 25 minutter nedetid i prod:
+web, worker og parser deler én B1 (1,75 GB), som ligger på 80 % minne i vanlig drift. Da de tre startet på nytt, steg minnet til
+97 %, Azure flyttet planen til en annen maskin, og alle tre kaldstartet der på 100 % CPU i 20 minutter. B2 har 3,5 GB, omtrent
+130 kr mer i måneden.
+
+- `infra/azure/main.bicep`: `B2` er tillatt, og nivået utledes som `Basic` for alle B-størrelser. Før ble alt som ikke var B1 eller
+  S1, `PremiumV3`, så B2 ville fått feil nivå.
+- GitHub-variabelen `AZURE_APP_SERVICE_SKU` for production settes til `B2`. Stage står på `B1` (Azure-stage er passiv).
+- Krever full infrastrukturutrulling (`deploy-azure`). Skaleringen skjer på stedet innen samme nivå; identiteter, Key Vault og
+  roller røres ikke.
+- **Tilbake:** sett variabelen til `B1` og kjør `deploy-azure` igjen.
+
+## 2.181.5 - 2026-11-24
+
+To av de fire avgjørelsene fra kompleksitetsskanningen (#1192, produkteier 2026-11-24). De to andre (bestått modul overalt, og
+ny hovedversjon med ny frist) bygges etter en egen plan.
+
+- **#1192 punkt 3 · En arkivert klasse gir ikke frist.** Arkiveringsdialogen lovet at påminnelsene stopper, men fristen fra en
+  arkivert klasse sto fortsatt i «Mine kurs» og `/enrollments`, og den ukentlige e-posten viste «Fristen har gått ut» hver
+  mandag. En tidlig frist fra en arkivert klasse slo også en senere fra en aktiv. Nå tar `getClassAssignedCourseDueDates`
+  fristen bare fra aktive klasser. Et påbegynt kurs som deltakeren bare har fra arkiverte klasser, vises som før, men uten frist.
+  Tildelingse-posten og påminnelsene hoppet allerede over arkiverte klasser.
+- **#1192 punkt 4 · En upublisert seksjon stopper ikke «Publiser utkastet».** Beslutningen fra 2026-08-23 gjelder også for
+  kursutkastet: seksjonen kommer inn i kurset og er skjult for deltakerne til den er publisert. Kursbyggeren merker den «Ikke
+  publisert ennå. Deltakerne ser den ikke før den er publisert.», uten rød sperre. En upublisert modul stopper fortsatt.
+  Kursbyggeren, lagringen og importen godtok slike seksjoner allerede; bare publiseringen av utkastet avviste dem.
+  Merknaden leses fra seksjonsbiblioteket kursbyggeren alt har (`activeVersionId`), så den står også på en seksjon som nettopp
+  er lagt til fra velgeren, før noe er lagret. Den står på egen linje i varselfarge, og lista tegnes på nytt når biblioteket
+  hentes på nytt (forfatteren kommer tilbake til fanen).
+  **Kjente mangler:** (1) Spørsmålet om mindre eller større versjon teller den skjulte seksjonen som «lagt til». Velger
+  forfatteren større versjon, får de med kursbevis e-post uten at de ser noe nytt. Forfatteren velger selv, og importen kunne
+  gjøre det samme fra før. (2) Et kurs deltakeren bare har fra arkiverte klasser og har deltatt i (diskusjon, innlevering på en
+  modul som senere er arkivert), kan stå under «Ikke påbegynt» i den ukentlige e-posten. Før 2.181.5 sto det under «Fristen
+  har gått ut».
+
+**Rotårsak etter QA-porten (NO-GO 2026-11-24) og en rød integrasjonstest:**
+1. *Merknaden manglet i den vanlige flyten* (legg til fra velgeren → «Publiser utkastet» med en gang). Jeg festet merknaden til
+   serverens flagg i utkastet, og testet bare et utkast som alt var lagret. Velgeren tar ikke med seksjonens tilstand. Før
+   2.181.5 var det ufarlig, fordi tjeneren stoppet publiseringen; da regelen ble løsnet, ble merknaden den eneste beskjeden.
+   Sjekken som skulle fanget det: «følg den dokumenterte brukerreisen, ikke kodestien du bygde» (CLAUDE.md). Den ble ikke kjørt
+   for denne endringen. Ny e2e følger reisen fra velgeren.
+2. *En test i `m2-section-draft-1163.test.ts` festet den gamle avvisningen* med bare statuskoden 400. Jeg søkte etter
+   feilkoden `course_draft_item_unusable` før endringen og fant den ikke der. Full runde fanget den. Ingen ny regel: søket etter
+   testene som fester en regel må også ta ruta (`draft/publish`), ikke bare feilkoden.
+
+Tester: `test/m2-classes-archived.test.ts` (2 nye: arkivert klasse alene, og arkivert pluss aktiv, med kontroll før arkiveringen
+og mot den ukentlige e-posten), `test/m2-course-draft-1140-e2.test.ts` (kontrollen som festet avvisningen, er byttet ut med en
+test som publiserer og sjekker at deltakeren ikke ser seksjonen), `test/e2e/admin-content-course-draft-1140.spec.ts` (merknaden
+for seksjonen, og en upublisert modul som kontroll). Hver fiks er mutasjonsverifisert.
+
+## 2.181.4 - 2026-11-24
+
+Fire feil til fra kompleksitetsskanningen 2026-11-23, alle uten behov for en avgjørelse fra produkteier.
+
+- **#1193 · Kriterieendringer i Innstillinger vises som ulagret.** «Fjern» og «Generer på nytt» sendte ingen input-hendelse, så
+  hodet sa «Alt lagret», Lagre var grå, og lukking av fanen varslet ikke. Fjerningen var tapt uten et ord. Nå regner hodet ut
+  «ulagret» på nytt etter hver endring i kriterielista. «Legg til» uten tekst er fortsatt ingen endring (et tomt kriterium
+  droppes ved lagring); teksten i det nye kriteriet er det.
+- **#1194 · `?locale=nb-NO` ga 500** i modulbiblioteket og modularkivet, fordi verdien ble sendt rått til tekstsamlingen. Nå
+  normaliseres den; et ukjent språk gir forespørselens språk. De sju rutestedene med egen reserve
+  (`normalizeLocale(request.context?.locale) ?? …`) bruker nå `requestLocale(request)`, og vakta fra #984 ser også den
+  skrivemåten og `|| …`. Reservene var døde (`authenticate` setter alltid språket), men vakta lovet at de ikke fantes.
+- **#1195 · Ankebehandleren på bokmål og nynorsk.** 64 nøkler fantes bare på engelsk (detaljpanelet, valideringen, filteret
+  for manuell vurdering). Nå finnes de på alle tre språk. Tabellen for manuell vurdering hadde 60 strenger der æ, ø og å var
+  byttet ut («bestatt», «koen», «pa», «fullfort») eller brukte «MCQ», «LLM» og «AI» der resten av appen sier «flervalg» og «KI»;
+  de er rettet, og undertittelen på review-sida også. Én paritetstest finner nå alle oversettelsestabellene selv og sjekker
+  den sammensatte tabellen sida bruker (før: 3 av 12 hadde test).
+- **#1196 · E-posten om ny hovedversjon går bare til den som ser kurset.** Den gikk til alle med kursbevis, også dem som var
+  fjernet fra klassen etter at de fullførte et begrenset kurs, og lenken ga 404. Nå avgjøres synligheten med samme regel som
+  «Mine kurs» og de andre e-postene (`findLearnersSeeingCourses`), både i jobben og rett før sendingen. Den som ikke ser
+  kurset, får raden `skipped` med grunnen `not_visible`.
+  **Kjent mangel:** tallet i dialogen for ny hovedversjon («så mange får e-post») kommer fra `findMajorVersionRecipients`, som
+  ikke ser på synligheten. Det kan derfor være høyere enn antallet som faktisk får e-posten.
+
+Tester: `test/e2e/admin-content-criteria-dirty-1193.spec.ts` (3), `test/m2-query-locale-1194.test.ts` (7),
+`test/unit/request-locale-984.test.ts` (utvidet mønster), `test/unit/i18n-parity-all-tables-1195.test.ts` (13),
+`test/m2-course-major-email-visibility-1196.test.ts` (4, med klassemedlemskap). Hver fiks er mutasjonsverifisert.
+
+## 2.181.3 - 2026-11-23
+
+Tre feil fra kompleksitetsskanningen 2026-11-23, alle verifisert i koden før de ble rettet.
+
+- **#1189 · Modulsida forkastet ulagrede endringer.** «Publiser», «Avpubliser» og «Importer» brukte det som var lagret og lastet
+  modulen på nytt, så en rettelse i Rediger eller Innstillinger forsvant uten et ord. Nå spør de først, som seksjon og klasse.
+  Nei rører ingenting, og skjemaet står. Importen spurte allerede ved et utkast eller ulagrede innstillinger, men ikke ved et
+  endret skjema i Rediger.
+- **#1190 · «Deltakere» i toppmenyen gav 403** for vurderer, ankebehandler og rapportleser. Lenken går til Klasser, som bare
+  fagansvarlig og administrator har tilgang til. Undermenyen sender dem nå videre til den første undersiden de har tilgang til
+  (rapportleser til Status, vurderer og ankebehandler til Manuell behandling).
+- **#1191 · Startspråket.** Nettlesere med «no», «da» eller «sv» fikk engelsk, og fordi klientens språk blir mottakerens språk
+  i e-postene, fikk de engelske påminnelser og ukentlig e-post. «no» betyr nå bokmål i klienten og i tjeneren
+  (`normalizeLocale`), og et ukjent språk gir organisasjonens standardspråk, som tjeneren alltid har gjort. Standardspråket
+  huskes i nettleseren (`org.defaultLocale`) fordi startspråket velges før konfigurasjonen er lest.
+  Sidene lagrer språket ved oppstart, også når det bare er gjettet, så et gjettet en-GB ble et fast valg. Nå merkes et språk
+  brukeren velger i språkvelgeren (`participant.localeChosen`, én lytter i `i18n-locale.js` for alle sidene). Et lagret en-GB som
+  ikke er valgt, i en nettleser som ikke er engelsk, regnes som den gamle reserven og gjettes på nytt. Det retter også brukerne som
+  alt er rammet. Annet lagret står, også valg fra før merket fantes. Unntak: den som før valgte engelsk i en dansk eller svensk
+  nettleser, får standardspråket én gang og må velge engelsk igjen.
+  Vurderingskvalitet hadde sin egen kopi av startspråk-regelen; den bruker nå den felles (`resolveInitialLocale`).
+  **Kjente mangler:** første besøk uten et husket standardspråk gir fortsatt en-GB til konfigurasjonen er lest, og blir rettet
+  ved neste sidelasting. Undermenyen under Deltakere sender `x-locale: undefined` på sitt `/api/me`-kall; tjeneren overser
+  verdien og bruker nettleserens språk, så det lagres ikke noe feil språk.
+
+Valgene står i `doc/DECISIONS.md` («Startspråk og ulagrede endringer på modulsida»).
+
+Tester: `test/e2e/admin-content-module-publish-unsaved-1189.spec.ts` (6), `test/e2e/deltakere-landing-1190.spec.ts` (5),
+`test/unit/i18n-locale.test.js` (+9), `test/unit/locale-no-1191.test.ts` (3), `test/e2e/start-locale-1191.spec.ts` (6, måler
+`x-locale` tjeneren får, med nettleserspråket satt). Hver fiks er mutasjonsverifisert: med fiksen tatt
+ut ble testene for den røde, og kontrollene sto.
+
+**Rotårsak, QA-porten NO-GO i første runde (tre funn):**
+1. Spørsmålet på modulsida så bare på «skjema» og «innstillinger». Rediger legger endringene i et utkast når forfatteren går til
+   Forhåndsvisning, og den veien inn var ikke talt. Sjekken som skulle fanget det (pre-flight 3, «tilfellene jeg ikke listet»),
+   ble ikke kjørt: jeg skrev en hviteliste over to tilstander i stedet for å spørre `moduleDirtyKind()` om alt. Nå spør den om
+   alt.
+2. Startspråket: jeg rettet den som gjetter, men ikke de 15 stedene som lagrer gjetningen (pre-flight 2, «hvem skriver tilstanden
+   jeg leser»). Et grep etter `participant.locale` ville vist det.
+3. Den positive e2e-testen talte forhåndsvisningen, ikke publiseringen. Mutasjonen tok bare ut spørsmålet, ikke publiseringen, så
+   den så aldri at telleren målte feil kall. Nå er det en egen mutasjon som tar ut publiseringskallet.
+Ingen ny regel: sjekkene finnes. Lærdommen er at mutasjoner også må ta ut det den positive testen påstår skjer.
+
+## 2.181.2 - 2026-11-23
+
+Pingtestene mot `/healthz` (web og worker, to steder hver) kjøres hvert **15. minutt** i stedet for hvert 5.
+(`infra/azure/main.bicep`, `Frequency: 900`). Varslene ser på et 15-minutters vindu (`windowSize: 'PT15M'`), så hvert vindu
+har et resultat. Ingen kodeendring.
+
+Hvorfor: de var den største posten i prod, 231 av ca. 694 kr de 30 dagene til 2026-11-22. Nå koster de ca. 77 kr. Produkteier
+valgte fast 15 minutter 2026-11-23, framfor 5 minutter i arbeidstid og 15 ellers (ca. 115 kr og en Logic App som bytter).
+Azure tillater ikke sjeldnere enn 15 minutter. Ulempen er at et utfall kan bli varslet opptil 10 minutter senere.
+
+Rulles ut med `deploy-azure.yml`, den første vellykkede siden 2026-07-25 (516dced3).
+
+**Tre innstillinger som var satt for hånd i prod, står nå i Bicep**, med prods verdier som standard. Uten dem ville den
+fulle utrullingen fjernet dem, fordi Bicep skriver hele lista med app-innstillinger:
+
+- `AZURE_OPENAI_ASSESSMENT_TEMPERATURE=0` (web og worker). Uten den bruker vurderingen den generelle temperaturen (1).
+- `AI_CONTENT_SIMILARITY_ENABLED=true` og `AI_CONTENT_SIMILARITY_SHADOW=true` (worker). Uten dem gjelder regelfila
+  (`enabled: false`), og likhetssignalet i skyggemodus (#475) slutter å bli regnet ut.
+
+Funnet ved å sammenligne hvert navn i prods app-innstillinger med `main.bicep`; etter endringen mangler ingen. Prod-what-if
+viser ikke dette: den sender bare noen av parameterne, så resten får standardverdier (`LLM_MODE=stub`, ingen Entra).
+Rotårsak: innstillinger satt med `az` i prod uten å legges i Bicep samtidig, slik `AZURE_OPENAI_ASSESSMENT_DEPLOYMENT` også ble
+(2026-10-11). Sjekken er mekanisk og bør kjøres før hver full utrulling.
+
+**I prod 2026-11-23 kl. 21:41** (`deploy-azure.yml`, 78f565e9, med 2.181.1). Web og worker 2.181.2, `/healthz` 200,
+pingtestene 900 s og varslene PT15M, de tre innstillingene beholdt. App-innstillingene før og etter er sammenlignet på alle tre
+appene. Én uønsket endring: `ASSESSMENT_JOB_MAX_ATTEMPTS` på web gikk 6 → 3, fordi GitHub-variabelen sto på 3. Produkteiers
+beslutning 2026-08-26 (2.33.0, «gjenforsøkene dekker nå en nedetid») er 6. Variabelen og begge appene er satt til 6 samme kveld.
+Workeren hadde stått på 3 hele tiden, så i prod har vurderingen trolig aldri prøvd mer enn 3 ganger før nå.
+
+## 2.181.1 - 2026-11-23
+
+Stage-testkontoen kan være **administrator** (produkteier 2026-11-23: «en testkonto i stage med app admin, vi trenger å kunne
+teste all funksjonalitet»). Ingen endring for brukerne, og ingen i prod: kontoen godtas bare der `DEPLOY_ENVIRONMENT` er `staging`.
+
+Med hodet `x-stage-test-role: ADMINISTRATOR` er tokenet til «A-2 stage-testkonto» en tredje, egen bruker med bare rollen
+administrator (`stage-test-service-admin:<appId>`, `stage-testkonto-admin@stage.invalid`), ved siden av fagansvarlig (uten hodet)
+og deltakeren (`PARTICIPANT`). Rollen lagres ikke. Det betyr at det bare administratoren når — temaene, plattformsida, andres
+klasser — nå kan prøves mot stage uten at et menneske logger inn. Først ut er de to sjekkene som holder #1168 åpen.
+
+**Tester:** `stage-test-service` (enhet: hvitelisten, tre ulike brukere, ingen hjelp utenfor stage eller fra en annen app) og
+`m2-stage-test-participant` (gjennom rutene: `/api/me` sier administrator, plattformruta slipper inn administratoren og stenger
+for fagansvarlig og deltaker, rollen er ikke lagret). Tre mutasjoner røde: uten grenen, med fagansvarligs rolle, og med
+fagansvarligs bruker.
+
+## 2.181.0 - 2026-11-22
+
+**Prod 22.11.2026, 22:45** (sammen med 2.178.1, 2.179.0 og 2.180.0; `git_ref` 0963881d, `skip_staging`). App og worker svarer
+2.181.0, workeren startet på nytt, `/healthz` ok, og prod viser «View certificate».
+
+#1168, fjerde og siste skive: klassen og temaet. Ingen migrering.
+
+**Hva brukerne merker:**
+- **Arkiver** på en klasse har sidas dialog i stedet for nettleserens spørreboks («Arkivere klassen …?»), og den sier hva som skjer
+  med medlemmenes kurs: kurs de bare har fått gjennom klassen og ikke har begynt på, forsvinner fra Mine kurs; påbegynte og
+  fullførte blir stående; påminnelsene stopper.
+- **Slett** på en arkivert klasse har sidas dialog med rød knapp (samme innhold som spørreboksen).
+- **Gjenopprett** på en klasse spør ikke lenger (kursets mønster), og meldingen sier hvilken klasse som kom tilbake.
+- **Slett** på et tema teller kursene på nytt når dialogen åpnes, også de arkiverte. Før viste dialogen listas tall (bare aktive
+  kurs, og så gammelt som lista), mens slettingen kobler fra alle: et tema som bare et arkivert kurs hadde, sto som «Ingen kurs
+  har dette temaet», og kurset kom tilbake uten temaet da det ble gjenopprettet. Nå sier dialogen hvor mange som er arkivert.
+
+**Tjeneren:** ny lesing `GET /api/admin/content/themes/:themeId/delete-preview` (`{ themeId, courseCount, archivedCourseCount }`),
+bare administrator, samme telling som slettingen (`detachedCourseCount`). Klassens ruter er uendret.
+
+**Klienten:** `confirmLifecycleStep` i `module-lifecycle-dialogs.js` (en enkel bekreftelse i den samme dialogen) brukes av
+klassesida. Nøklene `classes.archiveConfirm`, `classes.deleteConfirm`, `classes.restoreConfirm` og `classes.restored` er borte.
+
+**Tester:** `admin-content-classes` (arkiver og slett gjennom dialogen, Avbryt, rød knapp, gjenoppretting uten spørsmål),
+`language-accessibility-1173` (dialogens tittel på sidas språk), `admin-content-themes` (de arkiverte telles),
+`m2-archived-courses-not-in-use-1149` (forhåndsvisningen = slettingens tall, kontroll, bare administrator), `language-chrome-1173`
+(nøklene er oversatt). Seks mutasjoner, alle røde: spørreboksen tilbake ved arkiver og slett, sletteknappen ikke rød,
+gjenopprettingen spør igjen, tjeneren teller bare aktive, dialogen bruker listas tall.
+
+Full runde grønn: enhet 3489, DOM 109, e2e 1256, integrasjon 1497 (én e2e-fil, `form-page-asks-once-1155`, klikket fortsatt
+gjennom spørreboksen for klassens «Arkiver»; rettet).
+
+**QA 2.181.0** (Codex): GO. Rettet etterpå, med tester som er røde uten fiksen: et klikk på «Slett» for et annet tema mens
+forhåndsvisningen ble hentet, kunne bytte hvilket tema bekreftelsen slettet (nå én forhåndsvisning om gangen); og uten spørsmål
+kunne et dobbeltklikk på «Gjenopprett» sende to gjenopprettinger av en klasse (knappen er opptatt mens den første går).
+
+**Stage (hjemme, 22.11.2026):** `test/stage/release-2-181-klasse-tema.spec.ts` 3/3 mot ekte data: klassens «Arkiver» med sidas
+dialog (Avbryt arkiverer ikke, bekreft arkiverer), «Gjenopprett» uten spørsmål med klassens navn i meldingen, «Slett» i hodet med
+rød knapp; temaets forhåndsvisning gir 403 for en fagansvarlig. Ingen spørreboks. Temaets telling med ekte arkiverte kurs krever
+en administrator og står på den manuelle lista.
+
+**#1168:** med dette er alle flatene i saken gjort (modul, seksjon, kurs, klasse, tema).
+
+## 2.180.0 - 2026-11-22
+
+#1168, tredje skive: kurset. Ingen migrering, ingen ny rute.
+
+**Hva brukerne merker:**
+- **Avpubliser** på et kurs (lista og hodet) har sidas dialog i stedet for nettleserens spørreboks, i samme form som
+  «Publiser» (#1164): «Avpublisere «…»?», og **hvem som mister tilgangen** med de samme tallene som «Publiser» viser (alle
+  deltakere når kurset er åpent; klassene, de enkeltvis tildelte og tallet i alt når det er begrenset). Avbryt og Esc sender
+  ingenting.
+- **Slett** på et arkivert kurs sier at modulene **og seksjonene** blir stående i biblioteket som de er. Før nevnte teksten bare
+  modulene.
+
+**Klienten:** `unpublishCourseInAdmin` henter `GET …/publish-audience` (kursets egen synlighet) og åpner `openCoursePublishDialog`
+med egen tittel, tekst og knapp og `audienceKeys: "courses.unpublishDialog"`. `publishAudienceHtml` tar nøklene uttrykkelig;
+versjonsdialogen («Publiser utkastet») sender publiseringens.
+
+**Tester:** `admin-content-course-unpublish-dialog-1168` (e2e: åpent, begrenset, Avbryt, Esc, kontroll av at «Publiser» har sine
+egne ord, 390 px), `admin-content-workspaces` (avpublisering fra lista gjennom dialogen, slettedialogens tekst),
+`admin-content-course-publish-dialog-1164` (overskriften i versjonsdialogen), `language-chrome-1173` (de nye nøklene, og
+seksjonenes fra 2.179.0, er oversatt). Mutasjoner, alle røde: spørreboksen tilbake, publiseringens ord i avpubliseringen,
+den gamle slettedialogteksten, avpubliseringens ord i publiseringen og i versjonsdialogen. Én mutasjon overlevde først (en
+standardverdi bare versjonsdialogen brukte, og ingen test leste overskriften der): standardverdien er fjernet, og testen leser
+den nå. Full runde grønn: enhet 3484, DOM 109, e2e 1253, integrasjon 1495. **QA 2.180.0** (Codex): GO, ingen funn i skiven.
+
+**Stage (hjemme, 22.11.2026):** `test/stage/release-2-180-kurs-avpubliser.spec.ts` 3/3 mot ekte data: «Avpubliser» i kurssidas hode
+viser sidas dialog med «Hvem mister tilgangen» fra tjenerens tall (et begrenset kurs uten tildelinger: «Ingen»), Avbryt lar kurset
+stå publisert, bekreft avpubliserer; slettedialogen på det arkiverte kurset nevner modulene og seksjonene. Ingen spørreboks.
+
+**Gjenstår i #1168:** klasse og tema (spørreboks, temaets telling).
+
+## 2.179.0 - 2026-11-22
+
+#1168, andre skive: seksjonens «Arkiver», «Gjenopprett» og «Slett» følger modulen (2.178.0) og kurset (#1150). Ingen
+migrering.
+
+**Hva brukerne merker:**
+- **Arkiver** (seksjonslista og hodet i redigereren) spør tjeneren først. Holder et aktivt kurs eller et lagret kursutkast
+  seksjonen igjen, viser dialogen kursene med lenker og bare «Lukk». Før spurte nettleserens spørreboks «Arkivere denne
+  seksjonen?», og avslaget kom etter ja. Ellers sier dialogen hva som skjer, med «Arkiver seksjonen».
+- **Slett** (arkivert seksjon, i redigereren) har sidas dialog. Den gamle spørreboksen sa at seksjonen «forsvinner fra alle
+  kurs som bruker den», men tjeneren nekter å slette en seksjon som står i et kurs.
+- **Gjenopprett** sier hva som kom tilbake: «… er gjenopprettet som utkast. Publiser den når du er klar.» Før: «Seksjon
+  gjenopprettet.»
+
+**Tjeneren:** ny lesing `GET /api/admin/content/sections/:sectionId/archive-preview` (`{ sectionId, archived, published, uses }`),
+fra den samme regelen som sperren i `POST …/archive`, eierskapsvaktet. Dialogmodulen fra 2.178.0
+(`module-lifecycle-dialogs.js`) tar nå både moduler og seksjoner; modulens oppførsel er uendret.
+
+**Tester:** `m2-section-archive-preview-1168` (forhåndsvisningen = sperren, kontroll, språk, 404),
+`admin-content-section-lifecycle-dialogs-1168` (e2e, sju tilfeller i lista og redigereren), vaktlistene i
+`content-in-use-guard` og `m2-content-read-by-producers-1165`, og fire e2e-filer som klikket gjennom spørreboksen. Seks
+mutasjoner, alle røde: forhåndsvisningen alltid tom, uten språk, spørreboksen tilbake i lista, i redigereren og ved sletting,
+og den gamle gjenopprettingsmeldingen. Full runde grønn: enhet 3467, DOM 109, e2e 1248, integrasjon 1495.
+
+**QA 2.179.0** (Codex): GO. Rettet etterpå: meldingen etter gjenoppretting eller arkivering i redigereren tok tittelen fra
+seksjonen som vises nå, ikke den handlingen startet i (forfatteren byttet seksjon før svaret kom); og de to nye rutene sto ikke
+i `doc/route-map.md` (heller ikke modulens fra 2.178.0). Den første har fått en e2e-test (gjenoppretting holdt tilbake mens
+forfatteren åpner en annen seksjon), rød med den gamle linjen. De andre funnene er resten av #1168, under.
+
+**Stage (hjemme, 22.11.2026):** `test/stage/release-2-179-seksjon-dialoger.spec.ts` 4/4 mot ekte data: forhåndsvisningen og
+sperren navngir samme kurs, en annens seksjon gir 403 `content_ownership`, lista viser den sperrede dialogen med lenke,
+redigereren arkiverer (og avpubliserer), gjenoppretter som utkast og sletter. Ingen spørreboks fra nettleseren.
+
+**Gjenstår i #1168:** klasse og tema (spørreboks, temaets telling), kursets slettetekst, og «Avpubliser» på kurs.
+
+## 2.178.1 - 2026-11-22
+
+Engelsk lenke til kursbeviset heter **«View certificate»** (før «View course certificate»): på kursraden, ved en eldre
+versjon («View certificate for version {n}») og i profilen. Avgjort av produkteier (tillegg i `doc/DECISIONS.md`,
+«Deltakerflyten»). Bokmål og nynorsk er uendret; bevissiden heter fortsatt «Course certificate». Ingen migrering.
+
+**Hvorfor:** på en 360 px telefon på engelsk ga den lange lenketeksten tittelen rundt 80 px, så en kort tittel ble delt midt i
+ordet («Personve-rn»), på alle plattformer. CI har vært rød på `participant-flow-1162` (360 px, en-GB) siden 2.176.0.
+
+**Rotårsak — hvorfor det slapp gjennom:** testen målte bare radens høyde, og lokalt viser Windows Segoe UI, der raden ble 59 px
+(under grensen på 64). Mac, iPhone og Linux (CI) har Arial, som er bredere: 77,6 px. Ordbruddet var der i begge, men ingen sjekk
+så på tittelen. Sjekken som nå kjører: telefontesten tvinger Arial, og krever at en kort tittel står på én linje.
+Prøvd og forkastet: `overflow-wrap: break-word` (et langt sammensatt ord gikk inn under lenken og ble kuttet), og lenken over to
+linjer (ga «Vis / kursbevis» også på bokmål, der det ikke trengs).
+
+**Tester:** `participant-flow-1162` (Arial; tittelen på én linje), `profile-locale-switch`, `profile-stats-1138`. To mutasjoner,
+begge røde: den gamle engelske teksten (tekstsjekken), og en bredere lenke med riktig tekst (tittelen 34 px, to linjer).
+Full runde grønn: enhet 3467, DOM 109, e2e 1241, integrasjon 1490 (parallell, 5,5 min).
+
+**QA 2.178.1** (Codex): GO. Ett funn, rettet: designplanen for #1162 oppga fortsatt den gamle engelske teksten.
+
 ## 2.178.0 - 2026-11-22
 
 #1168, første skive: modulens «Arkiver», «Gjenopprett» og «Slett» følger kursets mønster (#1150): sjekk først, vis

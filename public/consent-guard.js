@@ -17,6 +17,7 @@
 
 import { apiFetch, signOut } from "/static/api-client.js";
 import { showToast } from "/static/toast.js";
+import { intlLocale } from "/static/format-display.js";
 
 // ── Built-in translations ─────────────────────────────────────────────────────
 
@@ -157,7 +158,7 @@ function renderDeletionBanner(effectiveAt, getHeaders, locale) {
   ].join("");
 
   const dateStr = effectiveAt
-    ? new Intl.DateTimeFormat(locale, { dateStyle: "long" }).format(new Date(effectiveAt))
+    ? new Intl.DateTimeFormat(intlLocale(locale), { dateStyle: "long" }).format(new Date(effectiveAt))
     : "";
 
   const msg = tg(locale, "deletion.banner").replace("{date}", dateStr);

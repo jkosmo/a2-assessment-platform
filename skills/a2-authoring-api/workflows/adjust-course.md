@@ -86,9 +86,14 @@ Rules the list must respect:
 - The **title of a section** belongs to its version: a changed title in the file goes into the new
   version that is laid ready, and participants keep seeing the old title until the author
   publishes it, like the text. A title change alone counts as `changed`.
-- The **title, description and level** of any module are not changed by the import — they belong
-  to the module, not to its version. They are set in the admin UI; say so rather than changing
-  them in the file.
+- The **title and description of a module** belong to its version too (platform 2.197.0 and
+  newer), like a section's title: write a changed title or description in the module's
+  `module.title` / `module.description`, and it goes into the new version with the questions.
+  Participants keep seeing the old title until the author publishes it. A title change alone
+  counts as `changed`. The test's own name (`mcqSet.title`) is not what participants see in the
+  course: when you rename a test, change `module.title` and keep `mcqSet.title` the same as it.
+- The **level** of a module is not changed by the import; it is set in the admin UI. Say so
+  rather than changing it in the file.
 - The **course's own title, description and level** are written straight onto the course at
   import, without a version to review. They have their own line in the change list, `course`,
   and stay `unchanged` unless the author asks.
@@ -99,7 +104,10 @@ Rules the list must respect:
 - A **changed test** that already had fewer questions than the rule asks for (one per section
   before it, at least three) is not asked to grow for a small fix; a **new** test is.
 - A **new module** in a course that is published is not placed in the course by the import: it
-  lands as a draft under *Moduler*, and the author publishes it and places it. Say so.
+  lands as a draft under *Moduler*. Tell the author before the import, by the module's name, and
+  give the steps after it: publish the module under *Moduler*, open the course, add the module
+  where it belongs (after the element it follows in your list), and publish the course. Splitting
+  a test in two makes one new module.
 - A **removed** element is taken out of the course, not deleted; it stays in the library.
 - An element the author does **not own** (made by another author) is replaced on import by the
   author's own copy when the file changes it. Mention it when you see a change on such an
@@ -191,6 +199,18 @@ Give the author the file, the change list as approved, and say:
 - the title rule and the new-module rule from gate 2, where they apply;
 - the closing line: *"Nye versjoner ligger klar — gjennomgå og publiser dem manuelt i admin-UI."*
 
+**More changes after delivering.** Once the author imports the file, the platform's versions move on
+and your working set is behind them. If the author asks for more, ask whether they imported the file.
+Imported: ask for a fresh export, unpack it into a new folder (`work-2`, and use that folder in every
+command after it), and carry over only the changes made since. Not imported: carry on, and produce
+with `--not-imported`. Production stops until you have asked: a second file from the same working
+copy is refused at the import as out of date. The file you delivered is not an export — the platform
+moved on when it was imported — and `adjust-from-export.mjs` refuses it.
+
 If the platform answers that the file is **out of date** («utdatert», `origin_stale`), someone
 changed an element after the export. Ask for a fresh export, run `adjust-from-export.mjs` again
 into a new folder, and carry your changes over to the changed elements only.
+
+If it answers that the file carries a **discarded draft** (`origin_discarded`, platform 2.200.0+), the
+author discarded an unpublished draft of a module or section after this file was exported, so the
+file would bring it back. Same remedy: ask for a fresh export and carry your changes over to it.

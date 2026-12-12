@@ -1,5 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { createNumberFormatter, createDateTimeFormatter, createDateFormatter } from "../../public/static/format-display.js";
+import { createNumberFormatter, createDateTimeFormatter, createDateFormatter, intlLocale } from "../../public/static/format-display.js";
+
+// 2.210.1: Chromium kjenner ikke «nn» i Intl og faller tilbake til amerikansk. Node kjenner det, så her prøves bare at koden som
+// går til Intl, er riktig; e2e `admin-content-date-nn-2210-1` viser datoen i nettleseren.
+describe("intlLocale (2.210.1)", () => {
+  it("nynorsk formateres som bokmål; bokmål og engelsk er uendret", () => {
+    expect(intlLocale("nn")).toBe("nb");
+    expect(intlLocale("nb")).toBe("nb");
+    expect(intlLocale("en-GB")).toBe("en-GB");
+  });
+});
 
 // #596 slice 2: pins the consolidated number formatter, including the lazy locale getter and the
 // configurable non-number placeholder (the one behaviour that differed across the 7 copies).

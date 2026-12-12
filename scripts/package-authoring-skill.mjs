@@ -30,7 +30,9 @@ async function addDirectory(zip, absoluteDir, zipPrefix) {
       // Normalize to LF so the artifact is identical regardless of the
       // packaging machine's git eol settings (see the #653 CRLF incident).
       const raw = await readFile(absolute);
-      const isText = /\.(md|mjs|mts|json)$/.test(entry.name);
+      // 2.202.0: også .txt (lisensfila til ikonene). Den kom med CRLF fra en Windows-utsjekk, og ChatGPTs opplasting av
+      // ferdigheter avviste pakken. 2.135.0, med LF, gikk gjennom.
+      const isText = /\.(md|mjs|mts|json|txt)$/.test(entry.name);
       zip.file(zipPath, isText ? raw.toString("utf8").replaceAll("\r\n", "\n") : raw);
     }
   }

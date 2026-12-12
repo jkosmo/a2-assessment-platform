@@ -251,6 +251,28 @@ describe("assessment job service traffic-light policy", () => {
     expect(markJobForRetryOrFailure).not.toHaveBeenCalled();
   });
 
+  it("#1177 skive 2: e-posten om vurderingen har tittelen i versjonen deltakeren leverte på, ikke arbeidstittelen", async () => {
+    const submission = buildSubmissionFixture();
+    findAssessmentJobWithSubmissionOrThrow.mockResolvedValue({
+      id: "job-1",
+      submission: { ...submission, moduleVersion: { ...submission.moduleVersion, title: "Versjonstittel", description: null } },
+    });
+    evaluatePracticalWithLlm.mockResolvedValue(buildLlmResult({ rubric_total: 0, practical_score_scaled: 0 }));
+    const { processNextJob } = await import("../../src/modules/assessment/assessmentJobService.js");
+    expect(await processNextJob()).toBe(true);
+    // Tittelen fryses i utboksen når hendelsen legges inn.
+    const queued = JSON.stringify(enqueueOutboxEvents.mock.calls);
+    expect(queued).toContain("Versjonstittel");
+    expect(queued).not.toContain("Test Module");
+  });
+
+  it("KONTROLL #1177: en versjon fra gammel kode (uten tittel) gir modulens tittel", async () => {
+    evaluatePracticalWithLlm.mockResolvedValue(buildLlmResult({ rubric_total: 0, practical_score_scaled: 0 }));
+    const { processNextJob } = await import("../../src/modules/assessment/assessmentJobService.js");
+    expect(await processNextJob()).toBe(true);
+    expect(JSON.stringify(enqueueOutboxEvents.mock.calls)).toContain("Test Module");
+  });
+
   it("keeps clearly insufficient submissions red even when primary and secondary disagree", async () => {
     evaluatePracticalWithLlm
       .mockResolvedValueOnce(

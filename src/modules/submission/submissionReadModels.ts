@@ -7,12 +7,13 @@ import { resolveMcqMinPercent, resolveTotalMin, withDerivedMcqPassFail } from ".
 import { deriveConfidenceLevel } from "../assessment/assessmentDecisionSignals.js";
 import { assessmentPolicyCodec } from "../../codecs/assessmentPolicyCodec.js";
 import type { AssessmentMode as AssessmentModeType } from "@prisma/client";
+import { submissionModuleTitle } from "../content/moduleTitle.js";
 
 export type SubmissionHistoryItem = {
   id: string;
   submittedAt: Date;
   submissionStatus: string;
-  module: { id: string; title: string };
+  module: { id: string; title: string; description?: string | null };
   decisions: Array<{
     id: string;
     decisionType: string;
@@ -21,7 +22,8 @@ export type SubmissionHistoryItem = {
     decisionReason: string;
     finalisedAt: Date | null;
   }>;
-  moduleVersion?: { assessmentMode: AssessmentModeType | null; assessmentPolicyJson: string | null } | null;
+  // #1177 skive 2: `title`/`description` er versjonens tekst (repositoryet henter dem; mangler de, gjelder modulens).
+  moduleVersion?: { assessmentMode: AssessmentModeType | null; assessmentPolicyJson: string | null; title?: string | null; description?: string | null } | null;
   mcqAttempts: Array<{
     id: string;
     scaledScore: number | null;
@@ -113,14 +115,22 @@ export function getSubmissionStatusExplanation(status: string) {
   return "Assessment is still processing.";
 }
 
+function historyModuleTitle(submission: SubmissionHistoryItem) {
+  return submissionModuleTitle({
+    module: { title: submission.module.title, description: submission.module.description ?? null },
+    moduleVersion: submission.moduleVersion ? { title: submission.moduleVersion.title ?? null, description: submission.moduleVersion.description ?? null } : null,
+  });
+}
+
 export function toSubmissionHistoryItemView(submission: SubmissionHistoryItem, locale: string) {
   const normalizedLocale = normalizeLocale(locale) ?? "en-GB";
 
   return {
     submissionId: submission.id,
     module: {
-      ...submission.module,
-      title: localizeContentText(normalizedLocale, submission.module.title) ?? submission.module.title,
+      id: submission.module.id,
+      // #1177 skive 2: tittelen i versjonen deltakeren leverte på.
+      title: localizeContentText(normalizedLocale, historyModuleTitle(submission)) ?? historyModuleTitle(submission),
     },
     submittedAt: submission.submittedAt,
     status: submission.submissionStatus,

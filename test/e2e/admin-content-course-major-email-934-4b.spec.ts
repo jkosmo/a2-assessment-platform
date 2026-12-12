@@ -162,7 +162,7 @@ test.describe("#934 skive 4b — kursskjemaet", () => {
   });
 });
 
-test.describe("#934 skive 4b — «Publiser kurs» og «Publiser nye versjoner»", () => {
+test.describe("#934 skive 4b — «Publiser kurs» og kursets «Publiser»", () => {
   async function cascade(page: Page, courseInfo: Record<string, unknown>) {
     await mockCommonApis(page, { courses: [course({ publishedAt: null }) as never], libraryModules: [] });
     await nb(page);
@@ -203,39 +203,36 @@ test.describe("#934 skive 4b — «Publiser kurs» og «Publiser nye versjoner»
     expect(sent[0]).toEqual({ publishItems: true, courseVersion: "major", confirmEmailRecipients: 240 });
   });
 
-  test("«Publiser nye versjoner», over 200: samme regel", async ({ page }) => {
-    await mockCommonApis(page, { courses: [course() as never], libraryModules: [] });
+  test("kursets «Publiser» med nye versjoner (#1140 etappe 3b), over 200: samme regel", async ({ page }) => {
+    // Var «Publiser nye versjoner» (`#pendingPublishDialog`, `publish-pending`). De nye versjonene står i kursdetaljen og går ut med
+    // kursets ene «Publiser», gjennom versjonsdialogen.
+    const newVersions = {
+      items: [{ type: "SECTION", id: "sec-1", title: "Kilder", versionId: "sec-1-v2", isNew: false, publishable: true, blockers: [] }],
+      leftOut: [],
+      publishable: true,
+    };
+    await mockCommonApis(page, { courses: [course({ certificateHolders: 300, majorEmailRecipients: 301, newVersions }) as never], libraryModules: [] });
     await nb(page);
-    await page.route("**/api/admin/content/courses/course-1/pending-versions", (route: Route) => route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        courseId: "course-1",
-        items: [{ type: "SECTION", id: "sec-1", title: "Kilder", versionId: "sec-1-v2", isNew: false, publishable: true, blockers: [], passedCount: 0 }],
-        notOwnedItems: [],
-        publishable: true,
-        passedTotal: 0,
-        modulesWithPasses: 0,
-        course: { published: true, versionMajor: 3, versionMinor: 1, certificateHolders: 300, majorEmailRecipients: 301 },
-      }),
-    }));
+    await page.route("**/api/admin/content/courses/*/items", (route: Route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: ITEMS }) }));
     const sent: Array<Record<string, unknown>> = [];
-    await page.route("**/api/admin/content/courses/course-1/publish-pending", async (route: Route) => {
+    await page.route("**/api/admin/content/courses/course-1/draft/publish", async (route: Route) => {
       sent.push(route.request().postDataJSON() as Record<string, unknown>);
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ publishedItems: [{ type: "SECTION", id: "sec-1" }], version: null }) });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ course: course({ versionMajor: 4, versionMinor: 0 }), publishedItems: [{ type: "SECTION", id: "sec-1" }], version: null }) });
     });
-    await page.goto(`${COURSE}?publishPending=1`);
-    await expect(page.locator("#pendingPublishDialog")).toBeVisible();
-    const block = page.locator("#pendingPublishVersion");
+    await page.goto(COURSE);
+    await page.locator("#publishCourseDraftBtn").click();
+    const dialog = page.locator("#courseVersionDialog");
+    await expect(dialog).toBeVisible();
+    const block = page.locator("#courseVersionChoiceHost");
     await block.locator('input[value="major"]').check();
     await expect(block).toContainText("301 deltakere får en e-post om versjon 4.0.");
-    await page.locator("#pendingPublishConfirmBtn").click();
-    await expect(page.locator("#pendingPublishDialog")).toBeVisible();
-    await expect(page.locator("#pendingPublishConfirmBtn")).toBeEnabled();
+    await page.locator("#courseVersionSaveBtn").click();
+    await expect(dialog).toBeVisible();
+    await expect(block.locator("[data-email-confirm-missing]")).toBeVisible();
     expect(sent).toHaveLength(0);
     await block.locator("[data-email-confirm]").check();
-    await page.locator("#pendingPublishConfirmBtn").click();
+    await page.locator("#courseVersionSaveBtn").click();
     await expect.poll(() => sent.length).toBe(1);
-    expect(sent[0]).toEqual({ versionIds: ["sec-1-v2"], courseVersion: "major", confirmEmailRecipients: 301 });
+    expect(sent[0]).toEqual({ loaded: { expectedRevision: 5 }, versionIds: ["sec-1-v2"], version: "major", confirmEmailRecipients: 301 });
   });
 });

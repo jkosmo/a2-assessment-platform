@@ -38,7 +38,13 @@ vi.mock("../../src/modules/adminContent/adminContentCommands.js", () => ({
 }));
 
 vi.mock("../../src/modules/adminContent/adminContentRepository.js", () => {
-  const repo = { findModuleTitle };
+  // #1177 skive 3: `replaceExisting` setter arbeidstittelen og -beskrivelsen til fila sine, og leser den nyeste versjonens tekst.
+  const repo = {
+    findModuleTitle,
+    findNewestModuleText: async () => ({ title: "Gammel", description: null }),
+    updateModuleTitle: async () => ({}),
+    updateModuleDetails: async () => ({}),
+  };
   // #796: the importer builds its graph on a tx client via createAdminContentRepository(tx).
   return { adminContentRepository: repo, createAdminContentRepository: () => repo, createAdminContentWriter: () => repo };
 });

@@ -72,12 +72,13 @@ async function publishOk(moduleId: string, moduleVersionId: string, body: Record
  * Ny hovedversjon gjennom ruta forfatteren bruker (`publish-versioned`, #934 5a-3). Kursene modulen ligger i og som har vært ute,
  * står i forhåndsvisningen. Ingen av dem har kursbevis her, så ingen svar trengs, og kravet heves ikke (svar d).
  * #997-avkrysningen gir 409 siden regelen om beståtte per kurs ble slått på (2026-11-06).
+ * #1140 etappe 3a: modulsida sender bare valget for modulen, og en hovedversjon endrer ingen kurs. Kursettet (`expectedCourseIds`)
+ * ga `409 client_outdated` til 2.212.0 (#1140 3e); nå er det et ukjent felt (400).
  */
 async function publishMajor(moduleId: string, moduleVersionId: string) {
   const preview = await request(app).get(`/api/admin/content/modules/${moduleId}/module-versions/${moduleVersionId}/publish-preview-versioned`).set(admin());
   expect(preview.status, JSON.stringify(preview.body).slice(0, 300)).toBe(200);
-  const expectedCourseIds = (preview.body.courses as Array<{ courseId: string }>).map((course) => course.courseId);
-  return request(app).post(`/api/admin/content/modules/${moduleId}/module-versions/${moduleVersionId}/publish-versioned`).set(admin()).send({ moduleVersion: "major", expectedCourseIds });
+  return request(app).post(`/api/admin/content/modules/${moduleId}/module-versions/${moduleVersionId}/publish-versioned`).set(admin()).send({ moduleVersion: "major" });
 }
 
 async function publishMajorOk(moduleId: string, moduleVersionId: string) {
@@ -183,16 +184,27 @@ describe("#934 5a-2: versjonsnummeret settes der modulen settes live", () => {
     expect(await publishMajorOk(moduleId, await draft(moduleId, 1))).toMatchObject({ versionMajor: 1, versionMinor: 0 });
   });
 
-  it("en eldre versjon i samme hovedversjon som hoved: 409, og et nytt forsøk som mindre går", async () => {
+  it("en versjon med nummer som hoved: 409 module_version_number_fixed, og samme versjon som mindre går", async () => {
+    const { moduleId } = await publishedModule();
+    const v2 = await draft(moduleId, 2);
+    await publishOk(moduleId, v2);
+    expect((await publishMajor(moduleId, v2)).body.error).toBe("module_version_number_fixed");
+    // Samme versjon på nytt uten avkrysning er ufarlig, og nummeret står.
+    expect(await publishOk(moduleId, v2)).toMatchObject({ versionMajor: 1, versionMinor: 1 });
+    expect(await numberOf(v2)).toBe("1.1");
+  });
+
+  it("#1140 etappe 3a (avgjørelse 2): en eldre versjon i samme hovedversjon settes ikke live igjen, verken som hoved eller mindre", async () => {
+    // Før 3a gikk «tilbake til 1.0» som mindre. Nå avvises det: et kurs på linja ville ellers vist en versjon som er trukket tilbake.
     const { moduleId, versionId } = await publishedModule();
     const v2 = await draft(moduleId, 2);
     await publishOk(moduleId, v2);
-    expect((await publishMajor(moduleId, versionId)).body.error).toBe("module_version_number_fixed");
-    // Samme versjon på nytt uten avkrysning er ufarlig, og nummeret står.
-    expect(await publishOk(moduleId, v2)).toMatchObject({ versionMajor: 1, versionMinor: 1 });
-    // Tilbake til en eldre versjon i samme hovedversjon går også; nummeret står, og ingen nye rader er laget.
-    expect(await publishOk(moduleId, versionId)).toMatchObject({ versionMajor: 1, versionMinor: 0 });
-    expect((await prisma.module.findUniqueOrThrow({ where: { id: moduleId } })).activeVersionId).toBe(versionId);
+    expect((await publishMajor(moduleId, versionId)).body.error).toBe("module_version_older_minor");
+    const minor = await publish(moduleId, versionId, {});
+    expect(minor.status).toBe(409);
+    expect(minor.body.error).toBe("module_version_older_minor");
+    expect((await prisma.module.findUniqueOrThrow({ where: { id: moduleId } })).activeVersionId).toBe(v2);
+    expect(await numberOf(versionId)).toBe("1.0");
     expect(await numberOf(v2)).toBe("1.1");
   });
 
@@ -322,7 +334,8 @@ describe("#934 5a-2: kravet følger kursets elementer", () => {
   it("en modul som står, får ikke kravet endret av en lagring", async () => {
     const a = await publishedModule();
     const courseId = await courseWith([a.moduleId]);
-    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId, moduleId: a.moduleId } }, data: { minModuleMajor: 7 } });
+    // #1140 etappe 3a: kurset viser aldri en hovedversjon under kravet (CHECK-en), så låsen står på 7 sammen med kravet.
+    await prisma.courseModuleRequirement.update({ where: { courseId_moduleId: { courseId, moduleId: a.moduleId } }, data: { shownModuleMajor: 7, minModuleMajor: 7 } });
     await setItems(courseId, [a.moduleId]);
     expect(await requirementOf(courseId, a.moduleId)).toBe(7);
   });

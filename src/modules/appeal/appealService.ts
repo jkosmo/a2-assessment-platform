@@ -15,6 +15,7 @@ import { operationalEvents } from "../../observability/operationalEvents.js";
 import { localizeContentText } from "../../i18n/content.js";
 import { normalizeLocale } from "../../i18n/locale.js";
 import { toAppealWorkspaceView } from "./appealReadModels.js";
+import { publishedModuleTitle, submissionModuleTitle } from "../content/moduleTitle.js";
 
 /**
  * 2.170.0 (produkteier 21.11.2026, doc/DECISIONS.md): «Det skal ikke være mulig å anke et arkivert kurs … når kurset er arkivert har
@@ -95,7 +96,7 @@ export async function createSubmissionAppeal(input: {
 
   if (appealedBy) {
     const locale = normalizeLocale(submission.locale) ?? env.DEFAULT_LOCALE;
-    const moduleTitle = localizeContentText(locale, submission.module.title) ?? submission.moduleId;
+    const moduleTitle = localizeContentText(locale, submissionModuleTitle(submission)) ?? submission.moduleId;
     await enqueueAppealNotification({
       appealId: appeal.id,
       submissionId: submission.id,
@@ -143,11 +144,13 @@ export async function listAppealQueue(input: {
       // #1027: serveren eier spørsmålet «hvilket språk viser vi». Klagekøen sendte
       // lagringsformatet og lot klienten tolke det selv — med en annen reservekjede enn serverens.
       // Køen for manuell vurdering ble rettet i #1022; denne sto igjen.
+      // #1177 skive 2: køen viser den nyeste publiserte versjonens tittel (én modul, ett navn), og søket går over den samme.
+      // Feltene listes ut i stedet for å spre modulen: utvalget har nå også beskrivelsen og versjonene, som ikke skal ut i køen.
       module: {
-        ...appeal.submission.module,
+        id: appeal.submission.module.id,
         title:
-          localizeContentText(normalizeLocale(input.locale) ?? "en-GB", appeal.submission.module.title) ??
-          appeal.submission.module.title,
+          localizeContentText(normalizeLocale(input.locale) ?? "en-GB", publishedModuleTitle(appeal.submission.module)) ??
+          publishedModuleTitle(appeal.submission.module),
         // ⚠️ Søket i køen gikk over den RÅ JSON-strengen, og traff derfor på tvers av alle språk.
         // Utilsiktet, men nyttig: en behandler fant saken uansett hvilket språk tittelen ble
         // skrevet på. Sender vi bare den lokaliserte tittelen, blir søket SMALERE enn før — og det
@@ -155,7 +158,7 @@ export async function listAppealQueue(input: {
         //
         // Alle variantene følger derfor med som et eget felt. Visningen blir riktig, og søket
         // finner det man leter etter.
-        titleSearch: allLocaleValues(appeal.submission.module.title),
+        titleSearch: allLocaleValues(publishedModuleTitle(appeal.submission.module)),
       },
       latestDecision: appeal.submission.decisions[0] ?? null,
     },
@@ -244,7 +247,7 @@ export async function claimAppeal(appealId: string, handlerId: string, isAdmin =
   });
 
   const claimLocale = normalizeLocale(appeal.submission.locale) ?? env.DEFAULT_LOCALE;
-  const claimModuleTitle = localizeContentText(claimLocale, appeal.submission.module.title) ?? appeal.submissionId;
+  const claimModuleTitle = localizeContentText(claimLocale, submissionModuleTitle(appeal.submission)) ?? appeal.submissionId;
   await enqueueAppealNotification({
     appealId: claimed.id,
     submissionId: appeal.submissionId,
@@ -313,7 +316,7 @@ export async function resolveAppeal(input: {
   const { resolutionDecision, resolvedAppeal } = await resolveAppealCommand(appeal, input, latestDecision, finalisedAt);
 
   const resolveLocale = normalizeLocale(appeal.submission.locale) ?? env.DEFAULT_LOCALE;
-  const resolveModuleTitle = localizeContentText(resolveLocale, appeal.submission.module.title) ?? latestDecision.submissionId;
+  const resolveModuleTitle = localizeContentText(resolveLocale, submissionModuleTitle(appeal.submission)) ?? latestDecision.submissionId;
   await enqueueAppealNotification({
     appealId: resolvedAppeal.id,
     submissionId: latestDecision.submissionId,

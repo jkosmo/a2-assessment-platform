@@ -11,8 +11,8 @@ import { mockCommonApis } from "./admin-content-helpers.js";
 // their canonical routes, which the static server serves (as in admin-content-workspaces.spec.ts).
 const LIBRARY_PATH = "/admin-content-library.html";
 
-test.describe("#744 course builder — per-item 'Åpne' editor links (new tab)", () => {
-  test("module row links to its conversation editor and section row to the section editor, both target=_blank", async ({ page }) => {
+test.describe("#744 course builder — per-item 'Åpne' editor links (same tab since #1170)", () => {
+  test("module row links to its conversation editor and section row to the section editor, in the same tab", async ({ page }) => {
     await mockCommonApis(page, {
       courses: [
         {
@@ -56,28 +56,28 @@ test.describe("#744 course builder — per-item 'Åpne' editor links (new tab)",
     await expect(moduleRow).toBeVisible();
     await expect(sectionRow).toBeVisible();
 
-    // Module item → conversation editor, new tab.
+    // Module item → conversation editor. #1170: same tab (doc/DECISIONS.md 30.11.2026); the flow itself is in
+    // producer-navigation-1170.spec.ts.
     const moduleOpen = moduleRow.getByRole("link", { name: /^Åpne$|^Open$|^Opne$/ });
-    // ⚠️ #1052: LENKEN BÆRER NÅ OPPHAVET, og nettopp her betyr det mest. `target="_blank"` under
-    // betyr at fanen er fersk: det finnes ingen nettleserhistorikk å gå tilbake i, så appens egen
-    // «Tilbake» er det ENESTE som finnes. Uten `returnTo` sto forfatteren i en blindvei.
+    // ⚠️ #1052: LENKEN BÆRER OPPHAVET. #1170: lenka åpner i samme fane, og elementet går ett steg tilbake når kurset ligger
+    // rett under. Men en lenke åpnet i ny fane (Ctrl-klikk) eller fra et bokmerke har ingen historikk å gå tilbake i, og da er
+    // `returnTo` det ENESTE som fører tilbake til kurset.
     //
     // Påstanden måler begge deler — at den peker på riktig editor, OG at opphavet følger med.
     await expect(moduleOpen).toHaveAttribute(
       "href",
       "/admin-content/module/module-1/conversation?returnTo=%2Fadmin-content%2Fcourses%2Fcourse-1",
     );
-    await expect(moduleOpen).toHaveAttribute("target", "_blank");
-    await expect(moduleOpen).toHaveAttribute("rel", /noopener/);
+    await expect(moduleOpen).not.toHaveAttribute("target", /.+/);
 
-    // Section item → section editor, new tab.
+    // Section item → section editor, same tab.
     const sectionOpen = sectionRow.getByRole("link", { name: /^Åpne$|^Open$|^Opne$/ });
     // Seksjons-URL-en har allerede `?id=`, så opphavet henges på med `&`.
     await expect(sectionOpen).toHaveAttribute(
       "href",
       "/admin-content/sections?id=section-1&returnTo=%2Fadmin-content%2Fcourses%2Fcourse-1",
     );
-    await expect(sectionOpen).toHaveAttribute("target", "_blank");
+    await expect(sectionOpen).not.toHaveAttribute("target", /.+/);
 
     // The "Åpne" link sits next to "Fjern" in the row's action area.
     await expect(moduleRow.locator(".form-row-actions")).toContainText(/Åpne|Open|Opne/);

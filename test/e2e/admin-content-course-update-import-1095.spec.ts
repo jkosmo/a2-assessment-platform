@@ -123,6 +123,23 @@ test.describe("#1095 kursimport — oppdater kurset fila hører til, eller impor
     expect((sendt[0] as Record<string, unknown>).targetId).toBeUndefined();
   });
 
+  // #1140 etappe 4a: avvisningene fra importen vises med plattformens tekst på brukerens språk, ikke som rå kode.
+  for (const [code, text] of [
+    ["import_module_older_line", "older major version of a module you changed"],
+    ["origin_stale", "put the new file into the chat you are using to update the course"],
+  ] as const) {
+    test(`avvisningen ${code} vises med teksten, ikke koden`, async ({ page }) => {
+      await page.route("**/api/admin/content/courses/import", (route: Route) =>
+        route.fulfill({ status: 400, contentType: "application/json", body: JSON.stringify({ error: code, message: "server text", details: {} }) }));
+      await page.goto(LIBRARY);
+      await lastOpp(page, pakke({ courseId: "course-1" }));
+      await expect(page.locator("#courseImportChoiceDialog")).toBeVisible();
+      await page.locator("#courseImportUpdateBtn").click();
+      await expect(page.getByText(text)).toBeVisible();
+      await expect(page.getByText(code)).toHaveCount(0);
+    });
+  }
+
   test("en fil uten identitet, eller med en id som ikke finnes her, importeres som nytt kurs uten å spørre", async ({ page }) => {
     const sendt: unknown[] = [];
     await page.route("**/api/admin/content/courses/import", async (route: Route) => {

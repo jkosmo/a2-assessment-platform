@@ -1,9 +1,9 @@
-import { createDateFormatter, createDateTimeFormatter } from "./format-display.js";
+import { createDateFormatter, createDateTimeFormatter, intlLocale } from "./format-display.js";
 const formatDate = createDateFormatter(() => currentLocale);
 const formatDateTime = createDateTimeFormatter(() => currentLocale, "");
 import { pickLocalizedText, resolveInitialLocale, createTranslator } from "/static/i18n-locale.js";
 import { escapeHtml } from "./html-escape.js";
-import { lifecycleBadge, lifecycleOf, retentionLineHtml } from "./content-status-badge.js";
+import { lifecycleBadge, lifecycleOf, retentionLineHtml, versionChipHtml } from "./content-status-badge.js";
 import {
   supportedLocales,
   localeLabels,
@@ -19,6 +19,7 @@ import {
 import { initConsentGuard } from "/static/consent-guard.js";
 import { setHidden } from "/static/dom-visibility.js";
 import { runWithWorkDialog } from "/static/work-dialog.js";
+import { confirmLifecycleStep } from "/static/module-lifecycle-dialogs.js";
 import { runWithBusyButton } from "/static/busy-button.js";
 import {
   resolveWorkspaceNavigationItems,
@@ -36,10 +37,14 @@ import {
   courseItemTypeBadge,
   buildCourseItemHref,
 } from "/static/admin-content-courses-state.js";
+import { isOverList, markIfOverListPage } from "/static/return-to.js";
 import { renderWorkspaceNavigationWithProfile } from "./workspace-nav.js";
 import { renderOwnerPanel } from "/static/owner-panel.js";
 import { createListPage } from "/static/list-page.js";
+import { lagretTittelkart, startOmdoping } from "/static/list-rename.js";
+import { copyHeaderNoteHtml, copyListNoteHtml } from "/static/copy-origin.js";
 import { createFormPage, formPageTexts } from "/static/form-page.js";
+import { changedFieldTranslations } from "/static/admin-content-localized-copy.js";
 
 // #1046 C2: bokmål først, som i alle språkvelgere. Bokmål er det påkrevde språket (produkteier 12.09); publiseringsgaten krever fortsatt alle tre.
 const DETAIL_LOCALES = ["nb", "nn", "en-GB"];
@@ -51,7 +56,7 @@ const DETAIL_LOCALES = ["nb", "nn", "en-GB"];
 let currentLocale = resolveInitialLocale(supportedLocales);
 
 const { t, tf } = createTranslator(adminContentTranslations, () => currentLocale);
-const { courseVersionHoldersText, courseVersionAnswer, mountCourseVersionChoice, mountAffectedCourses } = createCourseVersionChoice({ t, tf });
+const { courseVersionHoldersText, courseVersionAnswer, mountCourseVersionChoice } = createCourseVersionChoice({ t, tf });
 
 // #972: én vei ut for hver fanget apiFetch-feil på denne siden. Åtte steder sendte tidligere
 // `err.message` rett i en toast, med en norsk setning som `??`-reserve — og viste dermed
@@ -188,31 +193,6 @@ function hasAnyLocalizedValue(valueMap) {
   return supportedLocales.some((locale) => typeof valueMap?.[locale] === "string" && valueMap[locale].trim().length > 0);
 }
 
-function firstNonEmptyLocale(valueMap, preferredLocales = supportedLocales) {
-  const orderedLocales = [...new Set([...preferredLocales, ...supportedLocales])];
-  for (const locale of orderedLocales) {
-    const value = valueMap?.[locale];
-    if (typeof value === "string" && value.trim().length > 0) {
-      return locale;
-    }
-  }
-  return null;
-}
-
-function getChangedCourseLocales(currentValues, initialValues) {
-  const changed = new Set();
-  for (const locale of supportedLocales) {
-    const currentTitle = currentValues?.title?.[locale] ?? "";
-    const initialTitle = initialValues?.title?.[locale] ?? "";
-    const currentDescription = currentValues?.description?.[locale] ?? "";
-    const initialDescription = initialValues?.description?.[locale] ?? "";
-    if (currentTitle !== initialTitle || currentDescription !== initialDescription) {
-      changed.add(locale);
-    }
-  }
-  return changed;
-}
-
 function applyCourseLocaleValuesToForm(values) {
   for (const locale of supportedLocales) {
     const titleInput = document.getElementById(`title-${locale}`);
@@ -229,100 +209,52 @@ function applyCourseLocaleValuesToForm(values) {
   courseFormPage?.refreshTitle();
 }
 
-function resolveCourseLocalizationSourceLocale(currentValues, initialValues) {
-  const changedLocales = getChangedCourseLocales(currentValues, initialValues);
-  if (changedLocales.size === 1) {
-    return [...changedLocales][0];
-  }
-  if (changedLocales.size === 0) {
-    return firstNonEmptyLocale(currentValues?.title, [activeDetailLocale, currentLocale, "en-GB"]) ??
-      firstNonEmptyLocale(currentValues?.description, [activeDetailLocale, currentLocale, "en-GB"]);
-  }
-  return null;
-}
-
 /**
- * #1037: en oversettelse som ikke kom, skal se ut som en oversettelse som ikke kom.
+ * #1178 (prinsipp 3, doc/DECISIONS.md «felles prinsipper»): oversettingen ved lagring. `plan` er `changedFieldTranslations`
+ * (admin-content-localized-copy.js), som seksjonene bruker: bare felt som er endret siden sist lagring, fra språket som ble
+ * endret, til språkene som IKKE ble endret. Ingen endret tekst gir ingen KI-kall. Før oversatte hver lagring navn og
+ * beskrivelse fra «det første språket med tekst», også når bare rekkefølgen var endret, og skrev over manuelle rettelser.
  *
- * ⚠️ SKREV TIDLIGERE KILDETEKSTEN INN I MÅLLOKALET. To steder gjorde det: `|| sourceTitle` når
- * svaret manglet feltet, og `catch`-blokka ved nettverksfeil. Resultatet var et fullt trespråkskart
- * som PÅSTO at kurset var oversatt — og løgnen ble fortalt nettopp når noe allerede hadde gått galt,
- * mens forfatteren så en feilmelding om noe annet.
+ * Ett kall til /courses/localize-copy per kilde- og målspråk, med feltene det paret har.
  *
- * Nedstrøms trodde publiseringsgaten at kurset var ferdig, oversettelsesstatusen i lista viste det
- * som komplett, og en nynorskdeltaker fikk bokmål servert som nynorsk. Det er #892-invarianten
- * brutt stille.
+ * #1037: en oversettelse som ikke kom, skal se ut som en oversettelse som ikke kom. Målspråket fylles ALDRI med kildeteksten
+ * (det påsto at kurset var oversatt, og en nynorskdeltaker fikk bokmål). Målet står TOMT og føres opp i `failedLocales`, så
+ * lagringen sier fra og publiseringsporten fanger det. Den gamle teksten beholdes ikke lenger (som seksjonene, #1163): den er
+ * en oversettelse av noe som ikke står der lenger. Før #1178 ble alt oversatt ved hver lagring, og da var den gamle teksten
+ * fortsatt en oversettelse av det samme.
  *
- * ⚠️ #930 DEKKET IKKE DETTE. Den sørget for at innhold skrevet i ETT språk bærer hvilket. Denne
- * stien skriver TRE, og ligger derfor utenfor.
- *
- * Retter etter #982/#905-mønsteret: lokalen SLIPPES, og føres opp i `failedLocales` slik at kalleren
- * kan si fra. Stillhet her var halve #892 — derfor returnerer funksjonen listen, og begge kallerne
- * viser den.
- *
- * `preserveExisting` er urørt: redigerer man et kurs som allerede har en oversettelse, beholdes den
- * når en ny ikke kom. Det er ikke en løgn — teksten ER oversatt, bare ikke på nytt.
+ * Ett unntak: navnet på bokmål. Lagringen krever det (produkteier 12.09). Feiler oversettingen TIL bokmål, står det lagrede
+ * bokmålsnavnet, så en nettverksfeil ikke stopper lagringen med «navnet må finnes på bokmål». Språket meldes likevel.
  */
-async function localizeCourseCopyAcrossLocales({ titleValues, descriptionValues, sourceLocale, preserveExisting = false }) {
-  const localized = {
-    title: cloneLocalizedFieldValues(titleValues),
-    description: cloneLocalizedFieldValues(descriptionValues),
-    failedLocales: [],
-  };
-
-  const sourceTitle = localized.title[sourceLocale]?.trim() ?? "";
-  const sourceDescription = localized.description[sourceLocale]?.trim() ?? "";
-  const hasSourceTitle = sourceTitle.length > 0;
-  const hasSourceDescription = sourceDescription.length > 0;
-
-  if (!hasSourceTitle && !hasSourceDescription) {
-    return localized;
-  }
-
-  for (const targetLocale of supportedLocales) {
-    if (targetLocale === sourceLocale) continue;
-
-    try {
-      const result = await apiFetch("/api/admin/content/courses/localize-copy", getHeaders, {
-        method: "POST",
-        body: JSON.stringify({
-          ...(hasSourceTitle ? { title: sourceTitle } : {}),
-          ...(hasSourceDescription ? { description: sourceDescription } : {}),
-          sourceLocale,
-          targetLocale,
-        }),
-      });
-
-      // ⚠️ INGEN `|| sourceTitle` HER. Kom det ingen oversettelse, blir lokalen stående tom — med
-      // mindre det ALLEREDE fantes en, og vi er i redigeringsmodus.
-      let feilet = false;
-      if (hasSourceTitle) {
-        const oversatt = result?.title?.trim?.() || "";
-        const beholdt = preserveExisting ? localized.title[targetLocale] : "";
-        localized.title[targetLocale] = oversatt || beholdt || "";
-        if (!oversatt && !beholdt) feilet = true;
-      }
-      if (hasSourceDescription) {
-        const oversatt = result?.description?.trim?.() || "";
-        const beholdt = preserveExisting ? localized.description[targetLocale] : "";
-        localized.description[targetLocale] = oversatt || beholdt || "";
-        if (!oversatt && !beholdt) feilet = true;
-      }
-      if (feilet) localized.failedLocales.push(targetLocale);
-    } catch {
-      // ⚠️ NETTVERKSFEILEN VAR DEN VERSTE VARIANTEN: den fylte tre språk med kildeteksten mens
-      // forfatteren så en feilmelding om noe helt annet. Nå slippes lokalen, og kalleren sier fra.
-      const beholdtTittel = preserveExisting ? localized.title[targetLocale] : "";
-      const beholdtBeskrivelse = preserveExisting ? localized.description[targetLocale] : "";
-      if (hasSourceTitle) localized.title[targetLocale] = beholdtTittel || "";
-      if (hasSourceDescription) localized.description[targetLocale] = beholdtBeskrivelse || "";
-      if ((hasSourceTitle && !beholdtTittel) || (hasSourceDescription && !beholdtBeskrivelse)) {
-        localized.failedLocales.push(targetLocale);
-      }
+async function translateCourseCopyForSave(plan, current, saved) {
+  const values = cloneCourseLocaleValues(current);
+  const failedLocales = [];
+  const pairs = new Map();
+  for (const [field, { sourceLocale, targetLocales }] of Object.entries(plan)) {
+    for (const target of targetLocales) {
+      const key = `${sourceLocale}>${target}`;
+      if (!pairs.has(key)) pairs.set(key, { sourceLocale, target, fields: [] });
+      pairs.get(key).fields.push(field);
     }
   }
-
-  return localized;
+  for (const { sourceLocale, target, fields } of pairs.values()) {
+    let result = null;
+    try {
+      result = await apiFetch("/api/admin/content/courses/localize-copy", getHeaders, {
+        method: "POST",
+        body: JSON.stringify({ ...Object.fromEntries(fields.map((field) => [field, values[field][sourceLocale].trim()])), sourceLocale, targetLocale: target }),
+      });
+    } catch {
+      // Nettverksfeil og avvist kall: målet står tomt under, og meldes.
+    }
+    for (const field of fields) {
+      const translated = typeof result?.[field] === "string" ? result[field].trim() : "";
+      const keepSavedNbName = !translated && field === "title" && target === "nb" ? String(saved?.title?.nb ?? "").trim() : "";
+      values[field][target] = translated || keepSavedNbName;
+      if (!translated && !failedLocales.includes(target)) failedLocales.push(target);
+    }
+  }
+  return { ...values, failedLocales };
 }
 
 /**
@@ -440,18 +372,20 @@ async function loadPublishAudience(courseId, { fromDraft = false } = {}) {
 /**
  * #1164: avsnittet «Hvem ser kurset etterpå». Et åpent kurs: alle deltakere. Et begrenset: klassene med antall, de enkeltvis
  * tildelte og tallet i alt (en person i flere klasser telles én gang, på tjeneren). Ingen tildelt: at ingen ser det ennå.
+ * #1168: «Avpubliser» viser de samme menneskene som «Hvem mister tilgangen» (`keys` = `courses.unpublishDialog`): overskriften
+ * og de tre setningene byttes, tellingene er de samme.
  */
-function publishAudienceHtml(audience) {
+function publishAudienceHtml(audience, keys) {
   if (!audience) return "";
-  const heading = `<h3 class="cascade-delete-heading">${escapeHtml(t("courses.publishDialog.audienceHeading"))}</h3>`;
+  const heading = `<h3 class="cascade-delete-heading">${escapeHtml(t(`${keys}.audienceHeading`))}</h3>`;
   if (audience.policy === "OPEN") {
-    return `<section data-publish-audience="open">${heading}<p class="dialog-text">${escapeHtml(t("courses.publishDialog.audienceOpen"))}</p></section>`;
+    return `<section data-publish-audience="open">${heading}<p class="dialog-text">${escapeHtml(t(`${keys}.audienceOpen`))}</p></section>`;
   }
   const classes = Array.isArray(audience.classes) ? audience.classes : [];
   const individuals = Number(audience.individualCount) || 0;
   const total = Number(audience.totalCount) || 0;
   if (classes.length === 0 && individuals === 0) {
-    return `<section data-publish-audience="none">${heading}<p class="dialog-text">${escapeHtml(t("courses.publishDialog.audienceNone"))}</p></section>`;
+    return `<section data-publish-audience="none">${heading}<p class="dialog-text">${escapeHtml(t(`${keys}.audienceNone`))}</p></section>`;
   }
   const count = (n) => tf(n === 1 ? "courses.publishDialog.participantsOne" : "courses.publishDialog.participantsMany", { n });
   const rows = [
@@ -459,7 +393,7 @@ function publishAudienceHtml(audience) {
     individuals > 0 ? `<li class="cascade-publish-item" data-audience-individuals><span class="cascade-publish-item-title">${escapeHtml(tf("courses.publishDialog.individuals", { n: individuals }))}</span></li>` : "",
   ].join("");
   return `<section data-publish-audience="restricted">${heading}
-    <p class="dialog-text">${escapeHtml(t("courses.publishDialog.audienceRestricted"))}</p>
+    <p class="dialog-text">${escapeHtml(t(`${keys}.audienceRestricted`))}</p>
     <ul class="cascade-publish-list">${rows}</ul>
     <p class="dialog-text" data-audience-total>${escapeHtml(tf(total === 1 ? "courses.publishDialog.totalOne" : "courses.publishDialog.totalMany", { n: total }))}</p>
   </section>`;
@@ -467,7 +401,7 @@ function publishAudienceHtml(audience) {
 
 // POST the publish. `publishItems` cascades the unpublished modules/sections; false is the plain
 // publish (used when everything is already live).
-async function commitCoursePublish(courseId, publishItems, triggerButton = null, versionAnswer = undefined) {
+async function commitCoursePublish(courseId, publishItems, triggerButton = null, versionAnswer = undefined, successText = null) {
   try {
     await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/publish`, getHeaders, {
       method: "POST",
@@ -475,7 +409,7 @@ async function commitCoursePublish(courseId, publishItems, triggerButton = null,
       // bekreftet når hovedversjonen sender e-post.
       body: JSON.stringify({ publishItems, ...versionRequestBody(versionAnswer, "courseVersion") }),
     });
-    showToast(t("adminContent.courses.message.published") || t("courses.published"), "success");
+    showToast(successText || t("adminContent.courses.message.published") || t("courses.published"), "success");
 
     const route = detectRoute();
     if (route.view === "list") {
@@ -484,19 +418,131 @@ async function commitCoursePublish(courseId, publishItems, triggerButton = null,
       await renderDetailView(courseId);
     }
   } catch (err) {
-    // #934 skive 5b: en modul som har vært ute før, skal ikke gå live uten at det er spurt per kurs. Serveren viser hit, så
-    // teksten sier det og hvilke moduler, og «Publiser nye versjoner» åpnes. Ingenting skjer der uten et klikk.
-    if (apiErrorCode(err) === "course_publish_has_republished_modules") {
+    // #1178 skive 2: navnet eller beskrivelsen mangler et språk. Meldingen sier hva, og «Fyll inn det som mangler» fyller
+    // hullene, lagrer kurset og publiserer på nytt med de samme svarene.
+    const gateIssues = courseTextGateIssuesFrom(err);
+    if (gateIssues) {
       if (triggerButton) triggerButton.disabled = false;
-      const modules = apiErrorBody(err)?.details?.modules;
-      const names = Array.isArray(modules) ? modules.map((module) => localizedText(module?.title) || module?.moduleId).filter(Boolean).join(", ") : "";
-      showToast(describeApiError(err, t).headline, "warning", names);
-      await openPendingPublishDialog(courseId);
+      showCourseTextGateToast(gateIssues, () => fillCourseTextThenPublish({ courseId, issues: gateIssues, publishItems, triggerButton, versionAnswer }));
+      return;
+    }
+    // 2.209.0: et element ble uferdig mellom forhåndsvisningen og publiseringen. Samme sperrede dialog som før trykket.
+    if (await showCoursePublishBlocked(err)) {
+      if (triggerButton) triggerButton.disabled = false;
+      returnFocusTo(triggerButton);
       return;
     }
     apiErrorToast(err);
     returnFocusTo(triggerButton);
   }
+}
+
+// ---------------------------------------------------------------------------
+// #1178 skive 2: publiseringsporten for kursets navn og beskrivelse (doc/design/PLAN_1178_KURS_PUBLISERINGSPORT.md)
+// ---------------------------------------------------------------------------
+
+/** Feltene og språkene porten fant (`422 course_translation_incomplete`), eller `null` når feilen er en annen. */
+function courseTextGateIssuesFrom(err) {
+  if (apiErrorCode(err) !== "course_translation_incomplete") return null;
+  const issues = apiErrorBody(err)?.details?.issues;
+  const usable = Array.isArray(issues)
+    ? issues.filter((issue) => (issue?.field === "title" || issue?.field === "description") && Array.isArray(issue.missingLocales) && issue.missingLocales.length > 0)
+    : [];
+  return usable.length > 0 ? usable : null;
+}
+
+/** «Kan ikke publisere — kurset mangler navnet (nynorsk, engelsk). Bruk «Fyll inn …»», med knappen. Som seksjonene. */
+function showCourseTextGateToast(issues, fill) {
+  const parts = issues.map((issue) => {
+    const field = t(issue.field === "title" ? "courses.textGate.fieldTitle" : "courses.textGate.fieldDescription");
+    return `${field} (${issue.missingLocales.map((code) => localeLabels[code] ?? code).join(", ")})`;
+  });
+  const text = `${t("courses.textGate.blocked")} ${parts.join("; ")}. ${t("courses.textGate.hint")}`;
+  showToast(text, "error", "", { actionLabel: t("courses.textGate.fill"), onAction: fill });
+}
+
+/**
+ * Hullene porten fant, fylt inn i en kopi av `values` (`{ title, description }`, kart per språk) med oversettelser fra ett språk
+ * som har tekst i alle feltene som mangler noe: bokmål først, så grensesnittspråket. Bare hullene: et språk med tekst beholder
+ * den. Svarer `{ values, filled, stillMissing }`, eller `null` når ingen språk har teksten å oversette fra.
+ */
+async function translateCourseTextGaps(issues, values) {
+  const out = cloneCourseLocaleValues(values);
+  const fields = [...new Set(issues.map((issue) => issue.field))];
+  const has = (field, locale) => String(out[field]?.[locale] ?? "").trim().length > 0;
+  const sourceLocale = [...new Set(["nb", currentLocale, "en-GB", "nn"])].find((locale) => fields.every((field) => has(field, locale)));
+  if (!sourceLocale) return null;
+  const targets = [...new Set(issues.flatMap((issue) => issue.missingLocales))].filter((locale) => locale !== sourceLocale);
+  let filled = 0;
+  for (const target of targets) {
+    const holes = fields.filter((field) => !has(field, target));
+    if (holes.length === 0) continue;
+    try {
+      const result = await apiFetch("/api/admin/content/courses/localize-copy", getHeaders, {
+        method: "POST",
+        body: JSON.stringify({ ...Object.fromEntries(holes.map((field) => [field, out[field][sourceLocale].trim()])), sourceLocale, targetLocale: target }),
+      });
+      for (const field of holes) {
+        const translated = typeof result?.[field] === "string" ? result[field].trim() : "";
+        if (translated) { out[field][target] = translated; filled += 1; }
+      }
+    } catch {
+      // Avgjøres under, av hullene som står igjen.
+    }
+  }
+  const stillMissing = fields.some((field) => targets.some((locale) => !has(field, locale)));
+  return { values: out, filled, stillMissing };
+}
+
+/** Meldingen etter en utfylling som ikke endte i en publisering. */
+function reportCourseTextFill(outcome) {
+  if (outcome === "partial") showToast(t("courses.textGate.fillPartial"), "warning");
+  else if (outcome === "noSource") showToast(t("courses.textGate.fillNoSource"), "error");
+  else showToast(t("courses.textGate.fillFailed"), "error");
+}
+
+/**
+ * Vei 1 og 2 («Publiser», fra lista eller skjemaet): kurset er ikke publisert, så navn og beskrivelse lagres rett på kurset
+ * (`PUT …/:courseId`) med telleren som ble hentet. Har noen andre lagret kurset siden, avviser tjeneren (409), og ingenting
+ * endres. Så publiseres kurset på nytt med de samme svarene (versjon, e-posttall).
+ */
+async function fillCourseTextThenPublish({ courseId, issues, publishItems, triggerButton, versionAnswer }) {
+  let outcome;
+  try {
+    outcome = await runWithWorkDialog(t("courses.textGate.filling"), async () => {
+      const body = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}`, getHeaders);
+      const course = body?.course ?? null;
+      if (!course) return "failed";
+      const gaps = await translateCourseTextGaps(issues, {
+        title: parseLocalizedFieldValues(course.title),
+        description: parseLocalizedFieldValues(course.description),
+      });
+      if (!gaps) return "noSource";
+      if (gaps.filled === 0) return "failed";
+      await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}`, getHeaders, {
+        method: "PUT",
+        body: JSON.stringify({
+          title: normalizeLocalizedRequestValue(gaps.values.title),
+          description: normalizeLocalizedRequestValue(gaps.values.description),
+          expectedRevision: Number.isInteger(course.contentRevision) ? course.contentRevision : 0,
+        }),
+      });
+      return gaps.stillMissing ? "partial" : "saved";
+    });
+  } catch (err) {
+    apiErrorToast(err);
+    return;
+  }
+  if (outcome !== "saved") {
+    reportCourseTextFill(outcome);
+    if (outcome === "partial") {
+      const route = detectRoute();
+      if (route.view === "list") await renderListView();
+      else await renderDetailView(courseId);
+    }
+    return;
+  }
+  await commitCoursePublish(courseId, publishItems, triggerButton, versionAnswer, t("courses.textGate.filled"));
 }
 
 // ---------------------------------------------------------------------------
@@ -562,10 +608,15 @@ function renderCascadeItemList(items, { showBlockers }) {
       // it is stuck. Every blocker here — untranslated, archived, no content — is fixed in the
       // module's own workspace, so link straight there. The dialog otherwise offers only "Lukk",
       // leaving the author to find the module by hand.
+      // #1170: fra et åpent kurs bærer lenka opphavet, så modulens tilbake fører til kurset (fra kurslista er det ingen).
       const fixLink = blocked && item.type === "MODULE"
-        ? ` <a class="cascade-publish-fix" href="/admin-content/module/${encodeURIComponent(item.id)}/conversation">${escapeHtml(t("adminContent.courses.cascadePublish.openModule") || t("courses.openModule"))}</a>`
+        ? ` <a class="cascade-publish-fix" href="${escapeHtml(buildCourseItemHref({ type: "MODULE", refId: item.id }, aktivtKursId))}">${escapeHtml(t("adminContent.courses.cascadePublish.openModule") || t("courses.openModule"))}</a>`
         : "";
-      return `<li class="cascade-publish-item${item.publishable ? "" : " is-blocked"}">${badge} <span class="cascade-publish-item-title">${title}</span>${blockerNote}${fixLink}</li>`;
+      // #1140 etappe 3b: en ny versjon av noe som alt er ute, går med kurset. Den merkes, så den skilles fra det som er nytt.
+      const newVersionNote = item.newVersion ? ` <span class="course-lifecycle-note" data-new-version>${escapeHtml(t("courses.edition.newVersionLabel"))}</span>` : "";
+      // 2.210.0: en seksjon andre eier, som ikke er publisert, publiseres ikke med kurset og kommer inn skjult (som ved kursets «Publiser»).
+      const hiddenNote = item.staysHidden ? ` <span class="course-lifecycle-note" data-stays-hidden>${escapeHtml(t("courses.publish.staysHidden"))}</span>` : "";
+      return `<li class="cascade-publish-item${item.publishable ? "" : " is-blocked"}"${item.newVersion ? " data-new-version-item" : ""}${item.staysHidden ? " data-stays-hidden-item" : ""}>${badge} <span class="cascade-publish-item-title">${title}</span>${newVersionNote}${hiddenNote}${blockerNote}${fixLink}</li>`;
     })
     .join("")}</ul>`;
 }
@@ -575,12 +626,13 @@ function renderCascadeItemList(items, { showBlockers }) {
  * forfatteren publiserer, og `null` ved Avbryt, Lukk og Esc. Ingenting sendes herfra; kalleren publiserer.
  *
  * Tre utgaver:
- *   - `plain`: alt innholdet er alt publisert (eller «Publiser utkastet»). Bare hvem som ser kurset etterpå.
+ *   - `plain`: alt innholdet er alt publisert (eller kursets «Publiser»). Hvem som ser kurset etterpå, og (#1140 etappe 3b)
+ *     de nye versjonene som går ut med kurset (`items`).
  *   - `cascade` (#734): upublisert innhold publiseres sammen med kurset. Lista, hvem som ser det, og (#934) versjonen når
  *     kurset har kursbevis (`versionCourse`).
  *   - `blocked` (#734): noe kan ikke publiseres. Lista med grunnene, og bare «Lukk» (I1).
  */
-function openCoursePublishDialog({ mode, items = [], audience = null, versionCourse = null, title = "", confirmLabel = "" }) {
+function openCoursePublishDialog({ mode, items = [], audience = null, versionCourse = null, title = "", confirmLabel = "", text: plainText = "", audienceKeys = "courses.publishDialog" }) {
   const dialog = cascadePublishDialog;
   const titleEl = document.getElementById("cascadePublishTitle");
   const textEl = document.getElementById("cascadePublishText");
@@ -608,14 +660,15 @@ function openCoursePublishDialog({ mode, items = [], audience = null, versionCou
       ? (t("adminContent.courses.cascadePublish.blockedText") || t("courses.publish.blockedBody"))
       : mode === "cascade"
         ? (t("adminContent.courses.cascadePublish.confirmText") || t("courses.publish.cascadeBody"))
-        : "";
+        : plainText;
     textEl.textContent = text;
     setHidden(textEl, !text);
   }
-  if (listEl) listEl.innerHTML = mode === "plain" ? "" : renderCascadeItemList(items, { showBlockers: blocked });
+  // #1140 etappe 3b: også den enkle utgaven viser lista når noe går ut med kurset (de nye versjonene ved «Publiser»).
+  if (listEl) listEl.innerHTML = mode === "plain" && items.length === 0 ? "" : renderCascadeItemList(items, { showBlockers: blocked });
   // Hvem som ser kurset, står ikke i den sperrede utgaven: der publiseres ingenting.
   if (audienceEl) {
-    audienceEl.innerHTML = blocked ? "" : publishAudienceHtml(audience);
+    audienceEl.innerHTML = blocked ? "" : publishAudienceHtml(audience, audienceKeys);
     setHidden(audienceEl, blocked || !audience);
   }
   const asksVersion = !blocked && versionCourse != null;
@@ -671,223 +724,44 @@ function openCoursePublishDialog({ mode, items = [], audience = null, versionCou
 }
 
 // ---------------------------------------------------------------------------
-// 2.101.0: publiser alle nye versjoner i kurset
+// #1140 etappe 3b: de nye versjonene i kurset går ut med kursets ene «Publiser»
 // ---------------------------------------------------------------------------
 //
-// Produkteier, 2026-10-25: etter «Oppdater dette kurset» ligger hver ny versjon klar, og forfatteren
-// måtte inn i hver modul for å publisere den — og svare på «Er dette en revisjon?» hver gang. Her er
-// det ett spørsmål for alle, og ett revisjonssvar for alle modulene. Publiseringen er fortsatt en
-// bevisst handling (#1095): dialogen åpnes etter importen, men ingenting skjer uten et klikk.
-//
-// Serveren eier reglene (alt eller ingenting, bare egne elementer, svaret kreves når noen har
-// bestått, og den publiserer bare versjonene dialogen viste). Klienten viser dem.
+// «Publiser nye versjoner (N)» med svar per kurs (2.101.0, #934 5b) er borte. Kursdetaljen (uten utkast) og utkastet sier hvilke
+// nye versjoner forfatteren eier i kurset (`newVersions`: `items`, `leftOut`, `publishable`); de går ut med «Publiser», med
+// kursets ene svar. Serveren eier reglene (bare egne, bare moduler kurset står på den nyeste linja av, alt eller ingenting) og
+// sammenligner settet skjemaet viste under låsen (`pending_versions_changed`).
 
-let pendingVersions = null; // siste svar fra /pending-versions for kurset som er åpent
+let courseNewVersions = null; // `newVersions` for kurset som er åpent, eller null (en annens kurs, eller en eldre tjener)
 
-async function loadPendingVersions(courseId) {
-  try {
-    return await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/pending-versions`, getHeaders);
-  } catch {
-    // Knappen er en snarvei; uten svar vises den ikke, og hver modul kan publiseres for seg som før.
-    return null;
-  }
+function courseNewVersionItems() {
+  return Array.isArray(courseNewVersions?.items) ? courseNewVersions.items : [];
 }
 
-function pendingPublishButtons() {
-  return {
-    confirm: document.getElementById("pendingPublishConfirmBtn"),
-    keep: document.getElementById("pendingPublishKeepBtn"),
-    supersede: document.getElementById("pendingPublishSupersedeBtn"),
-    cancel: document.getElementById("pendingPublishCancelBtn"),
-  };
+/** De nye versjonene slik dialogene viser dem: som lista fra kaskaden, merket «ny versjon» når elementet alt er ute. */
+function newVersionDialogItems(newVersions) {
+  return (Array.isArray(newVersions?.items) ? newVersions.items : []).map((item) => ({ ...item, newVersion: item.isNew !== true }));
 }
-
-let pendingPublishTarget = null; // { courseId, versionIds }
 
 /**
- * #934 skive 5b: ett valg per berørt kurs, når serveren lister kursene. `affectedCourses` finnes bare når bryteren er på. Med den av, og
- * mot en gammel server, er dialogen den samme som før.
+ * Det dialogen sier under lista over det som går ut, som én tekst (tom når det ikke er noe å si):
+ *   - hvor mange ANDRE kurs det som går ut som mindre versjon, også når (`otherCourses`, 2.209.0; modulsida sier det samme);
+ *   - nye versjoner som står igjen fordi kurset bruker en eldre hovedversjon av modulen (`leftOut`, `older_line`, 2.209.0);
+ *   - nye versjoner andre eier, som ikke går ut (`not_owned`).
  */
-function mountPendingCourses(host, target, affected, changed) {
-  host.innerHTML = `${changed ? `<p class="course-version-notice" role="alert">${escapeHtml(t("courses.version.changedNotice"))}</p>` : ""}
-    <p class="dialog-text"><strong>${escapeHtml(t("courses.version.pendingCoursesHeading"))}</strong><br>${escapeHtml(t("courses.version.pendingCoursesIntro"))}</p>
-    <div data-affected-courses></div>`;
-  target.affected = mountAffectedCourses(host.querySelector("[data-affected-courses]"), affected, {
-    prefix: "pendingCourseVersion",
-    currentCourseId: target.courseId,
-  });
-}
-
-async function openPendingPublishDialog(courseId, { changed = false } = {}) {
-  const dialog = document.getElementById("pendingPublishDialog");
-  if (!dialog || typeof dialog.showModal !== "function") return;
-  // Alltid ferskt: det forfatteren svarer på, skal være det som står i kurset nå.
-  const pending = await loadPendingVersions(courseId);
-  if (!pending) {
-    // Lesingen feilet mens dialogen står: knappene ble slått av ved sending, og skal virke igjen.
-    if (dialog.open) for (const button of Object.values(pendingPublishButtons())) if (button) button.disabled = false;
-    return;
+function newVersionsFootnote(newVersions) {
+  const leftOut = Array.isArray(newVersions?.leftOut) ? newVersions.leftOut : [];
+  const count = (reason) => leftOut.filter((item) => item?.reason === reason).length;
+  const parts = [];
+  const others = Number(newVersions?.otherCourses) || 0;
+  if (others > 0 && newVersionDialogItems(newVersions).length > 0) {
+    parts.push(tf(others === 1 ? "courses.edition.otherCoursesOne" : "courses.edition.otherCoursesMany", { n: others }));
   }
-  pendingVersions = pending;
-  const items = pending.items ?? [];
-  const notOwned = pending.notOwnedItems ?? [];
-  if (items.length === 0) {
-    // #934 skive 5b: noen andre har publisert alt mens dialogen sto. Det er ingenting å svare på lenger.
-    if (dialog.open) {
-      pendingPublishTarget = null;
-      dialog.close();
-      await refreshCourseView(courseId);
-    }
-    return;
-  }
-
-  const blocked = !pending.publishable;
-  const versioned = Array.isArray(pending.affectedCourses);
-  // #934 skive 5b: med svar per kurs faller #997-spørsmålet bort.
-  const asksRevision = !versioned && !blocked && Number(pending.passedTotal) > 0;
-  pendingPublishTarget = { courseId, versionIds: items.map((item) => item.versionId), versioned };
-  dialog.classList.toggle("is-versioned", versioned);
-
-  document.getElementById("pendingPublishTitle").textContent = blocked
-    ? t("adminContent.courses.pendingPublish.blockedTitle")
-    : t("adminContent.courses.pendingPublish.title");
-  document.getElementById("pendingPublishText").textContent = blocked
-    ? t("adminContent.courses.pendingPublish.blockedText")
-    : tf("adminContent.courses.pendingPublish.text", { count: items.length });
-  document.getElementById("pendingPublishList").innerHTML = renderCascadeItemList(
-    items.map((item) => ({
-      ...item,
-      // Et element som aldri er publisert, merkes «ny» — resten er en nyere versjon av noe levende.
-      title: item.isNew ? `${localizedText(item.title) || item.id} (${t("adminContent.courses.pendingPublish.newLabel")})` : item.title,
-    })),
-    { showBlockers: blocked },
-  );
-  const notOwnedEl = document.getElementById("pendingPublishNotOwned");
-  notOwnedEl.textContent = notOwned.length > 0 ? tf("adminContent.courses.pendingPublish.notOwned", { count: notOwned.length }) : "";
-  setHidden(notOwnedEl, notOwned.length === 0);
-
-  // #934 skive 3: mindre eller hovedversjon for kurset — bare når noen har kursbevis (da har kurset vært ute).
-  const versionHost = document.getElementById("pendingPublishVersion");
-  const asksVersion = !versioned && !blocked && Number(pending.course?.certificateHolders) > 0;
-  pendingPublishTarget.asksVersion = asksVersion;
-  pendingPublishTarget.course = pending.course ?? null;
-  if (versioned) {
-    const showCourses = !blocked && pending.affectedCourses.length > 0;
-    setHidden(versionHost, !showCourses);
-    if (showCourses) mountPendingCourses(versionHost, pendingPublishTarget, pending.affectedCourses, changed);
-    else versionHost.innerHTML = "";
-  } else if (versionHost) {
-    setHidden(versionHost, !asksVersion);
-    if (asksVersion) {
-      mountCourseVersionChoice(versionHost, "pendingCourseVersion", pending.course);
-      const heading = document.createElement("p");
-      heading.className = "dialog-text";
-      heading.innerHTML = `<strong>${escapeHtml(t("courses.version.pendingHeading"))}</strong><br>${escapeHtml(courseVersionHoldersText(pending.course))}`;
-      versionHost.prepend(heading);
-    } else {
-      versionHost.innerHTML = "";
-    }
-  }
-
-  setHidden(document.getElementById("pendingPublishRevision"), !asksRevision);
-  if (asksRevision) {
-    document.getElementById("pendingPublishRevisionHeading").textContent = t("adminContent.courses.pendingPublish.revisionHeading");
-    document.getElementById("pendingPublishRevisionBody").textContent = tf("adminContent.courses.pendingPublish.revisionBody", {
-      people: pending.passedTotal,
-      modules: pending.modulesWithPasses,
-    });
-  }
-
-  const buttons = pendingPublishButtons();
-  buttons.confirm.textContent = t("adminContent.courses.pendingPublish.confirm");
-  buttons.keep.textContent = t("adminContent.courses.pendingPublish.keep");
-  buttons.supersede.textContent = tf("adminContent.courses.pendingPublish.supersede", { people: pending.passedTotal });
-  buttons.cancel.textContent = blocked ? t("adminContent.courses.pendingPublish.close") : t("adminContent.courses.pendingPublish.later");
-  // Har noen bestått, finnes det ingen nøytral «Publiser alle»: svaret er et valg, ikke en standard (#997).
-  setHidden(buttons.confirm, blocked || asksRevision);
-  setHidden(buttons.keep, !asksRevision);
-  setHidden(buttons.supersede, !asksRevision);
-  for (const button of [buttons.confirm, buttons.keep, buttons.supersede]) button.disabled = false;
-
-  if (!dialog.open) dialog.showModal();
-}
-
-// #934 skive 5b: svarene gjelder ikke lenger det som står på serveren. Ingenting er skrevet. Dialogen tegnes på nytt med ferske tall, og
-// forfatteren svarer igjen. 404 og `module_versioning_not_active` betyr at svar per kurs ikke gjelder her. Da gir den ferske lesingen den
-// gamle dialogen.
-const PENDING_ANSWERS_STALE = new Set([
-  "pending_versions_changed",
-  "affected_courses_changed",
-  "course_version_required",
-  "course_version_not_owner",
-  "major_email_confirm_required",
-  "module_versioning_not_active",
-]);
-
-function pendingAnswersAreStale(err) {
-  const status = apiErrorStatus(err);
-  return status === 404 || status === 422 || PENDING_ANSWERS_STALE.has(apiErrorCode(err));
-}
-
-async function commitPendingPublish(supersedesEarlierPasses) {
-  const target = pendingPublishTarget;
-  if (!target) return;
-  const dialog = document.getElementById("pendingPublishDialog");
-  const buttons = pendingPublishButtons();
-  // #934 skive 4b: over 200 mottakere uten det ekstra «ja»: dialogen står, og ingenting publiseres.
-  const versionAnswer = target.asksVersion
-    ? courseVersionAnswer(document.getElementById("pendingPublishVersion"), "pendingCourseVersion", target.course)
-    : undefined;
-  if (target.asksVersion && !versionAnswer) return;
-  // #934 skive 5b: det samme per kurs. Uten berørte kurs er det ingenting å lese, og settet er tomt.
-  const courseAnswers = target.versioned ? (target.affected ? target.affected.read() : { expectedCourseIds: [] }) : null;
-  if (target.versioned && !courseAnswers) return;
-  for (const button of [buttons.confirm, buttons.keep, buttons.supersede]) button.disabled = true;
-  try {
-    const result = await runWithWorkDialog(t("adminContent.work.publishing"), () => apiFetch(`/api/admin/content/courses/${encodeURIComponent(target.courseId)}/${target.versioned ? "publish-pending-versioned" : "publish-pending"}`, getHeaders, {
-      method: "POST",
-      body: JSON.stringify(target.versioned ? { versionIds: target.versionIds, ...courseAnswers } : {
-        versionIds: target.versionIds,
-        ...(supersedesEarlierPasses === undefined ? {} : { supersedesEarlierPasses }),
-        // #934 skive 3: svaret sendes bare når spørsmålet ble stilt; ellers bestemmer tjeneren (mindre).
-        ...versionRequestBody(versionAnswer, "courseVersion"),
-      }),
-    }));
-    pendingPublishTarget = null;
-    dialog?.close();
-    showToast(tf("adminContent.courses.pendingPublish.published", { count: result?.publishedItems?.length ?? 0 }), "success");
-    await refreshCourseView(target.courseId);
-  } catch (err) {
-    if (target.versioned) {
-      if (pendingAnswersAreStale(err)) {
-        showToast(t("adminContent.courses.pendingPublish.changed"), "warning");
-        await openPendingPublishDialog(target.courseId, { changed: true });
-        return;
-      }
-      apiErrorToast(err);
-      for (const button of [buttons.confirm, buttons.keep, buttons.supersede]) button.disabled = false;
-      return;
-    }
-    if (err?.status === 409 || err?.status === 422) {
-      // Noe er endret, eller noe stopper: vis lista slik den er nå, i stedet for en feil uten neste steg.
-      showToast(t("adminContent.courses.pendingPublish.changed"), "warning");
-      await openPendingPublishDialog(target.courseId);
-      return;
-    }
-    apiErrorToast(err);
-    for (const button of [buttons.confirm, buttons.keep, buttons.supersede]) button.disabled = false;
-  }
-}
-
-function initPendingPublishDialog() {
-  const buttons = pendingPublishButtons();
-  buttons.confirm?.addEventListener("click", () => commitPendingPublish(undefined));
-  buttons.keep?.addEventListener("click", () => commitPendingPublish(false));
-  buttons.supersede?.addEventListener("click", () => commitPendingPublish(true));
-  buttons.cancel?.addEventListener("click", () => {
-    pendingPublishTarget = null;
-    document.getElementById("pendingPublishDialog")?.close();
-  });
+  const older = count("older_line");
+  if (older > 0) parts.push(tf(older === 1 ? "courses.edition.olderLineOne" : "courses.edition.olderLineMany", { n: older }));
+  const notOwned = count("not_owned");
+  if (notOwned > 0) parts.push(tf(notOwned === 1 ? "courses.edition.notOwnedOne" : "courses.edition.notOwnedMany", { n: notOwned }));
+  return parts.join(" ");
 }
 
 // ---------------------------------------------------------------------------
@@ -900,21 +774,61 @@ function initPendingPublishDialog() {
 // kursets nåværende hovedversjon, stilles ikke spørsmålet. Tjeneren eier reglene (og gjør en hovedversjon
 // uten kursbevis til mindre); dialogen viser konsekvensen.
 
+// #1171: ingen brikke før første publisering. Kurset har ikke noe «noen gang publisert»-felt (`CourseVersion` får rader bare ved en
+// hovedversjon); et kurs som aldri er publisert, står i utkast på v1.0 uten publishedAt. Et ARKIVERT kurs beholder brikken som før:
+// på stage 28.11.2026 var 20 av 51 arkiverte kurs v1.0 uten publishedAt, og om de var publisert, kan ikke klienten vite.
+// Kjent mangel: et kurs på v1.0 som er avpublisert (utkast igjen), mister brikken.
+function courseEverPublished(course) {
+  const life = lifecycleOf(course);
+  return Boolean(course?.publishedAt) || life !== "draft"
+    || (Number(course?.versionMajor) || 1) > 1 || (Number(course?.versionMinor) || 0) > 0;
+}
+
 function courseVersionChipHtml(course) {
-  const label = courseVersionLabel(course);
-  return label ? ` <span class="status-chip course-version-chip" title="${escapeHtml(t("courses.version.chipTitle"))}">${escapeHtml(label)}</span>` : "";
+  if (!courseEverPublished(course)) return "";
+  return versionChipHtml(courseVersionLabel(course), { className: "course-version-chip", title: t("courses.version.chipTitle") });
 }
 
-/** Kursets innhold er rekkefølgen av moduler og seksjoner (diskusjonsbryteren er ikke innhold). */
+/**
+ * Kursets innhold er rekkefølgen av moduler og seksjoner (diskusjonsbryteren er ikke innhold). #1140 etappe 3b: og hovedversjonen
+ * en modul er tatt i bruk på («Ta i bruk»), som `@3`. Da gir «Ta i bruk» alene «ulagrede endringer» og versjonsspørsmålet.
+ */
 function courseItemsKey(list) {
-  return (list ?? []).map((item) => `${item.type}:${item.refId}`).join("|");
+  return (list ?? []).map((item) => `${item.type}:${item.refId}${courseItemAdopted(item) ? `@${item.shownMajor}` : ""}`).join("|");
 }
 
-/** Hva lagringen endrer: lagt til, tatt ut, og flyttet (det som må flyttes for å gå fra før til nå). */
+/** #1140 etappe 3b: modulen er tatt i bruk på en nyere hovedversjon enn kurset viser nå. */
+function courseItemAdopted(item) {
+  return item?.type === "MODULE" && Number.isInteger(item.liveMajor) && Number.isInteger(item.shownMajor) && item.shownMajor > item.liveMajor;
+}
+
+/** #1140 etappe 3b: modulen har en nyere hovedversjon enn den kurset står på, og den er ikke tatt i bruk. */
+function courseItemNewerMajor(item) {
+  if (item?.type !== "MODULE" || courseItemAdopted(item) || !Number.isInteger(item.liveMajor) || !Number.isInteger(item.newestMajor)) return null;
+  return item.newestMajor > item.liveMajor ? item.newestMajor : null;
+}
+
+/** Hovedversjonene fra `GET …/items` og `GET …/draft` (`liveShownMajor`, `shownMajor`, `newestMajor`) på en rad i skjemaet. */
+function courseItemMajors(item) {
+  if (item?.type !== "MODULE") return {};
+  const num = (value) => (Number.isInteger(value) ? value : null);
+  return { liveMajor: num(item.liveShownMajor), shownMajor: num(item.shownMajor), newestMajor: num(item.newestMajor) };
+}
+
+/**
+ * Hva lagringen endrer: lagt til, tatt ut, flyttet (det som må flyttes for å gå fra før til nå), og (#1140 etappe 3b) moduler
+ * som får ny hovedversjon («Ta i bruk»).
+ */
 function courseItemChanges(beforeKey, afterList) {
   const afterKey = courseItemsKey(afterList);
-  const before = beforeKey ? beforeKey.split("|") : [];
-  const after = afterKey ? afterKey.split("|") : [];
+  const split = (key) => (key ? key.split("|") : []);
+  const base = (entry) => entry.split("@")[0];
+  const beforeEntries = split(beforeKey);
+  const afterEntries = split(afterKey);
+  const beforeMajor = new Map(beforeEntries.map((entry) => [base(entry), entry]));
+  const adopted = afterEntries.filter((entry) => entry.includes("@") && beforeMajor.has(base(entry)) && beforeMajor.get(base(entry)) !== entry).length;
+  const before = beforeEntries.map(base);
+  const after = afterEntries.map(base);
   const beforeSet = new Set(before);
   const afterSet = new Set(after);
   const a = before.filter((key) => afterSet.has(key));
@@ -930,6 +844,7 @@ function courseItemChanges(beforeKey, afterList) {
     added: after.filter((key) => !beforeSet.has(key)).length,
     removed: before.filter((key) => !afterSet.has(key)).length,
     moved: a.length - lcs[a.length][b.length],
+    adopted,
   };
 }
 
@@ -939,8 +854,9 @@ function courseItemChanges(beforeKey, afterList) {
  * forfatteren avbryter (da lagres ingenting).
  *
  * #1140 etappe 2: «Publiser utkastet» bruker den samme dialogen, med knappen «Publiser som {x.y}» (`saveKey`).
+ * #1140 etappe 3b: kursets ene «Publiser» viser også de nye versjonene som går ut med kurset (`newVersions`).
  */
-function askCourseVersion(course, changes, { saveKey = "courses.version.save", audience = null } = {}) {
+function askCourseVersion(course, changes, { saveKey = "courses.version.save", audience = null, newVersions = null } = {}) {
   const dialog = document.getElementById("courseVersionDialog");
   const host = document.getElementById("courseVersionChoiceHost");
   const saveBtn = document.getElementById("courseVersionSaveBtn");
@@ -951,17 +867,27 @@ function askCourseVersion(course, changes, { saveKey = "courses.version.save", a
   if (changes.added > 0) parts.push(tf("courses.version.added", { n: changes.added }));
   if (changes.removed > 0) parts.push(tf("courses.version.removed", { n: changes.removed }));
   if (changes.moved > 0) parts.push(tf("courses.version.moved", { n: changes.moved }));
+  if (changes.adopted > 0) parts.push(tf(changes.adopted === 1 ? "courses.version.adoptedOne" : "courses.version.adoptedMany", { n: changes.adopted }));
+  const newItems = newVersionDialogItems(newVersions);
+  if (newItems.length > 0) parts.push(tf(newItems.length === 1 ? "courses.version.newVersionsOne" : "courses.version.newVersionsMany", { n: newItems.length }));
   document.getElementById("courseVersionTitle").textContent = t("courses.version.dialogTitle");
   document.getElementById("courseVersionText").textContent = [
     tf("courses.version.intro", { title: localizedText(course.title) || course.id, version: courseVersionLabel(course).slice(1) }),
     courseVersionHoldersText(course),
     parts.length > 0 ? tf("courses.version.changes", { list: parts.join(", ") }) : "",
+    newVersionsFootnote(newVersions),
   ].filter(Boolean).join(" ");
+  // #1140 etappe 3b: hvilke nye versjoner som går ut, som lista i publiseringsdialogen.
+  const listEl = document.getElementById("courseVersionList");
+  if (listEl) {
+    listEl.innerHTML = newItems.length > 0 ? renderCascadeItemList(newItems, { showBlockers: false }) : "";
+    setHidden(listEl, newItems.length === 0);
+  }
   // #1164: ved «Publiser utkastet» sier den samme dialogen hvem som ser kurset etterpå (to dialoger etter hverandre ville spurt
   // to ganger om én handling). Lagringen sender ingen `audience`, og da står avsnittet skjult.
   const audienceEl = document.getElementById("courseVersionAudience");
   if (audienceEl) {
-    audienceEl.innerHTML = publishAudienceHtml(audience);
+    audienceEl.innerHTML = publishAudienceHtml(audience, "courses.publishDialog");
     setHidden(audienceEl, !audience);
   }
   cancelBtn.textContent = t("courses.version.cancel");
@@ -1010,11 +936,23 @@ function courseThemesInList(courses) {
   for (const course of courses) {
     for (const theme of course.themes ?? []) if (theme?.id && !seen.has(theme.id)) seen.set(theme.id, { id: theme.id, name: theme.name ?? theme.id });
   }
-  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, currentLocale, { numeric: true, sensitivity: "base" }));
+  return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name, intlLocale(currentLocale), { numeric: true, sensitivity: "base" }));
 }
 
 function courseRowModel(course) {
   return deriveCourseListRows([course], { localizeTitle: localizedText, formatDate })[0];
+}
+
+/**
+ * #1140 etappe 3c (punkt 5): merket «Ny hovedversjon» i kurslista, når en modul i kurset har en nyere hovedversjon enn kurset står
+ * på. Tallet regnes av tjeneren (`newerModuleMajors`, samme regel som raden i kursbyggeren), og er 0 for kurs du ikke forvalter og for
+ * arkiverte. Teksten sier hva du gjør: åpne kurset og «Ta i bruk» på raden.
+ */
+function newerMajorChipHtml(course) {
+  const n = Number(course?.newerModuleMajors) || 0;
+  if (n <= 0) return "";
+  const hint = n === 1 ? t("courses.list.newerMajorHintOne") : tf("courses.list.newerMajorHintMany", { n });
+  return ` <span class="status-chip" data-newer-major="${n}" title="${escapeHtml(hint)}">${escapeHtml(t("courses.list.newerMajor"))}<span class="sr-only">. ${escapeHtml(hint)}</span></span>`;
 }
 
 function getListPage() {
@@ -1058,11 +996,13 @@ function getListPage() {
       // #1094: plasseringen i «Mine kurs» som merke ved navnet — forfatteren slipper å åpne hvert kurs
       // for å se den. Et merke, ikke en kolonne: lista skal ikke bli bredere enn ramma (#1084).
       { key: "title", label: t("ui.name"), className: "col-title", sortValue: (c) => courseRowModel(c).title, render: (c, { view }) => escapeHtml(courseRowModel(c).title)
+        // #1153: «Kopi av «…»» og antallet kopier.
+        + copyListNoteHtml(c, { hrefFor: courseHref, t, tf })
         + (Number.isInteger(c.sortOrder) ? ` <span class="status-chip course-placement-chip" title="${escapeHtml(t("courses.sortOrder"))}">${escapeHtml(tf("courses.list.placement", { n: c.sortOrder }))}</span>` : "")
         // Alfabetisk står temaene under navnet; etter tema sier overskriften det.
         + (view === "alphabetical" && (c.themes ?? []).length > 0 ? `<span class="list-group-themes">${escapeHtml(c.themes.map((theme) => theme.name).join(" · "))}</span>` : "") },
       // #934 skive 3: versjonen ved statusen («v3.2») — et merke, ikke en kolonne (#1084).
-      { key: "status", label: t("ui.status"), className: "col-status", render: (c, ctx) => lifecycleBadge(c, t) + courseVersionChipHtml(c) + (ctx.filter === "archived" ? retentionLineHtml(c, "course", t, currentLocale) : "") },
+      { key: "status", label: t("ui.status"), className: "col-status", render: (c, ctx) => lifecycleBadge(c, t, { versionChip: courseVersionChipHtml(c) }) + newerMajorChipHtml(c) + (ctx.filter === "archived" ? retentionLineHtml(c, "course", t, currentLocale) : "") },
       { key: "level", label: t("ui.certLevel"), className: "col-level", render: (c) => certBadge(c.certificationLevel) },
       { key: "moduleCount", label: t("courses.col.moduleCount"), className: "col-module-count", sortValue: (c) => c.moduleCount ?? 0, render: (c) => String(c.moduleCount ?? 0) },
       { key: "inProgress", label: t("courses.col.inProgress"), className: "col-inprogress", title: t("courses.col.inProgressHint"), sortValue: (c) => c.inProgressCount ?? 0, render: (c) => (c.inProgressCount > 0 ? String(c.inProgressCount) : "–") },
@@ -1079,12 +1019,18 @@ function getListPage() {
       // #1165 (produkteier 14.11.2026, «Produsenter bør kunne se hverandres innhold»): den som ikke eier kurset, kan åpne det for å
       // lese (skjemaet er skrivebeskyttet) og eksportere det (lesing, #1031). Bare det hen kan gjøre, står i raden; merket sier
       // at endringene er eiernes.
+      const openLink = `<a href="/admin-content/courses/${encodeURIComponent(course.courseId)}" class="row-action-btn">${escapeHtml(t("ui.action.open"))}</a>`;
+      const exportBtn = `<button class="row-action-btn" data-action="export" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.export"))}</button>`;
+      // #1169 skive 4b: «Dupliser» — et nytt kurs med de samme modulene og seksjonene. Også for den som ikke eier kurset (kopien er
+      // hens egen), ikke for et arkivert (tjeneren nekter også).
+      const duplicateBtn = lifecycle === "archived" ? "" : `<button class="row-action-btn" data-action="duplicate" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.duplicate"))}</button>`;
+      // #1169 skive 3 (doc/DECISIONS.md 28.11.2026): raden har hodets regel — Åpne · hovedhandlingen · «Mer» i fast rekkefølge.
       if (!canManage) {
-        return [
-          `<a href="/admin-content/courses/${encodeURIComponent(course.courseId)}" class="row-action-btn">${escapeHtml(t("ui.action.open"))}</a>`,
-          `<button class="row-action-btn" data-action="export" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.export"))}</button>`,
-          `<span class="row-readonly-note" title="${escapeHtml(t("adminContent.courses.row.noAccessTitle"))}">${escapeHtml(t("adminContent.courses.row.noAccess"))}</span>`,
-        ];
+        return {
+          primary: [openLink],
+          more: [duplicateBtn, exportBtn],
+          after: [`<span class="row-readonly-note" title="${escapeHtml(t("adminContent.courses.row.noAccessTitle"))}">${escapeHtml(t("adminContent.courses.row.noAccess"))}</span>`],
+        };
       }
       // #705: samme handlings-rekkefølge som modul/seksjon — Publiser⇄Avpubliser, Arkiver⇄Gjenopprett.
       // Publiser vises bare for et utkast som har innhold (samme krav som canPublishCourse i detaljvisningen).
@@ -1105,14 +1051,19 @@ function getListPage() {
       const cascadeDeleteBtn = isAdministrator() && lifecycle === "archived"
         ? `<button class="row-action-btn destructive" data-action="cascade-delete" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("courses.deleteWithContent"))}</button>`
         : "";
-      return [
-        `<a href="/admin-content/courses/${encodeURIComponent(course.courseId)}" class="row-action-btn">${escapeHtml(t("ui.action.open"))}</a>`,
-        `<button class="row-action-btn" data-action="export" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.export"))}</button>`,
-        publishToggle,
-        archiveToggle,
-        deleteBtn,
-        cascadeDeleteBtn,
-      ];
+      // Hovedhandlingen: Publiser (et utkast med innhold) eller Gjenopprett (arkivert). Avpubliser og Arkiver står under «Mer».
+      // «Publiser utkastet» er en lenke til kursets hode, som spør om versjonen (skive 4a).
+      const live = isLiveLifecycle(lifecycle);
+      // #1169 skive 4: et publisert kurs med et utkast får «Publiser utkastet» her også. Lenka åpner kurset og kjører hodets knapp.
+      const publishDraftLink = lifecycle === "published_with_draft"
+        ? `<a href="/admin-content/courses/${encodeURIComponent(course.courseId)}?publishDraft=1" class="row-action-btn" data-action-link="publish-draft">${escapeHtml(t("courses.edition.publishAction"))}</a>`
+        : "";
+      // #1169 skive 4c: «Døp om» først i «Mer», som modul og seksjon. Ikke for et arkivert kurs.
+      const renameBtn = lifecycle === "archived" ? "" : `<button class="row-action-btn" data-action="rename" data-course-id="${cid}">${escapeHtml(t("ui.action.rename"))}</button>`;
+      return {
+        primary: [openLink, lifecycle === "archived" ? archiveToggle : (live ? publishDraftLink : publishToggle)],
+        more: [renameBtn, duplicateBtn, exportBtn, live ? publishToggle : "", lifecycle === "archived" ? "" : archiveToggle, deleteBtn, cascadeDeleteBtn],
+      };
     },
     emptyHtml: () => `
       <div class="empty-state">
@@ -1124,7 +1075,7 @@ function getListPage() {
     // #1152 skive 4b-2: slettedatoen regnes bare når «Arkiverte» er valgt (produkteier 14.11.2026, etter stage 2.162.0).
     lazyFields: { filter: "archived", fields: ["retention"], load: async () => (await apiFetch("/api/admin/content/courses?includeRetention=1", getHeaders)).courses ?? [] },
     describeError: (err) => apiErrorText(err),
-    onAction: (_action, _id, btn, _item, event) => handleListTableClick(event, btn),
+    onAction: (action, id, btn, item, event) => (action === "rename" ? omdopKursIRad(id, btn, item) : handleListTableClick(event, btn)),
     afterRender: () => {
       document.getElementById("importCoursePackageFile")?.addEventListener("change", handleImportCoursePackageFile);
       document.getElementById("importCoursePackageBtn")?.addEventListener("click", () => {
@@ -1133,6 +1084,46 @@ function getListPage() {
     },
   });
   return listPage;
+}
+
+/**
+ * #1169 skive 4c (doc/design/PLAN_1169_4B_DUPLISER_KURS.md, § 6): døp om kurset i raden, på språket lista viser. Redigeringen
+ * starter fra navnet som blir publisert: utkastets tittel når et utkast har en (`draftTitle`), ellers kursets. HELE språkkartet
+ * sendes, med den lagrede teksten raden viste (`expectedTitle`). Et publisert kurs får navnet i utkastet (tjeneren avgjør).
+ */
+function omdopKursIRad(courseId, btn, item) {
+  const rad = btn?.closest("tr");
+  if (!rad || !item) return;
+  const lagret = typeof item.draftTitle === "string" ? item.draftTitle : item.title;
+  const kart = lagretTittelkart(lagret);
+  startOmdoping({
+    rad,
+    gjeldendeTittel: kart[currentLocale] ?? "",
+    visningsspraak: currentLocale,
+    spraakNavn: localeLabels[currentLocale] ?? currentLocale,
+    tf,
+    onCancel: () => getListPage().renderTable(),
+    onSave: async (nyTittel, spraak) => {
+      try {
+        const body = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/title`, getHeaders, {
+          method: "PATCH",
+          body: JSON.stringify({ title: { ...kart, [spraak]: nyTittel }, expectedTitle: lagret }),
+        });
+        if (body?.renamedIn === "draft") showToast(t("courses.renameSavedDraft"), "success");
+        else if (body?.renamedIn === "course") showToast(t("ui.rename.saved"), "success");
+        renderListView();
+      } catch (err) {
+        apiErrorToast(err);
+        if (["course_changed", "course_draft_changed", "course_draft_unreadable", "course_has_draft"].includes(apiErrorCode(err))) renderListView();
+        else getListPage().renderTable();
+      }
+    },
+  });
+}
+
+/** #1153: adressen til et kurs, for «Kopi av» og «Kopiert til». */
+function courseHref(id) {
+  return `/admin-content/courses/${encodeURIComponent(id)}`;
 }
 
 async function renderListView() {
@@ -1225,17 +1216,20 @@ async function handleImportCoursePackageFile(event) {
         notPublishable > 0 ? tf("adminContent.courses.updatedKeptNotPublishable", { count: notPublishable }) : "",
         importCueDetail(updated),
       ].filter(Boolean);
+      // #1140 etappe 3b: de nye versjonene går ut med kursets «Publiser». Meldingen sier det når importen la nye versjoner klar;
+      // ingenting publiseres av seg selv. Meldingen er en advarsel bare når noe av det over står der, som før.
+      const tone = details.length > 0 ? "warning" : "success";
+      if ((s.updatedSections ?? 0) + (s.updatedModules ?? 0) > 0) details.push(t("courses.edition.importHint"));
       queueToast(
         tf("adminContent.courses.updated", {
           updated: (s.updatedSections ?? 0) + (s.updatedModules ?? 0),
           created: (s.createdSections ?? 0) + (s.createdModules ?? 0),
           removed: (s.removedSections ?? 0) + (s.removedModules ?? 0),
         }),
-        details.length > 0 ? "warning" : "success",
+        tone,
         details.join(" "),
       );
-      // 2.101.0: kurssiden spør straks om de nye versjonene skal publiseres (samlet).
-      window.location.href = `/admin-content/courses/${encodeURIComponent(updated.courseId)}?publishPending=1`;
+      window.location.href = `/admin-content/courses/${encodeURIComponent(updated.courseId)}`;
       return;
     }
     const result = await runWithWorkDialog(t("adminContent.work.importCourse"), () => apiFetch("/api/admin/content/courses/import", getHeaders, {
@@ -1379,8 +1373,8 @@ function handleListTableClick(event, btn = event.target.closest("[data-action]")
     exportCoursePackage(btn.dataset.courseId, btn.dataset.courseTitle, btn);
     return;
   }
-  if (btn.dataset.action === "publish-pending") {
-    openPendingPublishDialog(btn.dataset.courseId);
+  if (btn.dataset.action === "duplicate") {
+    duplicateCourseInAdmin(btn.dataset.courseId, btn.dataset.courseTitle, btn);
     return;
   }
   if (btn.dataset.action === "unpublish") {
@@ -1396,7 +1390,7 @@ function handleListTableClick(event, btn = event.target.closest("[data-action]")
     return;
   }
   if (btn.dataset.action === "delete") {
-    openDeleteDialog(btn.dataset.courseId, btn.dataset.courseTitle);
+    openDeleteDialog(btn.dataset.courseId, btn.dataset.courseTitle, btn);
     return;
   }
   if (btn.dataset.action === "cascade-delete") {
@@ -1564,10 +1558,15 @@ async function archiveCourseInAdmin(courseId, courseTitle, triggerButton = null)
 }
 
 /** Etter at en dialog er lukket: knappen som åpnet den, virker igjen og får fokuset tilbake (den var slått av da dialogen åpnet). */
+// #1169 skive 3: knappen kan ligge i en lukket «Mer»-meny (raden og hodet); da får «Mer» fokuset, som i modul- og seksjonsdialogene
+// (`focusBack` i module-lifecycle-dialogs.js). Før gikk fokuset til en skjult knapp og forsvant.
 function returnFocusTo(triggerButton) {
   if (!triggerButton) return;
   triggerButton.disabled = false;
-  if (triggerButton.isConnected) triggerButton.focus();
+  if (!triggerButton.isConnected) return;
+  const menu = triggerButton.closest("details.row-more");
+  if (menu && !menu.open) menu.querySelector("summary")?.focus();
+  else triggerButton.focus();
 }
 
 // En tjener uten forhåndsvisning (eldre enn 2.159.0): den enkle bekreftelsen og arkiveringen uten kropp, som før.
@@ -1648,10 +1647,36 @@ function initCourseArchiveDialog() {
   });
 }
 
-// #705: avpubliser et kurs (motstykke til Publiser). G3-vakta (påbegynt deltaker) i backend gir
-// en forklarende feilmelding hvis det ikke er lov.
+// #705: avpubliser et kurs (motstykke til Publiser). Ingen sperre på tjeneren: avpublisering kan alltid gjøres om med en ny
+// publisering (courseCommands.ts, `unpublishCourse`).
+// #1168: i publiseringsdialogens form (#1164), ikke nettleserens spørreboks: den sier hvem som mister tilgangen, med de samme
+// tallene som «Publiser» viser (`GET …/publish-audience`, kursets egen synlighet, ikke utkastets).
 async function unpublishCourseInAdmin(courseId, courseTitle, triggerButton = null) {
-  if (!window.confirm(tf("courses.unpublishConfirm", { title: courseTitle }))) {
+  if (triggerButton) {
+    triggerButton.disabled = true;
+    triggerButton.setAttribute("aria-busy", "true");
+  }
+  let audience;
+  try {
+    audience = await loadPublishAudience(courseId);
+  } catch (err) {
+    apiErrorToast(err);
+    triggerButton?.removeAttribute("aria-busy");
+    if (triggerButton) triggerButton.disabled = false;
+    return;
+  }
+  triggerButton?.removeAttribute("aria-busy");
+  if (triggerButton) triggerButton.disabled = false;
+  const answer = await openCoursePublishDialog({
+    mode: "plain",
+    audience,
+    title: tf("courses.unpublishDialog.title", { title: courseTitle }),
+    text: t("courses.unpublishDialog.text"),
+    confirmLabel: t("courses.unpublishDialog.confirm"),
+    audienceKeys: "courses.unpublishDialog",
+  });
+  if (!answer) {
+    returnFocusTo(triggerButton);
     return;
   }
   if (triggerButton) triggerButton.disabled = true;
@@ -1817,13 +1842,59 @@ function initCourseRestoreDialog() {
 }
 
 // ---------------------------------------------------------------------------
+// #1169 skive 4b: «Dupliser kurs» (doc/design/PLAN_1169_4B_DUPLISER_KURS.md)
+// ---------------------------------------------------------------------------
+
+let courseDuplicateBusy = false;
+
+/**
+ * Sidas egen bekreftelse (#1168) sier hva kopien er: de SAMME modulene og seksjonene (en endring gjelder begge kursene), uten klasser,
+ * tildelinger, kursbevis eller utkast, og upublisert. Tjeneren lager kopien i én transaksjon; så åpnes den. Ulagrede endringer i
+ * hodet er spurt om før dette (`confirmLeave`), så nettleseren skal ikke spørre en gang til (`leaveAnswered`, som modulens hode).
+ * Sperren står til den nye sida har tatt over, så et klikk til ikke lager en kopi til.
+ */
+async function duplicateCourseInAdmin(courseId, courseTitle, triggerButton) {
+  if (!courseId || courseDuplicateBusy) return;
+  const confirmed = await confirmLifecycleStep({
+    kind: "duplicate",
+    title: tf("courses.duplicateDialog.title", { title: courseTitle || courseId }),
+    text: t("courses.duplicateDialog.text"),
+    confirmLabel: t("ui.action.duplicate"),
+    t,
+    returnFocusTo: triggerButton,
+  });
+  if (!confirmed) return;
+  courseDuplicateBusy = true;
+  try {
+    const body = await runWithWorkDialog(t("adminContent.work.copying"), () => apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/duplicate`, getHeaders, {
+      method: "POST",
+      body: JSON.stringify({}),
+      headers: { "Idempotency-Key": `duplicate-${courseId}-${Date.now()}` },
+    }));
+    const copyId = body?.course?.id;
+    if (!copyId) throw new Error(t("courses.noIdReturned"));
+    queueToast(tf("courses.duplicated", { title: courseTitle || courseId }), "success");
+    courseFormPage?.leaveAnswered?.();
+    window.location.href = `/admin-content/courses/${encodeURIComponent(copyId)}`;
+  } catch (err) {
+    courseDuplicateBusy = false;
+    apiErrorToast(err);
+    returnFocusTo(triggerButton);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Delete dialog
 // ---------------------------------------------------------------------------
 
 let pendingDeleteId = null;
+// QA-porten 2.189.0: knappen som åpnet dialogen, får fokuset tilbake når dialogen lukkes uten sletting (Avbryt eller Escape).
+// Den ligger under «Mer» nå, så det er «Mer» som får det (`returnFocusTo`).
+let pendingDeleteTrigger = null;
 
-function openDeleteDialog(courseId, courseTitle) {
+function openDeleteDialog(courseId, courseTitle, trigger = null) {
   pendingDeleteId = courseId;
+  pendingDeleteTrigger = trigger;
   deleteDialogText.textContent = buildCourseDeleteDialogText(courseTitle, tf);
   deleteDialog.showModal();
 }
@@ -2008,6 +2079,9 @@ let courseModules = [];
 
 // All available library modules (for the combobox)
 let allLibraryModules = [];
+// #1171 (2.193.0): moduler uten publisert versjon. De tilbys ikke i søket (#440), men søket sier fra når de matcher, i stedet
+// for at modulen bare ikke dukker opp.
+let unpublishedLibraryModules = [];
 
 // All available library sections (for the section picker, #490)
 let allLibrarySections = [];
@@ -2053,7 +2127,7 @@ async function renderDetailView(courseId) {
   }
 
   // Det søket i kursbyggeren kan tilby. Feiler hentingen ved åpning, står lista tom.
-  try { allLibraryModules = await loadPickerModules(); } catch { allLibraryModules = []; }
+  try { ({ live: allLibraryModules, unpublished: unpublishedLibraryModules } = await loadPickerModules()); } catch { allLibraryModules = []; unpublishedLibraryModules = []; }
   try { allLibrarySections = await loadPickerSections(); } catch { allLibrarySections = []; }
   bindPickerRefresh();
 
@@ -2074,7 +2148,7 @@ async function renderDetailView(courseId) {
       const itemsData = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/items`, getHeaders);
       publishedItems = (itemsData.items ?? [])
         .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map(it => ({ type: it.type, refId: it.type === "MODULE" ? it.moduleId : it.sectionId, title: localizedText(it.title) || it.moduleId || it.sectionId, discussionsEnabled: it.discussionsEnabled !== false }));
+        .map(it => ({ type: it.type, refId: it.type === "MODULE" ? it.moduleId : it.sectionId, title: localizedText(it.title) || it.moduleId || it.sectionId, discussionsEnabled: it.discussionsEnabled !== false, ...courseItemMajors(it) }));
     } catch {
       publishedItems = null;
     }
@@ -2147,8 +2221,9 @@ async function renderDetailView(courseId) {
     moduleCount: courseModules.filter(it => it.type === "MODULE").length,
   });
 
-  // #1165: «Publiser nye versjoner» er eiernes; ruta er vaktet, og en annens kurs spør ikke.
-  pendingVersions = course && course.canManage !== false ? await loadPendingVersions(courseId) : null;
+  // #1140 etappe 3b: de nye versjonene som går ut med «Publiser». Fra utkastet når det finnes (lista der avgjør), ellers fra
+  // kursdetaljen. Tjeneren sender dem bare til den som kan endre kurset (#1165).
+  courseNewVersions = (draft ? draft.newVersions : course?.newVersions) ?? null;
   // 2.102.0: temaene kurset kan velge blant. Kom ikke lista, vises ikke valget — og da sendes
   // heller ingen themeIds ved lagring, så kursets temaer ikke viskes ut av en feil.
   const availableThemes = await loadAvailableThemes();
@@ -2160,14 +2235,24 @@ async function renderDetailView(courseId) {
   page.markClean();
   if (!courseId) document.getElementById("title-nb")?.focus();
 
-  // 2.101.0: kom forfatteren hit fra «Oppdater dette kurset», stilles spørsmålet med en gang. Flagget
-  // fjernes fra adressen, så en omlasting ikke spør på nytt.
   const params = new URLSearchParams(window.location.search);
+  // #1140 etappe 3b: «?publishPending=1» (importen før 3b) åpner ikke noe lenger. Flagget tas bort fra adressen; «Publiser» står i
+  // handlingsraden. #1170: `history.state` står (merkene i return-to.js kan ligge der).
   if (courseId && params.has("publishPending")) {
     params.delete("publishPending");
     const query = params.toString();
-    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
-    if ((pendingVersions?.items?.length ?? 0) > 0) await openPendingPublishDialog(courseId);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }
+  // #1169 skive 4: «Publiser utkastet» i kurslista åpner kurset med `?publishDraft=1`, og hodets knapp kjøres — med versjonsspørsmålet
+  // og porten der. Bare når knappen faktisk står (et publisert kurs med et lesbart utkast). Flagget fjernes, som over.
+  if (courseId && params.has("publishDraft")) {
+    params.delete("publishDraft");
+    const query = params.toString();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    // Kurset spør alltid i sin dialog før noe publiseres. QA 2.190.0: er det ikke noe utkast å publisere (lista var gammel, eller
+    // utkastet kan ikke leses), sier sida det i stedet for å gjøre ingenting.
+    if (document.getElementById("publishCourseDraftBtn")) await publishCourseDraftFromForm();
+    else showToast(t("courses.draft.publishNothing"), "info");
   }
 }
 
@@ -2247,26 +2332,32 @@ function courseDetailBodyHtml() {
         <h2 class="detail-section-title">${escapeHtml(t("ui.tab.settings"))}</h2>
         <div class="form-field">
           <label for="enrollmentPolicy">${escapeHtml(t("courses.visibility"))}</label>
-          <select id="enrollmentPolicy">
+          <select id="enrollmentPolicy" aria-describedby="enrollmentPolicyHelp">
             <option value="OPEN"${enrollmentPolicy !== "RESTRICTED" ? " selected" : ""}>${escapeHtml(t("courses.visibility.open"))}</option>
             <option value="RESTRICTED"${enrollmentPolicy === "RESTRICTED" ? " selected" : ""}>${escapeHtml(t("courses.visibility.restricted"))}</option>
           </select>
+          <!-- #1197: «Åpent» er frivillig; påkrevd for alle er klassen «Alle deltakere» (doc/DECISIONS.md 2026-11-26). -->
+          <p class="small" id="enrollmentPolicyHelp" style="margin: 4px 0 0">${escapeHtml(courseVisibilityHelp(enrollmentPolicy))}</p>
         </div>
         <div class="form-field" style="margin-top: var(--space-2)">
           <label for="sortOrder">${escapeHtml(t("courses.sortOrder"))}</label>
           <input type="number" id="sortOrder" min="0" max="9999" step="1" inputmode="numeric" value="${escapeHtml(sortOrder)}" style="max-width: 8rem" />
           <p class="small" style="margin: 4px 0 0">${escapeHtml(t("courses.sortOrderHelp"))}</p>
         </div>
+        <!-- 2.203.0: samme avkrysning som modulens Innstillinger (.settings-check). E-posten til eierne hører til diskusjonen
+             og står rykket inn under den. -->
         <div class="form-field" style="margin-top: var(--space-2)">
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+          <label class="settings-check">
             <input type="checkbox" id="discussionsEnabled"${discussionsEnabled ? " checked" : ""} />
-            ${escapeHtml(t("courses.discussionsEnabled"))}
+            <span>${escapeHtml(t("courses.discussionsEnabled"))}</span>
           </label>
-          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:6px;">
-            <input type="checkbox" id="discussionOwnerNotifications"${discussionOwnerNotifications ? " checked" : ""} />
-            ${escapeHtml(t("courses.discussionOwnerNotifications"))}
-          </label>
-          <p class="small" style="margin: 4px 0 0">${escapeHtml(t("courses.discussionOwnerNotificationsHelp"))}</p>
+          <div class="settings-check-sub">
+            <label class="settings-check" style="margin-top: 6px">
+              <input type="checkbox" id="discussionOwnerNotifications"${discussionOwnerNotifications ? " checked" : ""} />
+              <span>${escapeHtml(t("courses.discussionOwnerNotifications"))}</span>
+            </label>
+            <p class="small" style="margin: 4px 0 0">${escapeHtml(t("courses.discussionOwnerNotificationsHelp"))}</p>
+          </div>
         </div>
         <div class="form-field" style="margin-top: var(--space-2)">
           <label for="courseShareLink">${escapeHtml(t("courses.shareLink"))}</label>
@@ -2305,8 +2396,18 @@ async function copyCourseShareLink() {
   }
 }
 
+// 2.203.0: hjelpeteksten under «Hvem ser kurset» forklarer valget som står, ikke alltid «Åpent for alle».
+function courseVisibilityHelp(policy) {
+  return t(policy === "RESTRICTED" ? "courses.visibilityHelpRestricted" : "courses.visibilityHelp");
+}
+
 function bindCourseDetail() {
   const { courseId } = courseDetail;
+  const policySelect = document.getElementById("enrollmentPolicy");
+  policySelect?.addEventListener("change", () => {
+    const help = document.getElementById("enrollmentPolicyHelp");
+    if (help) help.textContent = courseVisibilityHelp(policySelect.value);
+  });
   renderModuleList();
   showCourseItemsLoadError();
   initDetailEventListeners(courseId);
@@ -2374,6 +2475,10 @@ function getCourseFormPage() {
     host: pageContent,
     texts: courseFormTexts,
     backHref: "/admin-content/courses",
+    // #1170: åpnet rett fra kurslista (merket ved lasting) går «← Tilbake til alle kurs» ett steg tilbake, som nettleserens tilbake.
+    backSteps: () => isOverList(),
+    // #1153: «Kopi av «…»» og «Kopiert til» under navnet.
+    titleNote: () => copyHeaderNoteHtml(courseDetail?.course, { hrefFor: courseHref, t }),
     title: () => {
       const nb = document.getElementById("title-nb")?.value?.trim();
       if (nb) return nb;
@@ -2384,11 +2489,12 @@ function getCourseFormPage() {
       return courseDetail?.course ? (localizedText(courseDetail.course.title) || "") : "";
     },
     item: () => courseDetail?.course ?? null,
+    isNew: () => !courseDetail?.courseId,
     // #934 skive 3: versjonen («v3.2») ved statusmerket. Et nytt kurs har ingen ennå.
     // #1140 etappe 2: med utkast «Publisert» + «Nyere utkast» (det felles merket), og linja om hvem som lagret det.
     statusHtml: () => {
       const course = courseDetail?.course ?? null;
-      return course ? lifecycleBadge(course, t) + courseVersionChipHtml(course) + courseDraftStateHtml(course) + courseArchivedNoticeHtml() : "";
+      return course ? lifecycleBadge(course, t, { versionChip: courseVersionChipHtml(course) }) + courseDraftStateHtml(course) + courseArchivedNoticeHtml() : "";
     },
     t,
     actions: () => courseDetailActions(),
@@ -2397,7 +2503,8 @@ function getCourseFormPage() {
       current: () => activeDetailLocale,
       onChange: (loc) => switchDetailLocale(loc),
     },
-    tabs: { items: () => [{ id: "rediger", label: t("ui.tab.edit") }, { id: "innstillinger", label: t("ui.tab.settings") }], initial: "rediger" },
+    // #1170: fanen står i adressen (`?tab=settings`, form-page.js), så en oppfriskning åpner samme fane.
+    tabs: { items: () => [{ id: "rediger", label: t("ui.tab.edit") }, { id: "innstillinger", label: t("ui.tab.settings") }] },
     body: () => courseDetailBodyHtml(),
     // #1150 skive 2b: et arkivert kurs har ingen Lagre/Avbryt (se `courseIsArchived`). Leses hver gang hodet tegnes.
     save: { onSave: () => saveCourse(courseDetail?.courseId ?? null), get hidden() { return courseIsLocked(); } },
@@ -2415,36 +2522,45 @@ function courseDetailActions() {
   const cid = escapeHtml(c.id);
   const ctitle = escapeHtml(localizedText(c.title) || c.id);
   const moduleCount = courseModules.filter(it => it.type === "MODULE").length;
-  const pendingCount = lifecycle === "archived" ? 0 : (pendingVersions?.items?.length ?? 0);
   // #1140 etappe 2: rett etter Lagre og Avbryt, og bare når kurset har et lagret utkast. «Publiser utkastet» bare for et
   // publisert kurs (serveren avviser ellers); «Forkast utkast» alltid, så et utkast aldri står uten en vei ut.
   const draftLoaded = courseDraft != null && courseHasDraft(c);
-  // #1165: en annens kurs leses og eksporteres; resten er eiernes (tjeneren avviser det med 403).
-  if (courseIsReadOnly()) {
-    return [`<button type="button" class="row-action-btn" data-action="export" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.export"))}</button>`];
-  }
-  return [
-    draftLoaded && isLiveLifecycle(lifecycle) && !courseDraft.unreadable
-      ? `<button type="button" id="publishCourseDraftBtn" class="row-action-btn" data-action="publish-draft" data-course-id="${cid}">${escapeHtml(t("courses.draft.publishAction"))}</button>`
-      : "",
+  const exportBtn = `<button type="button" class="row-action-btn" data-action="export" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.export"))}</button>`;
+  const archived = lifecycle === "archived";
+  // #1169 skive 4b: «Dupliser» først under «Mer», også for den som ikke eier kurset; ikke for et arkivert.
+  const duplicateBtn = archived ? "" : `<button type="button" class="row-action-btn" data-action="duplicate" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.duplicate"))}</button>`;
+  // #1165: en annens kurs leses, kopieres og eksporteres; resten er eiernes (tjeneren avviser det med 403).
+  if (courseIsReadOnly()) return { more: [duplicateBtn, exportBtn] };
+  const live = isLiveLifecycle(lifecycle);
+  // #1169 skive 2 (doc/DECISIONS.md 28.11.2026): hovedhandlingen for tilstanden som fylt knapp, resten under «Mer» i fast
+  // rekkefølge (Eksporter · Forkast utkast · Avpubliser · Arkiver / Slett).
+  // #1140 etappe 3b: ÉN «Publiser» for et publisert kurs, når det har et utkast eller nye versjoner (id-en er den fra etappe 2).
+  const publishDraft = live && !archived && ((draftLoaded && !courseDraft.unreadable) || (!courseHasDraft(c) && courseNewVersionItems().length > 0));
+  const primary = archived
+    ? [`<button type="button" class="row-action-btn is-primary" data-action="restore" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.restore"))}</button>`]
+    : [
+      publishDraft
+        ? `<button type="button" id="publishCourseDraftBtn" class="row-action-btn is-primary" data-action="publish-draft" data-course-id="${cid}">${escapeHtml(t("courses.edition.publishAction"))}</button>`
+        : "",
+      !live && moduleCount > 0
+        ? `<button type="button" id="publishCourseBtn" class="row-action-btn is-primary" data-action="publish" data-course-id="${cid}">${escapeHtml(t("ui.action.publish"))}</button>`
+        : "",
+    ];
+  const more = [
+    duplicateBtn,
+    exportBtn,
     draftLoaded
       ? `<button type="button" id="discardCourseDraftBtn" class="row-action-btn" data-action="discard-draft" data-course-id="${cid}">${escapeHtml(t("courses.draft.discardAction"))}</button>`
       : "",
-    pendingCount > 0
-      ? `<button type="button" class="row-action-btn" data-action="publish-pending" data-course-id="${cid}">${escapeHtml(tf("adminContent.courses.pendingPublish.action", { count: pendingCount }))}</button>`
+    !archived && live
+      ? `<button type="button" class="row-action-btn" data-action="unpublish" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.unpublish"))}</button>`
       : "",
-    `<button type="button" class="row-action-btn" data-action="export" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.export"))}</button>`,
-    lifecycle === "archived" ? ""
-      : isLiveLifecycle(lifecycle)
-        ? `<button type="button" class="row-action-btn" data-action="unpublish" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.unpublish"))}</button>`
-        : (moduleCount > 0 ? `<button type="button" id="publishCourseBtn" class="row-action-btn" data-action="publish" data-course-id="${cid}">${escapeHtml(t("ui.action.publish"))}</button>` : ""),
-    lifecycle === "archived"
-      ? `<button type="button" class="row-action-btn" data-action="restore" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.restore"))}</button>`
-      : `<button type="button" class="row-action-btn" data-action="archive" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.archive"))}</button>`,
-    lifecycle === "archived" ? `<button type="button" class="row-action-btn destructive" data-action="delete" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.delete"))}</button>` : "",
+    archived ? "" : `<button type="button" class="row-action-btn" data-action="archive" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.archive"))}</button>`,
+    archived ? `<button type="button" class="row-action-btn destructive" data-action="delete" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("ui.action.delete"))}</button>` : "",
     // #1151 skive 3b/3c: «Slett med innhold» bare for et arkivert kurs, som i lista (tjeneren: `delete_requires_archived`).
-    isAdministrator() && lifecycle === "archived" ? `<button type="button" class="row-action-btn destructive" data-action="cascade-delete" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("courses.deleteWithContent"))}</button>` : "",
+    isAdministrator() && archived ? `<button type="button" class="row-action-btn destructive" data-action="cascade-delete" data-course-id="${cid}" data-course-title="${ctitle}">${escapeHtml(t("courses.deleteWithContent"))}</button>` : "",
   ];
+  return { primary, more };
 }
 
 /**
@@ -2504,8 +2620,39 @@ function courseVersionNumber(course) {
 function courseDraftItemProblem(item) {
   if (item?.missing) return "missing";
   if (item?.archivedAt) return "archived";
-  if (item?.unpublished) return "unpublished";
+  // 2.209.0 (planen, punkt 4): et nytt element som går ut med kurset (`publishesWithCourse`), men ikke er ferdig, stopper
+  // publiseringen (`422 course_pending_blocked`). Raden sier det før forfatteren trykker «Publiser».
+  if (item?.publishesWithCourse && item.notReady) return "notReady";
+  // #1192 punkt 4: en upublisert seksjon stopper ikke publiseringen; den er skjult for deltakerne (`courseDraftItemNote`).
+  // 2.209.0: en ny modul forfatteren eier, publiseres med kurset; bare andres upubliserte modul stopper.
+  if (item?.unpublished && item.type === "MODULE" && !item.publishesWithCourse) return "unpublished";
   return null;
+}
+
+/**
+ * En merknad som ikke stopper publiseringen: et nytt element som publiseres sammen med kurset (2.209.0), eller en ny seksjon uten
+ * publisert versjon som deltakerne ikke ser ennå (andres).
+ */
+function courseDraftItemNote(item) {
+  if (courseDraftItemProblem(item)) return null;
+  if (item?.publishesWithCourse) return "publishesWithCourse";
+  return item?.unpublished && item.type === "SECTION" ? "sectionHidden" : null;
+}
+
+/**
+ * Merknaden for en rad i lista. Seksjonsbiblioteket er kilden (`activeVersionId`), så raden får merknaden uansett hvordan den kom
+ * inn: lagt til fra velgeren, lest fra utkastet, eller fra det publiserte kurset (QA-porten 2026-11-24: velgeren mistet
+ * tilstanden, og «Publiser utkastet» rett etter «Legg til» ga ingen merknad). Mangler biblioteket, står serverens flagg.
+ */
+function courseItemNote(m) {
+  if (m.problem) return null;
+  // 2.209.0: serveren har sagt at elementet går ut med kurset; det gjelder over bibliotekets «ikke publisert».
+  if (m.note === "publishesWithCourse") return m.note;
+  if (m.type === "SECTION") {
+    const lib = allLibrarySections.find((s) => s.id === m.refId);
+    if (lib) return lib.activeVersionId == null ? "sectionHidden" : null;
+  }
+  return m.note ?? null;
 }
 
 function courseDraftItemToFormItem(item) {
@@ -2516,6 +2663,8 @@ function courseDraftItemToFormItem(item) {
     title: localizedText(item.title) || refId,
     discussionsEnabled: item.discussionsEnabled !== false,
     problem: courseDraftItemProblem(item),
+    note: courseDraftItemNote(item),
+    ...courseItemMajors(item),
   };
 }
 
@@ -2564,19 +2713,25 @@ function showCourseDraftError(err) {
 }
 
 /**
- * «Publiser utkastet». Ulagrede endringer lagres først (feiler det, publiseres ingenting). Er lista endret mot den publiserte og
- * noen har kursbevis, kommer «Hva slags endring er dette?» med knappen «Publiser som {x.y}»; ellers publiseres det direkte.
- * Ingen visning av hva som endres (produkteier 2026-11-12).
+ * #1140 etappe 3b: kursets ene «Publiser» (var «Publiser utkastet»). Utkastet og forfatterens nye versjoner i kurset går ut
+ * sammen, med ett svar. Ulagrede endringer lagres først (feiler det, publiseres ingenting). De nye versjonene leses på nytt (fra
+ * utkastet, eller fra kursdetaljen uten utkast), så dialogen viser det som går ut nå. Kan noe av det ikke publiseres, sier
+ * dialogen hvorfor, og ingenting går ut. Er innholdet endret (lista, «Ta i bruk» eller en ny versjon) og noen har kursbevis,
+ * kommer «Hva slags endring er dette?» med knappen «Publiser som {x.y}»; ellers den enkle dialogen. Ingen visning av hva som
+ * endres i lista (produkteier 2026-11-12).
  */
 async function publishCourseDraftFromForm() {
   const courseId = courseDetail?.courseId ?? null;
   const course = courseDetail?.course ?? null;
-  if (courseDraftActionRunning || !courseId || !course || !courseDraft || courseDraft.unreadable) return;
+  if (courseDraftActionRunning || !courseId || !course) return;
+  if (courseDraft?.unreadable) return;
+  if (!courseDraft && courseNewVersionItems().length === 0) return;
   const page = getCourseFormPage();
-  // En lagring som pågår («Lagre» rett før «Publiser utkastet»), må bli ferdig først: ellers sendes to lagringer med samme
-  // teller, og den ene får «noen andre har endret utkastet».
+  // En lagring som pågår («Lagre» rett før «Publiser»), må bli ferdig først: ellers sendes to lagringer med samme teller, og den
+  // ene får «noen andre har endret utkastet».
   if (page.state.saving) return;
   courseDraftActionRunning = true;
+  const trigger = () => document.getElementById("publishCourseDraftBtn");
   try {
     if (page.state.dirty) {
       page.setBusy(true);
@@ -2589,45 +2744,101 @@ async function publishCourseDraftFromForm() {
       if (!saved) return;
       page.markClean();
     }
-    // Lista i utkastet (skjemaet er lagret nå) mot den publiserte. Kom ikke den publiserte lista, vet vi det ikke: da avgjør
-    // serveren, og svarer `course_version_required` hvis spørsmålet trengs.
-    const changes = publishedCourseItemsKey === null ? null : courseItemChanges(publishedCourseItemsKey, courseModules);
-    const listChanged = publishedCourseItemsKey !== null && courseItemsKey(courseModules) !== publishedCourseItemsKey;
-    // #1164: hvem som ser kurset etter publiseringen, med synligheten i utkastet. Kom ikke svaret, publiseres ingenting.
-    let audience;
+    // De nye versjonene slik de står nå. Med utkast (også et som nettopp ble lagret) fra utkastet, ellers fra kursdetaljen.
+    let newVersions;
+    let freshCourse = course;
     try {
-      audience = await loadPublishAudience(courseId, { fromDraft: true });
+      if (courseDraft) {
+        const view = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/draft`, getHeaders);
+        newVersions = view?.draft?.newVersions ?? null;
+      } else {
+        freshCourse = (await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}`, getHeaders))?.course ?? course;
+        newVersions = freshCourse?.newVersions ?? null;
+      }
     } catch (err) {
       showCourseDraftError(err);
       return;
     }
+    courseNewVersions = newVersions;
+    const dialogItems = newVersionDialogItems(newVersions);
+    if (newVersions && newVersions.publishable === false) {
+      await openCoursePublishDialog({ mode: "blocked", items: dialogItems });
+      return returnFocusTo(trigger());
+    }
+    if (!courseDraft && dialogItems.length === 0) {
+      // Noen andre publiserte dem mens skjemaet sto: det er ingenting å publisere lenger.
+      showToast(t("courses.draft.publishNothing"), "info");
+      await renderDetailView(courseId);
+      return;
+    }
+    // Lista i utkastet (skjemaet er lagret nå) mot den publiserte. Kom ikke den publiserte lista, vet vi det ikke: da avgjør
+    // serveren, og svarer `course_version_required` hvis spørsmålet trengs.
+    const changes = !courseDraft ? { added: 0, removed: 0, moved: 0, adopted: 0 } : publishedCourseItemsKey === null ? null : courseItemChanges(publishedCourseItemsKey, courseModules);
+    const listChanged = Boolean(courseDraft) && publishedCourseItemsKey !== null && courseItemsKey(courseModules) !== publishedCourseItemsKey;
+    const contentChanged = listChanged || dialogItems.length > 0;
+    // #1164: hvem som ser kurset etter publiseringen, med synligheten i utkastet. Kom ikke svaret, publiseres ingenting.
+    let audience;
+    try {
+      audience = await loadPublishAudience(courseId, { fromDraft: Boolean(courseDraft) });
+    } catch (err) {
+      showCourseDraftError(err);
+      return;
+    }
+    const target = { courseId, course: freshCourse, versionIds: (newVersions?.items ?? []).map((item) => item.versionId), newVersions, changes, audience };
     let answer;
-    if (listChanged && Number(course.certificateHolders) > 0) {
-      // Spørsmålet om versjon og hvem som ser kurset, i én dialog.
-      answer = await askCourseVersion(course, changes, { saveKey: "courses.draft.publishAs", audience });
-      if (answer === null) return returnFocusTo(document.getElementById("publishCourseDraftBtn"));
+    if (contentChanged && Number(freshCourse.certificateHolders) > 0) {
+      // Spørsmålet om versjon, hva som går ut og hvem som ser kurset, i én dialog.
+      answer = await askCourseVersion(freshCourse, changes ?? { added: 0, removed: 0, moved: 0, adopted: 0 }, { saveKey: "courses.draft.publishAs", audience, newVersions });
+      if (answer === null) return returnFocusTo(trigger());
     } else {
       const confirmed = await openCoursePublishDialog({
         mode: "plain",
+        items: dialogItems,
         audience,
         title: t("courses.publishDialog.draftTitle"),
-        confirmLabel: t("courses.draft.publishAction"),
+        text: [newVersionsFootnote(newVersions), dialogItems.length > 0 ? t("courses.edition.goesOut") : ""].filter(Boolean).join(" "),
+        confirmLabel: t("courses.edition.publishAction"),
       });
-      if (!confirmed) return returnFocusTo(document.getElementById("publishCourseDraftBtn"));
+      if (!confirmed) return returnFocusTo(trigger());
     }
-    await commitCourseDraftPublish(courseId, course, answer, changes, false, audience);
+    await commitCourseDraftPublish(target, answer);
   } finally {
     courseDraftActionRunning = false;
   }
 }
 
-async function commitCourseDraftPublish(courseId, course, answer, changes, retried = false, audience = null) {
+/** Feilene som betyr at det skjemaet viste, ikke lenger er det som står: ingenting er publisert, og sida lastes på nytt. */
+const COURSE_EDITION_STALE = new Set(["pending_versions_changed", "course_nothing_to_publish"]);
+
+/**
+ * 2.209.0 (produkteier 2026-12-07): noe som skulle gå ut med kurset, er ikke ferdig, og ingenting er publisert. Sperren står; forfatteren
+ * skal se HVA og HVORFOR. Kursets «Publiser» (`422 course_pending_blocked`, `details.items`) og «Publiser kurs»
+ * (`422 course_publish_blocked_by_items`, `details.unpublishedItems`) får samme sperrede dialog som før trykket: elementene med det som
+ * mangler, på leserens språk, og en lenke til modulen. Svarer `true` når dialogen ble vist.
+ */
+async function showCoursePublishBlocked(err) {
+  const code = apiErrorCode(err);
+  const details = apiErrorBody(err)?.details;
+  const items = code === "course_pending_blocked"
+    ? newVersionDialogItems({ items: details?.items })
+    : code === "course_publish_blocked_by_items" && Array.isArray(details?.unpublishedItems) ? details.unpublishedItems : null;
+  if (!items || items.length === 0) return false;
+  await openCoursePublishDialog({ mode: "blocked", items });
+  return true;
+}
+
+async function commitCourseDraftPublish(target, answer, retried = false) {
+  const { courseId, course, versionIds, newVersions, changes, audience } = target;
   const draft = courseDraft;
+  // Utkastet fana lastet, eller (uten utkast) kursets teller. `versionIds` er settet dialogen viste; tjeneren sammenligner.
+  const loaded = draft
+    ? { draftId: draft.draftId, revision: draft.revision }
+    : { expectedRevision: Number.isInteger(course?.contentRevision) ? course.contentRevision : 0 };
   try {
-    const result = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/draft/publish`, getHeaders, {
+    const result = await runWithWorkDialog(t("adminContent.work.publishing"), () => apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/draft/publish`, getHeaders, {
       method: "POST",
-      body: JSON.stringify({ loaded: { draftId: draft.draftId, revision: draft.revision }, ...versionRequestBody(answer, "version") }),
-    });
+      body: JSON.stringify({ loaded, versionIds, ...versionRequestBody(answer, "version") }),
+    }));
     showToast(t("courses.draft.published"), "success", tf("courses.draft.publishedDetail", { version: courseVersionNumber(result?.course ?? course) }));
     await renderDetailView(courseId);
   } catch (err) {
@@ -2635,12 +2846,66 @@ async function commitCourseDraftPublish(courseId, course, answer, changes, retri
     if (!retried && answer === undefined && apiErrorCode(err) === "course_version_required") {
       const holders = Number(apiErrorBody(err)?.details?.certificateHolders);
       const asked = { ...course, certificateHolders: Number.isFinite(holders) && holders > 0 ? holders : course.certificateHolders };
-      const again = await askCourseVersion(asked, changes ?? { added: 0, removed: 0, moved: 0 }, { saveKey: "courses.draft.publishAs", audience });
+      const again = await askCourseVersion(asked, changes ?? { added: 0, removed: 0, moved: 0, adopted: 0 }, { saveKey: "courses.draft.publishAs", audience, newVersions });
       if (again === null) return;
-      await commitCourseDraftPublish(courseId, asked, again, changes, true, audience);
+      await commitCourseDraftPublish({ ...target, course: asked }, again, true);
+      return;
+    }
+    // 2.209.0: noe som skulle gå ut, er ikke ferdig. Dialogen sier hva og hvorfor; sida viser så det som står nå.
+    if (await showCoursePublishBlocked(err)) {
+      await renderDetailView(courseId);
+      return;
+    }
+    // #1140 etappe 3b: de nye versjonene er endret eller er borte. Ingenting er publisert; sida viser det som står nå, og forfatteren
+    // trykker «Publiser» på nytt.
+    if (COURSE_EDITION_STALE.has(apiErrorCode(err))) {
+      showToast(t("courses.edition.changed"), "warning");
+      await renderDetailView(courseId);
+      return;
+    }
+    // #1178 skive 2: navnet eller beskrivelsen i det som skulle ut, mangler et språk. Utkastet står (transaksjonen er rullet
+    // tilbake), og «Fyll inn det som mangler» fyller hullene i skjemaet, lagrer utkastet og publiserer det på nytt.
+    const gateIssues = courseTextGateIssuesFrom(err);
+    if (gateIssues) {
+      showCourseTextGateToast(gateIssues, () => fillCourseDraftTextThenPublish({ target, issues: gateIssues, answer }));
       return;
     }
     showCourseDraftError(err);
+  }
+}
+
+/**
+ * #1178 skive 2, vei 3 («Publiser utkastet», bare i skjemaet): skjemaet viser utkastet slik det er lagret («Publiser utkastet»
+ * lagret ulagrede endringer først), med det utkastet lot stå «som publisert» fylt inn. Hullene fylles inn i feltene, utkastet
+ * lagres uten ny oversetting (ellers ville de utfylte språkene sett «endret» ut og blitt oversatt videre), og publiseres på nytt
+ * med de samme svarene. Utkastets id og teller følger lagringen: har noen andre lagret det siden, avviser tjeneren (409).
+ */
+async function fillCourseDraftTextThenPublish({ target, issues, answer }) {
+  const { courseId } = target;
+  const page = getCourseFormPage();
+  if (courseDraftActionRunning || page.state.saving || courseDetail?.courseId !== courseId) return;
+  courseDraftActionRunning = true;
+  try {
+    const outcome = await runWithWorkDialog(t("courses.textGate.filling"), async () => {
+      const gaps = await translateCourseTextGaps(issues, collectLocaleValues());
+      if (!gaps) return "noSource";
+      if (gaps.filled === 0) return "failed";
+      applyCourseLocaleValuesToForm(gaps.values);
+      const saved = await saveCourse(courseId, { beforePublish: true, skipTranslation: true });
+      if (!saved) return "notSaved";
+      page.markClean();
+      return gaps.stillMissing ? "partial" : "saved";
+    });
+    // Lagringen viste selv hvorfor den stoppet (feilbanneret).
+    if (outcome === "notSaved") return;
+    if (outcome !== "saved") {
+      reportCourseTextFill(outcome);
+      return;
+    }
+    // Lagringen lagde et utkast om kurset ikke hadde ett: publiseringen sender det (`courseDraft` er satt av lagringen).
+    await commitCourseDraftPublish(target, answer);
+  } finally {
+    courseDraftActionRunning = false;
   }
 }
 
@@ -2695,26 +2960,42 @@ function renderModuleList() {
   // #1046 G1: den delte «rad i skjema» (shared.css .form-row) — samme rad som klassens kurs og medlemmer.
   container.innerHTML = `<ul class="form-rows" id="moduleList">
     ${courseModules.map((m, i) => {
-      // #744: åpne elementets editor i ny fane så kursbyggeren ikke går tapt.
+      // #1170 (doc/DECISIONS.md 30.11.2026): elementet åpnes i SAMME fane (var ny fane, #744). Er kurset ulagret, lagres det
+      // først (`openCourseItem`), så ingenting går tapt; lenka spør derfor ikke «forlate sida?» (`data-form-saves-first`).
       // Modul → samtale-editoren; seksjon → seksjons-editoren.
       const openHref = buildCourseItemHref(m, aktivtKursId);
       // #1140 etappe 2: et element i utkastet som er arkivert, avpublisert eller slettet siden utkastet ble lagret, merkes med
       // grunnen. Publiseringen avvises av serveren til det er tatt ut.
+      // #1192 punkt 4: en upublisert seksjon får en merknad som ikke stopper publiseringen.
+      const note = courseItemNote(m);
+      // #1140 etappe 3b (punkt 3): en nyere hovedversjon av modulen, og «Ta i bruk». Tatt i bruk: hvilken, og «Avbryt». Det er en
+      // vanlig endring i skjemaet; den går ut med «Publiser» (eller med Lagre, for et kurs som aldri er publisert). Ikke i et
+      // kurs som ikke kan endres.
+      const newerMajor = courseIsLocked() ? null : courseItemNewerMajor(m);
+      const adopted = !courseIsLocked() && courseItemAdopted(m);
+      const majorNote = newerMajor
+        ? `<span class="form-row-note" data-item-newer-major="${newerMajor}">${escapeHtml(tf("courses.adopt.available", { n: newerMajor }))} <button type="button" class="row-action-btn" data-adopt="${i}">${escapeHtml(t("courses.adopt.action"))}</button></span>`
+        : adopted
+          ? `<span class="form-row-note" data-item-adopted="${m.shownMajor}">${escapeHtml(tf("courses.adopt.adopted", { n: m.shownMajor, from: m.liveMajor }))} <button type="button" class="row-action-btn" data-adopt-cancel="${i}">${escapeHtml(t("courses.adopt.cancel"))}</button></span>`
+          : "";
       const problemNote = m.problem
         ? `<span class="form-row-note" data-item-problem="${escapeHtml(m.problem)}">${escapeHtml(t(`courses.draft.item.${m.problem}`))}</span>`
-        : "";
+        : note
+          ? `<span class="form-row-note" data-item-note="${escapeHtml(note)}">${escapeHtml(t(`courses.draft.item.${note}`))}</span>`
+          : "";
       return `
-      <li class="form-row${m.problem ? " is-blocked" : ""}" data-item-type="${m.type}" data-ref-id="${escapeHtml(m.refId)}">
+      <li class="form-row${m.problem ? " is-blocked" : note || majorNote ? " has-note" : ""}" data-item-type="${m.type}" data-ref-id="${escapeHtml(m.refId)}">
         <span class="form-row-order">${i + 1}.</span>
         <span class="form-row-badge">${courseItemTypeBadge(m.type)}</span>
         <span class="form-row-title">${escapeHtml(m.title)}</span>
         <div class="form-row-actions">
           <button type="button" class="row-action-btn" data-move="up" data-index="${i}" ${i === 0 ? "disabled" : ""} aria-label="${escapeHtml(t("courses.moveUp"))}">↑</button>
           <button type="button" class="row-action-btn" data-move="down" data-index="${i}" ${i === courseModules.length - 1 ? "disabled" : ""} aria-label="${escapeHtml(t("courses.moveDown"))}">↓</button>
-          <a href="${openHref}" class="row-action-btn" target="_blank" rel="noopener">${escapeHtml(t("ui.action.open"))}</a>
+          <a href="${openHref}" class="row-action-btn" data-open-item="${i}" data-form-saves-first>${escapeHtml(t("ui.action.open"))}</a>
           <button type="button" class="row-action-btn destructive" data-remove="${i}" aria-label="${escapeHtml(t("courses.removeModule"))}">${escapeHtml(t("ui.action.remove"))}</button>
         </div>
         ${problemNote}
+        ${majorNote}
       </li>`;
     }).join("")}
   </ul>`;
@@ -2728,6 +3009,33 @@ function renderModuleList() {
 }
 
 function handleModuleListClick(e) {
+  const openLink = e.target.closest("[data-open-item]");
+  if (openLink) {
+    openCourseItem(e, courseModules[Number.parseInt(openLink.dataset.openItem, 10)]);
+    return;
+  }
+  // #1140 etappe 3b: «Ta i bruk» setter den nyeste hovedversjonen på raden; «Avbryt» setter tilbake den kurset står på.
+  const adoptBtn = e.target.closest("[data-adopt]");
+  if (adoptBtn) {
+    const item = courseModules[Number.parseInt(adoptBtn.dataset.adopt, 10)];
+    const major = courseItemNewerMajor(item);
+    if (major) {
+      item.shownMajor = major;
+      renderModuleList();
+      document.querySelector(`#moduleList [data-adopt-cancel="${adoptBtn.dataset.adopt}"]`)?.focus();
+    }
+    return;
+  }
+  const cancelAdoptBtn = e.target.closest("[data-adopt-cancel]");
+  if (cancelAdoptBtn) {
+    const item = courseModules[Number.parseInt(cancelAdoptBtn.dataset.adoptCancel, 10)];
+    if (item) {
+      item.shownMajor = item.liveMajor;
+      renderModuleList();
+      document.querySelector(`#moduleList [data-adopt="${cancelAdoptBtn.dataset.adoptCancel}"]`)?.focus();
+    }
+    return;
+  }
   const moveBtn = e.target.closest("[data-move]");
   if (moveBtn) {
     const idx = parseInt(moveBtn.dataset.index, 10);
@@ -2741,6 +3049,39 @@ function handleModuleListClick(e) {
     courseModules.splice(idx, 1);
     renderModuleList();
     updateComboboxDropdown();
+  }
+}
+
+// #1170: «Åpne» i samme fane. Uten ulagrede endringer følger lenka seg selv. Med ulagrede endringer lagres kurset først, som
+// «Publiser utkastet» gjør (et publisert kurs lagres til utkastet; ingenting deltakerne ser, endres), og så åpnes elementet.
+// Feiler lagringen (eller forfatteren avbryter et spørsmål i den), blir hen stående med feilmeldingen. Ctrl-, Shift- og
+// midtklikk åpner i ny fane som nettleseren vil, uten lagring: kurset står åpent i denne fanen.
+let openingCourseItem = false;
+async function openCourseItem(event, item) {
+  if (!item) return;
+  if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const page = getCourseFormPage();
+  if (!page.state.dirty) return;
+  event.preventDefault();
+  if (openingCourseItem || page.state.saving || page.state.busy || courseDraftActionRunning) return;
+  openingCourseItem = true;
+  const courseId = courseDetail?.courseId ?? null;
+  let saved = false;
+  try {
+    page.setBusy(true);
+    try {
+      saved = await saveCourse(courseId, { leaving: true });
+    } finally {
+      page.setBusy(false);
+    }
+    if (!saved) return;
+    page.markClean();
+    const savedId = typeof saved === "string" ? saved : courseId;
+    // Et nytt kurs fikk sin id av lagringen: oppføringen under elementet blir kurset, ikke «nytt kurs».
+    if (!courseId) window.history.replaceState(window.history.state, "", page.withTab(`/admin-content/courses/${encodeURIComponent(savedId)}`));
+    window.location.href = buildCourseItemHref(item, savedId);
+  } finally {
+    openingCourseItem = false;
   }
 }
 
@@ -2760,9 +3101,35 @@ function moveModule(idx, dir) {
 // ⚠️ «Publisert» = har en live versjon, også når det ligger en nyere, upublisert lagring oppå
 // (`published_with_draft`). Sjekken var `status === "published"`, og en live modul forsvant fra søket i
 // det øyeblikket forfatteren lagret en endring i den (prod 13.11.2026).
+//
+// #1171: det som ikke tilbys, men som søket forklarer: moduler som aldri er publisert (`draft`). Arkiverte nevnes ikke.
 async function loadPickerModules() {
   const libData = await apiFetch(`/api/admin/content/modules/library?locale=${encodeURIComponent(currentLocale)}`, getHeaders);
-  return (libData.modules ?? []).filter(m => isLiveLifecycle(m.lifecycle));
+  const modules = libData.modules ?? [];
+  return {
+    live: modules.filter(m => isLiveLifecycle(m.lifecycle)),
+    unpublished: modules.filter(m => m.lifecycle === "draft"),
+  };
+}
+
+/** #1171: moduler uten publisert versjon som matcher søket (ikke de som alt ligger i kurset). Tom uten søketekst. */
+function unpublishedModuleMatches() {
+  const q = comboboxQuery.trim().toLowerCase();
+  if (!q) return [];
+  const added = new Set(courseModules.filter(m => m.type === "MODULE").map(m => m.refId));
+  return unpublishedLibraryModules
+    .filter(m => !added.has(m.id))
+    .map(m => localizedText(m.title) || m.id)
+    .filter(title => title.toLowerCase().includes(q))
+    .sort((a, b) => a.localeCompare(b, "nb"));
+}
+
+/** #1171: linja under treffene. Ikke et valg (ingen `combobox-option`), så pilene og klikk hopper over den. */
+function unpublishedModulesHintHtml() {
+  const names = unpublishedModuleMatches();
+  if (names.length === 0) return "";
+  const shown = names.slice(0, 3).map(n => `«${n}»`).join(", ") + (names.length > 3 ? " …" : "");
+  return `<div class="combobox-hint" data-unpublished-modules="${names.length}">${escapeHtml(tf("courses.pickerUnpublishedModules", { names: shown }))}</div>`;
 }
 
 // #490/#992: arkiverte seksjoner filtreres bort — samme grep som modul-søsteren over gjør med
@@ -2796,8 +3163,13 @@ async function refreshPickerLibrary() {
   pickerRefreshRunning = true;
   try {
     const [modules, sections] = await Promise.allSettled([loadPickerModules(), loadPickerSections()]);
-    if (modules.status === "fulfilled") allLibraryModules = modules.value;
-    if (sections.status === "fulfilled") allLibrarySections = sections.value;
+    if (modules.status === "fulfilled") ({ live: allLibraryModules, unpublished: unpublishedLibraryModules } = modules.value);
+    if (sections.status === "fulfilled") {
+      allLibrarySections = sections.value;
+      // QA 2026-11-24: merknaden «Ikke publisert ennå» leses fra biblioteket; tegn lista på nytt så den følger en seksjon som er
+      // publisert eller avpublisert i en annen fane. Lytteren bindes på nytt i `renderModuleList`.
+      if (document.getElementById("moduleList")) renderModuleList();
+    }
     updateComboboxDropdown();
   } finally {
     pickerRefreshRunning = false;
@@ -2843,7 +3215,7 @@ function updateComboboxDropdown() {
   input.setAttribute("aria-expanded", "true");
 
   if (options.length === 0) {
-    dropdown.innerHTML = `<div class="combobox-empty">${escapeHtml(t(comboboxQuery.trim() ? "courses.noItemsMatch" : "courses.noItemsAvailable"))}</div>`;
+    dropdown.innerHTML = `<div class="combobox-empty">${escapeHtml(t(comboboxQuery.trim() ? "courses.noItemsMatch" : "courses.noItemsAvailable"))}</div>` + unpublishedModulesHintHtml();
     comboboxSelected = null;
     if (addBtn) addBtn.disabled = true;
     return;
@@ -2858,7 +3230,7 @@ function updateComboboxDropdown() {
       <span class="form-row-badge">${courseItemTypeBadge(item.type)}</span>
       ${escapeHtml(item.title)}
       <span class="combobox-option-id">${escapeHtml(item.id)}</span>
-    </div>`).join("");
+    </div>`).join("") + unpublishedModulesHintHtml();
   // #977: skjermleseren følger markeringen via aria-activedescendant; fokus blir i feltet.
   if (comboboxHighlightedIndex >= 0) {
     input.setAttribute("aria-activedescendant", `comboboxOption-${comboboxHighlightedIndex}`);
@@ -2953,7 +3325,7 @@ async function loadAvailableThemes() {
   try {
     const body = await apiFetch("/api/admin/content/themes", getHeaders);
     const themes = (body.themes ?? []).map((theme) => ({ id: theme.id, name: localizedText(theme.name) || theme.name }));
-    return themes.sort((a, b) => a.name.localeCompare(b.name, currentLocale, { numeric: true, sensitivity: "base" }));
+    return themes.sort((a, b) => a.name.localeCompare(b.name, intlLocale(currentLocale), { numeric: true, sensitivity: "base" }));
   } catch {
     return null;
   }
@@ -3119,7 +3491,11 @@ function resolveActiveWorkspaceRoles() {
  * `beforePublish`: kalt av «Publiser utkastet». Da vises ingen melding, og visningen lastes ikke på nytt (publiseringen gjør det);
  * id-en og telleren til det lagrede utkastet huskes, så publiseringen sender dem.
  */
-async function saveCourse(courseId, { beforePublish = false } = {}) {
+/**
+ * #1170 `leaving`: kalt av «Åpne» (`openCourseItem`), som forlater kurset rett etterpå. Da vises ingen melding, og visningen
+ * lastes ikke på nytt; svaret er kursets id (et nytt kurs får den her), eller `false`.
+ */
+async function saveCourse(courseId, { beforePublish = false, skipTranslation = false, leaving = false } = {}) {
   const saveBtn = document.getElementById("formSaveBtn");
   const errorBanner = document.getElementById("formErrorBanner");
 
@@ -3152,15 +3528,16 @@ async function saveCourse(courseId, { beforePublish = false } = {}) {
   }
   const sortOrder = sortOrderRaw === "" ? null : Number.parseInt(sortOrderRaw, 10);
   const themeIds = collectCourseThemeIds();
-  const sourceLocale = resolveCourseLocalizationSourceLocale(collectedValues, initialDetailLocaleValues);
-  const effectiveValues = sourceLocale
-    ? await localizeCourseCopyAcrossLocales({
-        titleValues: collectedValues.title,
-        descriptionValues: collectedValues.description,
-        sourceLocale,
-        preserveExisting: true,
-      })
-    : cloneCourseLocaleValues(collectedValues);
+  // #1178: bare det som er endret siden sist lagring, oversettes, fra språket forfatteren står i hvis det er endret.
+  // `skipTranslation`: «Fyll inn det som mangler» har alt oversatt hullene; de skal ikke oversettes videre til de andre språkene.
+  const translationPlan = skipTranslation ? {} : changedFieldTranslations(
+    {
+      title: { current: collectedValues.title, saved: initialDetailLocaleValues.title },
+      description: { current: collectedValues.description, saved: initialDetailLocaleValues.description },
+    },
+    { editLocale: activeDetailLocale, locales: DETAIL_LOCALES },
+  );
+  const effectiveValues = await translateCourseCopyForSave(translationPlan, collectedValues, initialDetailLocaleValues);
   meldFeiledeLokaler(effectiveValues.failedLocales);
   const normalizedTitle = normalizeLocalizedRequestValue(effectiveValues.title);
   const normalizedDescription = normalizeLocalizedRequestValue(effectiveValues.description);
@@ -3215,7 +3592,8 @@ async function saveCourse(courseId, { beforePublish = false } = {}) {
   const items = courseModules.map(m =>
     m.type === "SECTION"
       ? { type: "SECTION", sectionId: m.refId, discussionsEnabled: m.discussionsEnabled !== false }
-      : { type: "MODULE", moduleId: m.refId, discussionsEnabled: m.discussionsEnabled !== false },
+      // #1140 etappe 3b: «Ta i bruk» sendes som `shownMajor`; uten den står modulen på hovedversjonen kurset viser.
+      : { type: "MODULE", moduleId: m.refId, discussionsEnabled: m.discussionsEnabled !== false, ...(courseItemAdopted(m) ? { shownMajor: m.shownMajor } : {}) },
   );
   // Et NYTT kurs har aldri vært ute: elementene lagres etter at kurset er opprettet, uten teller (#934 skive 4a).
   const saveNewCourseItems = (id) => apiFetch(`/api/admin/content/courses/${encodeURIComponent(id)}/items`, getHeaders, {
@@ -3295,6 +3673,7 @@ async function saveCourse(courseId, { beforePublish = false } = {}) {
     initialDetailLocaleValues = cloneCourseLocaleValues(effectiveValues);
 
     if (savesToDraft) {
+      if (leaving) return courseId;
       if (beforePublish) {
         // Publiseringen kommer rett etter, og sender utkastet slik det nå er lagret.
         if (savedDraft?.id && Number.isInteger(savedDraft.revision)) {
@@ -3309,12 +3688,18 @@ async function saveCourse(courseId, { beforePublish = false } = {}) {
       return true;
     }
 
+    if (leaving) return savedCourseId;
+
     showToast(t("courses.saved"), "success");
 
     // If new, navigate to the saved course URL (skjemaet er lagret — ingen spørsmål ved navigering).
+    // #1170: oppføringen BYTTES til det lagrede kurset (ikke en ny): «nytt kurs» ble liggende i historikken, og tilbake fra kurset
+    // åpnet et tomt skjema. `replaceState` og ikke `location.replace`: `history.state` står, så merket «kurslista rett under»
+    // følger med, og «← Tilbake til alle kurs» går ett steg tilbake til lista. Fanen følger med.
     if (!courseId) {
       getCourseFormPage().markClean();
-      window.location.href = `/admin-content/courses/${encodeURIComponent(savedCourseId)}`;
+      window.history.replaceState(window.history.state, "", getCourseFormPage().withTab(`/admin-content/courses/${encodeURIComponent(savedCourseId)}`));
+      await renderDetailView(savedCourseId);
     } else {
       await renderDetailView(courseId);
     }
@@ -3404,6 +3789,12 @@ function initDeleteDialog() {
     deleteDialog.close();
     pendingDeleteId = null;
   });
+  // `close` kommer både for Avbryt, Escape og etter en sletting; etter slettingen er raden borte, og returnFocusTo gjør ingenting.
+  deleteDialog?.addEventListener("close", () => {
+    const trigger = pendingDeleteTrigger;
+    pendingDeleteTrigger = null;
+    returnFocusTo(trigger);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -3453,18 +3844,36 @@ async function init() {
   }
 
   initDeleteDialog();
-  initPendingPublishDialog();
   initCascadeDeleteDialog();
   initCourseArchiveDialog();
   initCourseRestoreDialog();
 
   const route = detectRoute();
   translateStaticText();
+  // #1170: et kurs åpnet rett fra kurslista ligger over den; da går «← Tilbake til alle kurs» ett steg tilbake.
+  if (route.view === "detail") markIfOverListPage("/admin-content/courses");
   if (route.view === "list") {
     await renderListView();
   } else {
     await renderDetailView(route.courseId);
   }
+  // #1170: «Åpne» går i samme fane, og nettleserens tilbake (eller elementets «← Tilbake til kurset», som gjør `history.back()`)
+  // kan vise kurset fra nettleserens hurtigbuffer, slik det var før elementet ble endret (merknader, «nye versjoner»). Er ingenting
+  // ulagret, lastes kurset på nytt.
+  // QA-porten 2.201.0: det samme for kurslista. «← Tilbake til alle kurs» går ett steg tilbake, og lista fra hurtigbufferen manglet
+  // kurset som nettopp ble laget, omdøpt, publisert eller arkivert (og forfatteren kunne lage det en gang til).
+  window.addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    const shown = detectRoute();
+    if (shown.view === "list") {
+      renderListView();
+      return;
+    }
+    if (shown.view !== "detail" || !shown.courseId || !courseFormPage) return;
+    const { dirty, saving, busy } = courseFormPage.state;
+    if (dirty || saving || busy) return;
+    renderDetailView(shown.courseId);
+  });
   // #1095: en melding lagt i kø av siden som navigerte hit (importens oppsummering).
   flushQueuedToast();
 }

@@ -8,17 +8,19 @@
 // nudge toward a shared kernel. See doc/design/ARCHITECTURE_REVIEW_2026-07-19.md.
 export { checkAndIssueCourseCompletions, checkAndIssueCourseCompletionsForSection, recordSectionRead, reconcileCourseCompletionsForUser } from "./courseCompletionService.js";
 export { getCourseReport, getCourseLearnerReport } from "./courseReport.js";
-export { createCourse, updateCourse, publishCourse, unpublishCourse, setCourseModules, setCourseItems, deleteCourse } from "./courseCommands.js";
+export { courseItemInputsFromRows, createCourse, duplicateCourse, updateCourse, publishCourse, unpublishCourse, setCourseModules, setCourseItems, deleteCourse } from "./courseCommands.js";
 export { archiveCourse, restoreCourse } from "./courseArchive.js";
 export type { CourseItemInput } from "./courseCommands.js";
-export { courseFormOutdatedError, assertCourseItemsUsable } from "./courseCommands.js";
-export { getCoursePublishPreview, publishCourseCascade, publishCourseChecked, getCoursePendingVersions, publishCoursePendingVersions } from "./coursePublishService.js";
+export { courseFormOutdatedError, assertCourseItemsUsable, assertCourseItemMajorsAllowed } from "./courseCommands.js";
+export { getCoursePublishPreview, publishCourseCascade, publishCourseChecked, findCourseEditionVersions, countEditionOtherCourses } from "./coursePublishService.js";
+export type { CourseEditionVersions } from "./coursePublishService.js";
 export { getCourseCascadeDeletePreview, cascadeDeleteCourse } from "./courseCascadeDeleteService.js";
 export {
   listCourseThemes,
   createCourseTheme,
   updateCourseTheme,
   deleteCourseTheme,
+  previewCourseThemeDelete,
   findThemeIdsForCourse,
   findLocalizedThemesForCourses,
   sortThemesByName,
@@ -47,6 +49,7 @@ export {
   listSections,
   publishSection,
   unpublishSection,
+  discardSectionDraft,
   archiveSection,
   restoreSection,
   deleteSection,
@@ -84,6 +87,7 @@ export {
   unassignCourseFromClass,
   getUserClassIds,
   getClassAssignedCourseDueDates,
+  getClassAssignedCourseDeadlines,
 } from "./classService.js";
 export type { UserMembershipContext } from "./classService.js";
 export { deriveEnrollmentStatus } from "./enrollmentStatus.js";
@@ -93,6 +97,7 @@ export {
   revokeEnrollment,
   selfEnroll,
   listUserEnrollments,
+  listParticipantEnrollments,
   listCourseEnrollments,
   filterVisibleCourseIds,
   isCourseVisibleToUser,
