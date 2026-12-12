@@ -2687,6 +2687,23 @@ med andre forfatteres utkast.
 **Sak:** #1140 · **Dato:** 2026-12-07 · **Status:** avgjort av produkteier; punkt 1–2 og kursets «Publiser» bygget i 2.209.0,
 kaskaden i 2.210.0. Ikke på stage.
 
+### Kursfil og skillet: andres innhold klones, og en utdatert fil avvises (#1140 etappe 4, produkteier 2026-12-12)
+
+Plan: `doc/design/PLAN_1140_E4.md` (andre utgave, planlest).
+
+1. **Kurseieren endrer en modul noen andre eier: modulen klones.** Ordrett: «nei, la oss klone modulen». Importen («Oppdater dette
+   kurset», fra portalen eller skillet) lager en kopi som den som importerer eier, med endringene fra fila, og legger den i kursets
+   utkast i stedet for originalen. Den går ut som 1.0 med «Publiser». Originalen og alle andre kurs er urørt; originalen arkiveres
+   ikke. Dette **erstatter** «Kurseier kan lage ny hovedversjon av andres modul» (2026-11-11, `doc/DESIGN_1140.md` §6). Seksjoner andre
+   eier, behandles likt (de kan ikke få versjon per kurs før etappe 5).
+2. **En kursfil som ikke er laget fra kursets nåværende utkast (eller fra kurset, når det ikke har utkast), avvises, og ingenting
+   skrives.** Ordrett: «Ja, med en feilmelding som forklarer at kurset må eksporteres på nytt legges inn i chatten som er brukt for å
+   oppdatere». Meldingen sier at kurset må eksporteres på nytt, og at den nye fila legges inn i chatten forfatteren bruker til å
+   oppdatere kurset. Skillet gir samme beskjed.
+
+**Sak:** #1140 · **Dato:** 2026-12-12 · **Status:** avgjort av produkteier; ikke bygget. Åpne spørsmål i planen: om det deltakerne
+har gjort i originalen teller for klonen, og hvem som eier klonen.
+
 ## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
 
 Produkteier 29.11.2026, «1-4 følg anbefaling» (plan: `doc/design/PLAN_1179_FORKAST_UTKAST.md`, planlest):
