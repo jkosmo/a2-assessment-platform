@@ -2,6 +2,53 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.213.0 - 2026-12-12
+
+**#1140 etappe 4a: kursfila er kurset slik det står i utkastet, og bærer for hver modul versjonen kurset viser eller sender ut.**
+Første skive av etappe 4 (plan: `doc/design/PLAN_1140_E4.md`, punkt 3 og 5; avgjørelsene i `doc/DECISIONS.md`, 2026-12-12). Ingen
+migrering, ingen nye ruter. Importen skriver fortsatt rett i kurset; 4b flytter den til utkastet.
+
+- **Eksporten (`buildCourseExportEnvelope`):**
+  - Har kurset et utkast, er fila utkastet: lista, rekkefølgen, «Ta i bruk» og feltene, flettet med kurset der utkastet har utelatt
+    et felt. Flettingen er flyttet fra ruta (`courseDraftView`) til `courseEditionFields` i `courseDraft.ts`, så kursbyggeren og
+    eksporten ikke kan vise to ulike kurs.
+  - Versjonen per modul etter ÉN regel (`findCourseModuleExportVersions`, ny fil): på kursets linje den nyeste, også et upublisert
+    utkast, for den som forvalter modulen; ellers versjonen kurset viser på linja. Andres upubliserte utkast reiser ikke lenger, og
+    et kurs på en eldre hovedversjon får den eldre linjas versjon (før: modulens nyeste, uansett).
+  - `origin` på kurset får `contentRevision` og `draft: { id, revision } | null`. Importen leser dem fra 4b.
+  - Ruta sender rollene med (en administrator forvalter alt).
+- **Importen (`updateExisting`):**
+  - Utdatert fil, én regel for moduler: eksporten nå, for den som importerer, ville gitt en annen versjon enn fila bærer →
+    `origin_stale`. Den gamle regelen («nyere enn den nyeste») ville avvist hver modul på en eldre linje, og godtatt en fil med andres
+    utkast. «Uendret» sammenlignes mot den samme versjonen. Seksjoner som før.
+  - En egen modul fila har endret, som kurset står på en eldre hovedversjon av: `400 import_module_older_line`, ingenting skrevet.
+    Uten den ville den eldre linjas tekst blitt lagt oppå den nyeste og gått ut som en versjon kurset aldri får.
+  - Et kurs med utkast: `409 course_has_draft` FØR planen regnes ut (`assertCourseHasNoDraftBeforeImport`). Før kom svaret bare fra
+    låsen; med fila fra utkastet ville planen svart `origin_mismatch` først. Fjernes i 4b.
+- **Tekster:** `errors.api.origin_stale` sier nå at kurset er endret, at ingenting ble importert, og at forfatteren eksporterer på
+  nytt og legger den nye fila inn i chatten (avgjørelse 2). Ny `errors.api.import_module_older_line`. Tre språk.
+- **Vakta `course-draft-guard`:** ser nå også dynamiske importer av `courseDraft.ts` (før bare `from "…"`, så eksporten ville
+  sluppet forbi). Eksporten og importen står i lista over tillatte importører, med begrunnelse.
+- **Tester:** `test/m2-course-export-1140-e4a.test.ts` (8): utkastets liste og felt i fila, `origin`, kurset urørt; `course_has_draft`
+  med fil fra utkastet; eget utkast reiser, andres ikke, administrator forvalter alt; eldre linje og «Ta i bruk»; rundtur uten nye
+  versjoner (også på eldre linje); `import_module_older_line` med kontroll på nyeste linje; fil fra en administrator er utdatert for
+  kurseieren, egen fil er ikke; ny versjon etter eksporten. Sju mutasjoner, alle fanget (én først etter at testen ble skjerpet: fila
+  fra utkastet må ha en modul kurset ikke har, ellers svarer låsen likevel). e2e: avvisningene vises med teksten, ikke koden
+  (mutasjon: uten nøkkelen blir testen rød).
+- **QA-porten (Claude-agent): GO.** Kjente mangler, de fleste borte med 4b:
+  - [REGRESJON, lav sannsynlighet] Bytte med kopi av en annens modul tar nå den publiserte versjonen som utgangspunkt, ikke eierens
+    utkast. Står modulen bare i dette kurset, arkiveres originalen med eierens utkast på (kan gjenopprettes; utkastet står). 4b fjerner
+    byttet og arkiveringen.
+  - `import_module_older_line` ber om «Ta i bruk», som lager et utkast, og da svarer importen `course_has_draft` til utkastet er
+    publisert. Teksten nevner ikke modulens navn (`details.title` er lagret tekst). Riktig fra 4b, når importen skriver til utkastet.
+  - En fil eksportert før 2.213.0 er utdatert i to tilfeller: en modul med andres utkast, og et kurs på en eldre hovedversjon. Teksten
+    «endret etter eksporten» stemmer da ikke helt, men løsningen (eksporter på nytt) gjør det.
+  - Et utkast som ikke kan leses, stopper eksporten (`409 course_draft_unreadable`), og et utkast med tom liste gir «no items». Sjeldent.
+  - En modul uten aktiv versjon (aldri publisert, avpublisert, arkivert) faller tilbake på nyeste versjon, også andres utkast.
+  - [EKSISTERENDE] Byttet med kopi starter fra modulens aktive versjon, ikke versjonen kurset viser. Borte med 4b.
+  - Vakta tillater hele filer, ikke enkeltfunksjoner fra `courseDraft.ts`.
+  - Til 4d: `DESIGN_1095_ADJUST_COURSE.md:105` og skillets `adjust-course.md` (nevner ikke `import_module_older_line`).
+
 ## 2.212.0 - 2026-12-11
 
 **#1140 etappe 3e: `shownModuleMajor` er påkrevd, og det som sto igjen for gamle faner og tomme felt, er fjernet.** Andre halvdel

@@ -771,6 +771,10 @@ export const sectionExportPayloadSchema = z.object({
 export const courseOriginSchema = z.object({
   courseId: z.string().min(1),
   exportedAt: z.string().optional(),
+  // #1140 etappe 4a: hva fila er laget fra, kursets teller og utkastet (id og teller, `null` uten utkast). Valgfrie, så eldre filer
+  // leses som før. Fra 4b avviser importen en fil som ikke er laget fra kursets nåværende utkast.
+  contentRevision: z.number().int().min(0).optional(),
+  draft: z.object({ id: z.string().min(1), revision: z.number().int().min(1) }).nullable().optional(),
 });
 
 export const courseExportPayloadSchema = z.object({

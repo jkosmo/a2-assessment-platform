@@ -2706,7 +2706,7 @@ Plan: `doc/design/PLAN_1140_E4.md` (andre utgave, planlest).
 4. **Klonen eies av kursets eiere** (importøren er en av dem). Ordrett: «kurset eiere». Ellers ville en medeier som oppdaterer kurset
    neste gang, laget en klon av klonen. Klonens eiere settes når den lages, og følger ikke senere endringer i kursets eiere.
 
-**Sak:** #1140 · **Dato:** 2026-12-12 · **Status:** avgjort av produkteier; ikke bygget.
+**Sak:** #1140 · **Dato:** 2026-12-12 · **Status:** avgjort av produkteier. Etappe 4a (eksporten fra utkastet, én regel for utdatert fil) bygget i 2.213.0; klonen og avvisningen i 4b.
 
 ## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
 

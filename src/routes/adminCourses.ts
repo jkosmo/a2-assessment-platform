@@ -60,6 +60,7 @@ import {
   readCourseDraftPayload,
   renameCourse,
   saveCourseDraft,
+  courseEditionFields,
   type CourseDraftPayload,
   type CourseDraftRow,
 } from "../modules/course/courseDraft.js";
@@ -454,7 +455,8 @@ adminCoursesRouter.get("/:courseId/export-package", async (request, response, ne
     return;
   }
   try {
-    const envelope = await buildCourseExportEnvelope(request.params.courseId, { userId: actorId });
+    // #1140 etappe 4a: rollene avgjør hvilke modulversjoner fila bærer (en administrator forvalter alt).
+    const envelope = await buildCourseExportEnvelope(request.params.courseId, { userId: actorId, roles: actorOf(request).roles });
     response.json({ envelope });
   } catch (error) {
     if (error instanceof AppError) {
@@ -767,13 +769,8 @@ async function courseDraftView(courseId: string, draft: CourseDraftRow, request:
     updatedByName: savedBy?.name ?? null,
     updatedAt: draft.updatedAt.toISOString(),
     course: {
-      title: payload.title ? localizedTextCodec.serialize(payload.title) : course.title,
-      description: payload.description ? localizedTextCodec.serialize(payload.description) : course.description,
-      certificationLevel: payload.certificationLevel ? localizedTextCodec.serialize(payload.certificationLevel) : course.certificationLevel,
-      enrollmentPolicy: payload.enrollmentPolicy ?? course.enrollmentPolicy,
-      discussionsEnabled: payload.discussionsEnabled ?? course.discussionsEnabled,
-      discussionOwnerNotifications: payload.discussionOwnerNotifications ?? course.discussionOwnerNotifications,
-      sortOrder: payload.sortOrder !== undefined ? payload.sortOrder : course.sortOrder ?? null,
+      // #1140 etappe 4a: flettingen bor i courseDraft.ts, så eksporten gir det samme kurset som dette.
+      ...courseEditionFields(course, payload),
       themeIds: payload.themeIds ?? (await findThemeIdsForCourse(courseId)),
     },
     items: described.map((item) => {

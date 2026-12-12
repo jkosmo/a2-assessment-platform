@@ -5,7 +5,8 @@ import { describe, expect, it } from "vitest";
 
 // #1140 etappe 2 (doc/design/PLAN_1140_E2.md): utkastet til et kurs bor ETT sted.
 //   - Tabellen `CourseDraft` leses og skrives bare i modules/course/courseDraft.ts. En leser et annet sted (en deltakerrute,
-//     en rapport, eksporten) ville vist noe som ikke er publisert.
+//     en rapport) ville vist noe som ikke er publisert. (#1140 etappe 4a: eksporten SKAL se utkastet, og leser det gjennom
+//     courseDraft.ts; den er for forfattere, som alle kan lese et utkast.)
 //   - Den fila importeres bare av kursbyggerens ruter, av låsesjekken i `claimCourseRevision`, og (#1150 skive 2a-1) av
 //     regelen «brukes andre steder» i contentLifecycle.ts (elementlista i utkastene) og forhåndsvisningen av kursarkiveringen
 //     (om kurset har et utkast). Innholdet i utkastet tolkes ETT sted, `readCourseDraftPayload` i courseDraft.ts.
@@ -27,6 +28,11 @@ const SRC = fileURLToPath(new URL("../src", import.meta.url));
 const DRAFT_FILE = "modules/course/courseDraft.ts";
 // Sortert: kontrollcasen under sammenligner med de faktiske importørene i sortert rekkefølge.
 const DRAFT_IMPORTERS = [
+  // #1140 etappe 4a: eksporten gir kurset slik utkastet gjør det (`findCourseDraft`, `readCourseDraftPayload`,
+  // `courseEditionFields`). Før etappe 4 skulle eksporten ikke se utkastet; avgjørelsen er snudd (doc/design/PLAN_1140_E4.md).
+  "modules/adminContent/adminContentQueries.ts",
+  // #1140 etappe 4a: kursimporten sier `course_has_draft` før den regner ut planen (`assertCourseHasNoDraftBeforeImport`).
+  "modules/adminContent/contentImportService.ts",
   // #1150: `findCourseDraftItemLists` for regelen «brukes andre steder».
   "modules/course/contentLifecycle.ts",
   // #1150 skive 2a-2: `discardCourseDraftOnArchive`, arkiveringen av kurset forkaster kursets eget utkast.
@@ -38,6 +44,9 @@ const DRAFT_IMPORTERS = [
   "modules/course/courseVersioning.ts",
   "routes/adminCourses.ts",
 ];
+// #1140 etappe 4a: en import av fila, statisk (`from "…/courseDraft.js"`) eller dynamisk (`await import("…/courseDraft.js")`). Før
+// så vakta bare den første, og eksporten (som henter fila dynamisk) ville sluppet forbi lista.
+const IMPORTS_DRAFT_FILE = /(from\s+|import\(\s*)["'][^"']*\/courseDraft\.js["']/;
 const PUBLISH_ROUTE_FILE = "routes/adminCourses.ts";
 const EDITION_FILE = "modules/course/courseEditionPublish.ts";
 const ARCHIVE_FILE = "modules/course/courseArchive.ts";
@@ -75,7 +84,7 @@ function violationsIn(file, rawText) {
     // mot tabellen. Navnet «CourseDraft» alene er lov (en feilmelding sier det om det som ikke ble funnet).
     const withoutImportPaths = text.replace(/["'][^"'\n]*\/courseDraft\.js["']/g, '""');
     if (/\bcourseDraft\b/.test(withoutImportPaths) || /\b(FROM|INTO|UPDATE|JOIN|TABLE)\s+"CourseDraft"/i.test(text)) out.push(`${file} leser eller skriver CourseDraft. Alt om tabellen bor i ${DRAFT_FILE}`);
-    if (/from\s+["'][^"']*\/courseDraft\.js["']/.test(text) && !DRAFT_IMPORTERS.includes(file)) out.push(`${file} importerer ${DRAFT_FILE}. Bare kursbyggerens ruter og låsesjekken gjør det`);
+    if (IMPORTS_DRAFT_FILE.test(text) && !DRAFT_IMPORTERS.includes(file)) out.push(`${file} importerer ${DRAFT_FILE}. Bare filene i DRAFT_IMPORTERS gjør det, med begrunnelse`);
     // #1150: innholdet i utkastet tolkes ETT sted (`readCourseDraftPayload`). En fil som leser `payloadText` selv, er en
     // tolking nummer to: rutene og regelen «brukes andre steder» kunne da lest samme utkast ulikt.
     if (/\bpayloadText\b/.test(text)) out.push(`${file} leser payloadText. Innholdet i utkastet tolkes bare av readCourseDraftPayload i ${DRAFT_FILE}`);
@@ -121,7 +130,7 @@ describe("#1140 etappe 2: vakt for utkastet til et kurs", () => {
   });
 
   it("KONTROLLCASE: vakta ser de ekte brukerne, og ingen oppføring i listene er utdatert", () => {
-    const importers = files.filter((f) => /from\s+["'][^"']*\/courseDraft\.js["']/.test(f.text)).map((f) => f.rel).sort();
+    const importers = files.filter((f) => IMPORTS_DRAFT_FILE.test(f.text)).map((f) => f.rel).sort();
     expect(importers).toEqual(DRAFT_IMPORTERS);
     expect(files.find((f) => f.rel === DRAFT_FILE).text).toMatch(/\.courseDraft\.findUnique\(/);
   });
@@ -150,6 +159,8 @@ describe("#1140 etappe 2: vakt for utkastet til et kurs", () => {
     expect(caught("const d = tx.courseDraft; await d.deleteMany();")).toHaveLength(1);
     expect(caught('await tx.$executeRaw`DELETE FROM "CourseDraft"`;')).toHaveLength(1);
     expect(caught('import { findCourseDraft } from "../course/courseDraft.js";')).toHaveLength(1);
+    // #1140 etappe 4a: også en dynamisk import.
+    expect(caught('const { findCourseDraft } = await import("../course/courseDraft.js");')).toHaveLength(1);
     expect(caught("await claimCourseRevision(tx, courseId, expected, { publishingDraft: true });")).toHaveLength(1);
     // Relasjonen fra kurset: lesing og skriving uten å nevne klientens `courseDraft`-delegat.
     expect(caught("const rows = await prisma.course.findMany({ include: { courseDraft: true } });")).toHaveLength(1);

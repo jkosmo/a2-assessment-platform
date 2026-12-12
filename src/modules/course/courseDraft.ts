@@ -2,7 +2,7 @@
 //
 // Et publisert kurs redigeres gjennom ETT utkast: det kursskjemaet lagrer, lagt ved siden av den publiserte utgaven. Ingenting
 // deltakerne ser, endres før utkastet publiseres. ALT som leser eller skriver `CourseDraft`, bor i denne fila (vakt:
-// test/course-draft-guard.test.js). Kursbyggerens ruter (routes/adminCourses.ts) er de eneste som viser et utkast; låsesjekken
+// test/course-draft-guard.test.js). Kursbyggerens ruter (routes/adminCourses.ts) viser et utkast, og kurseksporten gir det (#1140 4a); låsesjekken
 // under kalles fra `claimCourseRevision`.
 //
 // Ingen bryter (produkteier 2026-11-12: «er det ikke enklere at det standard er på? Vi har ingen bryter for lignende
@@ -89,6 +89,35 @@ export async function findCourseDraftItemLists(
   });
 }
 
+/** Kursets egne felt, slik flettingen under trenger dem (raden fra databasen). */
+export type CourseEditionBase = {
+  title: string;
+  description: string | null;
+  certificationLevel: string | null;
+  enrollmentPolicy: string;
+  discussionsEnabled: boolean;
+  discussionOwnerNotifications: boolean;
+  sortOrder: number | null;
+};
+
+/**
+ * #1140 etappe 4a (planen, punkt 5): kursets felt slik utkastet gjør dem, flettet med kurset der utkastet har utelatt et felt («som
+ * publisert»). Uten utkast: kursets egne. Tekstene som lagret tekst (`localizedTextCodec.serialize`). Kursbyggeren
+ * (`courseDraftView`) og eksporten (`buildCourseExportEnvelope`) bruker denne, så de ikke kan vise to ulike kurs. Temaene er ikke
+ * med: `themeIds` i utkastet, ellers kursets (kalleren slår dem opp).
+ */
+export function courseEditionFields<C extends CourseEditionBase>(course: C, payload: CourseDraftPayload | null) {
+  return {
+    title: payload?.title ? localizedTextCodec.serialize(payload.title) : course.title,
+    description: payload?.description ? localizedTextCodec.serialize(payload.description) : course.description,
+    certificationLevel: payload?.certificationLevel ? localizedTextCodec.serialize(payload.certificationLevel) : course.certificationLevel,
+    enrollmentPolicy: (payload?.enrollmentPolicy ?? course.enrollmentPolicy) as C["enrollmentPolicy"],
+    discussionsEnabled: payload?.discussionsEnabled ?? course.discussionsEnabled,
+    discussionOwnerNotifications: payload?.discussionOwnerNotifications ?? course.discussionOwnerNotifications,
+    sortOrder: payload && payload.sortOrder !== undefined ? payload.sortOrder : course.sortOrder ?? null,
+  };
+}
+
 export type CourseDraftRow = {
   id: string;
   courseId: string;
@@ -151,6 +180,15 @@ function draftChangedError(courseId: string, details: Record<string, unknown>) {
  * publiserte utgaven slik den er, og trenger ingen egen sjekk av det ved publisering.
  */
 export async function assertNoCourseDraftBlocksWrite(client: ContentWriteTx, courseId: string): Promise<void> {
+  if ((await findCourseDraft(client, courseId)) != null) throw courseHasDraftError(courseId);
+}
+
+/**
+ * #1140 etappe 4a: samme svar som låsen, FØR kursimporten regner ut planen sin. Fra 4a eksporteres et kurs med utkast fra utkastet,
+ * og en slik fil sammenlignet med kursets publiserte liste ga `origin_mismatch` eller `origin_stale` i stedet for det som faktisk er
+ * grunnen. Låsen over sjekker det samme på nytt under transaksjonen. Fra 4b skriver importen til utkastet, og denne fjernes.
+ */
+export async function assertCourseHasNoDraftBeforeImport(client: DraftReader, courseId: string): Promise<void> {
   if ((await findCourseDraft(client, courseId)) != null) throw courseHasDraftError(courseId);
 }
 

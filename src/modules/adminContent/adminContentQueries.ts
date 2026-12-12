@@ -284,7 +284,9 @@ async function buildModuleExportPayload(
 // source modules to exist already. Module order preserved via sortOrder.
 export async function buildCourseExportEnvelope(
   courseId: string,
-  exportedBy: { userId?: string | null; email?: string | null },
+  // #1140 etappe 4a: rollene avgjør hvilke modulversjoner fila bærer (`findCourseModuleExportVersions`). Uten: som en forfatter
+  // som ikke forvalter noe (bare publiserte versjoner).
+  exportedBy: { userId?: string | null; email?: string | null; roles?: readonly import("@prisma/client").AppRole[] },
 ): Promise<import("./adminContentSchemas.js").ExportEnvelope> {
   const courseRepo = (await import("../course/courseRepository.js")).courseRepository;
   const course = await courseRepo.findCourseById(courseId);
@@ -292,43 +294,62 @@ export async function buildCourseExportEnvelope(
     throw new Error("Course not found.");
   }
 
+  // #1140 etappe 4a (planen, punkt 3): fila er kurset slik det står i UTKASTET når det finnes (lista, «Ta i bruk» og feltene,
+  // flettet som i kursbyggeren), ellers kurset. Utkastets id og teller, og kursets teller, følger med i `origin`.
+  const { findCourseDraft, readCourseDraftPayload, courseEditionFields } = await import("../course/courseDraft.js");
+  const draft = await findCourseDraft(prisma, courseId);
+  const draftPayload = draft ? readCourseDraftPayload(draft) : null;
+  const fields = courseEditionFields(course, draftPayload);
+
   // Full mixed sequence — modules + learning sections in order (#512).
   // #958: eksporten må se ALT. En eksport som droppet det arkiverte ville stille endret kurset ved
   // import — filveien er hovedveien innhold flyttes på (doc/DECISIONS.md), så tap her er permanent.
-  const courseItems = await courseRepo.findAllCourseItems(courseId);
-  if (courseItems.length === 0) {
+  type ExportItem = { type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string };
+  const editionItems: ExportItem[] = draftPayload
+    ? draftPayload.items.map((item) => (item.type === "MODULE" ? { type: "MODULE" as const, moduleId: item.moduleId, shownMajor: item.shownMajor } : { type: "SECTION" as const, sectionId: item.sectionId }))
+    : [...(await courseRepo.findAllCourseItems(courseId))]
+        .sort((a, b) => a.sortOrder - b.sortOrder)
+        .map((item): ExportItem => {
+          if (item.itemType === "SECTION" && item.section) return { type: "SECTION", sectionId: item.section.id };
+          const moduleId = item.moduleId ?? item.module?.id;
+          if (!moduleId) throw new Error("Course item is missing its module reference.");
+          return { type: "MODULE", moduleId };
+        });
+  if (editionItems.length === 0) {
     throw new Error("Course has no items to export.");
   }
+
+  // #1140 etappe 4a: versjonen per modul, etter ÉN regel som importens sjekk av utdatert fil også bruker.
+  const { findCourseModuleExportVersions } = await import("./courseModuleExportVersions.js");
+  const moduleVersions = await findCourseModuleExportVersions(
+    courseId,
+    editionItems.flatMap((item) => (item.type === "MODULE" ? [item] : [])),
+    { userId: exportedBy.userId, roles: exportedBy.roles ?? [] },
+  );
 
   // #749 (Layer A): running budget for inlined section-asset bytes across the whole envelope.
   // Enforced inside buildSectionExportPayload; throws a ValidationError if the total exceeds the cap.
   const assetBudget = { total: 0 };
 
   const itemPayloads = await Promise.all(
-    [...courseItems]
-      .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map(async (item) => {
-        if (item.itemType === "SECTION" && item.section) {
-          const sectionVersion = await buildSectionExportPayload(item.section.id, assetBudget);
+    editionItems.map(async (item, sortOrder) => {
+        if (item.type === "SECTION") {
+          const sectionVersion = await buildSectionExportPayload(item.sectionId, assetBudget);
           // #1095: identiteten følger med, så fila kan komme tilbake som en oppdatering. `versionNo` er
-          // nummeret på versjonen fila FAKTISK BÆRER (seksjon: nyeste; modul: den publiserte). Finnes
-          // det en nyere versjon når fila kommer tilbake — noen justerte elementet, eller modulen
-          // hadde et upublisert utkast alt ved eksporten — er fila utdatert, og oppdateringen
+          // nummeret på versjonen fila FAKTISK BÆRER (seksjon: nyeste; modul: se under). Er det en annen
+          // når fila kommer tilbake — noen justerte elementet — er fila utdatert, og oppdateringen
           // avvises. Et høyere tall enn innholdet ville sagt «jeg har sett utkastet» uten å ha det.
           const sectionVersionNo = sectionVersion.audit?.sourceVersionNo ?? null;
-          return { type: "SECTION" as const, sortOrder: item.sortOrder, origin: { sectionId: item.section.id, ...(sectionVersionNo != null ? { versionNo: sectionVersionNo } : {}) }, section: sectionVersion };
+          return { type: "SECTION" as const, sortOrder, origin: { sectionId: item.sectionId, ...(sectionVersionNo != null ? { versionNo: sectionVersionNo } : {}) }, section: sectionVersion };
         }
-        const moduleId = item.moduleId ?? item.module?.id;
-        if (!moduleId) throw new Error("Course item is missing its module reference.");
-        // Kurseksporten bærer modulens NYESTE versjon, som seksjonseksporten alt gjør (#916): fila er
-        // «kurset slik det står», også det som ligger klart. Ellers ble runde to av en justering en
-        // blindvei — oppdateringen la utkast, neste eksport bar den publiserte teksten, og importen
-        // avviste fila som utdatert til alt var publisert. Et utkast reiser som utkast: importeres
-        // fila som nytt kurs et annet sted, lander modulen upublisert og kurset holdes tilbake.
-        const newestModuleVersion = await prisma.moduleVersion.findFirst({ where: { moduleId }, orderBy: { versionNo: "desc" }, select: { id: true } });
-        const modulePayload = await buildModuleExportPayload(moduleId, newestModuleVersion?.id);
+        const moduleId = item.moduleId;
+        // #1140 etappe 4a: versjonen kurset viser eller sender ut (`findCourseModuleExportVersions`). Før bar fila modulens NYESTE
+        // versjon (#916), også andres upubliserte utkast og en hovedversjon kurset ikke viser. Eget utkast på kursets linje reiser
+        // fortsatt, så runde to av en justering ikke blir en blindvei. Et utkast reiser som utkast: importeres fila som nytt kurs et
+        // annet sted, lander modulen upublisert og kurset holdes tilbake.
+        const modulePayload = await buildModuleExportPayload(moduleId, moduleVersions.get(moduleId)?.versionId);
         const moduleVersionNo = modulePayload.activeVersion?.audit?.sourceVersionNo ?? null;
-        return { type: "MODULE" as const, sortOrder: item.sortOrder, origin: { moduleId, ...(moduleVersionNo != null ? { versionNo: moduleVersionNo } : {}) }, module: modulePayload };
+        return { type: "MODULE" as const, sortOrder, origin: { moduleId, ...(moduleVersionNo != null ? { versionNo: moduleVersionNo } : {}) }, module: modulePayload };
       }),
   );
 
@@ -345,15 +366,22 @@ export async function buildCourseExportEnvelope(
     scope: "course",
     course: {
       course: {
-        title: decodeLocalizedText(course.title) as never ?? course.title as never,
-        description: (course.description ? decodeLocalizedText(course.description) : null) as never,
-        certificationLevel: (course.certificationLevel ? decodeLocalizedText(course.certificationLevel) : null) as never,
-        sortOrder: course.sortOrder ?? null,
+        title: decodeLocalizedText(fields.title) as never ?? fields.title as never,
+        description: (fields.description ? decodeLocalizedText(fields.description) : null) as never,
+        certificationLevel: (fields.certificationLevel ? decodeLocalizedText(fields.certificationLevel) : null) as never,
+        sortOrder: fields.sortOrder,
         // #934 skive 5b: versjonen kurset hadde da fila ble laget, som opplysning. Importen leser dem ikke: versjonen hører til kurset
         // i det miljøet det står, og endres bare av `applyCourseVersionChange`.
         versionMajor: course.versionMajor,
         versionMinor: course.versionMinor,
-        origin: { courseId: course.id, exportedAt: new Date().toISOString() },
+        // #1140 etappe 4a: hva fila er laget fra: kursets teller, og utkastet (id og teller) når det fantes. Leses fra 4b, da
+        // importen avviser en fil som ikke er laget fra kursets nåværende utkast (avgjørelse 2).
+        origin: {
+          courseId: course.id,
+          exportedAt: new Date().toISOString(),
+          contentRevision: course.contentRevision,
+          draft: draft ? { id: draft.id, revision: draft.revision } : null,
+        },
         audit: {
           publishedAt: course.publishedAt ? new Date(course.publishedAt).toISOString() : null,
           publishedBy: null,
