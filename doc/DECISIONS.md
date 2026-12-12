@@ -2692,7 +2692,7 @@ kaskaden i 2.210.0. Ikke på stage.
 Plan: `doc/design/PLAN_1140_E4.md` (andre utgave, planlest).
 
 1. **Kurseieren endrer en modul noen andre eier: modulen klones.** Ordrett: «nei, la oss klone modulen». Importen («Oppdater dette
-   kurset», fra portalen eller skillet) lager en kopi som den som importerer eier, med endringene fra fila, og legger den i kursets
+   kurset», fra portalen eller skillet) lager en kopi som kursets eiere eier (punkt 4), med endringene fra fila, og legger den i kursets
    utkast i stedet for originalen. Den går ut som 1.0 med «Publiser». Originalen og alle andre kurs er urørt; originalen arkiveres
    ikke. Dette **erstatter** «Kurseier kan lage ny hovedversjon av andres modul» (2026-11-11, `doc/DESIGN_1140.md` §6). Seksjoner andre
    eier, behandles likt (de kan ikke få versjon per kurs før etappe 5).
@@ -2701,8 +2701,12 @@ Plan: `doc/design/PLAN_1140_E4.md` (andre utgave, planlest).
    oppdatere». Meldingen sier at kurset må eksporteres på nytt, og at den nye fila legges inn i chatten forfatteren bruker til å
    oppdatere kurset. Skillet gir samme beskjed.
 
-**Sak:** #1140 · **Dato:** 2026-12-12 · **Status:** avgjort av produkteier; ikke bygget. Åpne spørsmål i planen: om det deltakerne
-har gjort i originalen teller for klonen, og hvem som eier klonen.
+3. **Det deltakerne har gjort i originalen, teller ikke for klonen.** Ordrett: «nei». Verken bestått modul eller lest seksjon følger
+   med; deltakere som er i gang, tar klonen. De med kursbevis beholder det.
+4. **Klonen eies av kursets eiere** (importøren er en av dem). Ordrett: «kurset eiere». Ellers ville en medeier som oppdaterer kurset
+   neste gang, laget en klon av klonen. Klonens eiere settes når den lages, og følger ikke senere endringer i kursets eiere.
+
+**Sak:** #1140 · **Dato:** 2026-12-12 · **Status:** avgjort av produkteier; ikke bygget.
 
 ## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
 
