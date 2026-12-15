@@ -121,6 +121,34 @@ Threads hang on the course (course-level board, `courseItemId` absent) or on a s
 
 The course master toggle is set via the admin course API: `POST`/`PUT /api/admin/content/courses[/:courseId]` accept `discussionsEnabled` (boolean, default `true`); the admin course detail returns it.
 
+**#1140 etappe 4b (2.214.0) — `updateExisting` writes to the course's draft; another author's item is cloned.** This replaces the
+parts of the #1095 paragraph below about what `updateExisting` does to a **published** course, about replacing unowned items, and
+about `replaceExisting` for courses; and the 4a bullet about `409 course_has_draft`.
+- **The file must be made from what the course is now** (product owner 2026-12-12): the course's draft (`origin.draft.id` and
+  `.revision` match the stored draft), or the course without a draft (`origin.draft === null` and `origin.contentRevision` matches).
+  Otherwise **`409 import_course_changed`**, nothing written: export again. Checked before the item plan, so it is the answer also
+  when the list differs. A file without these two fields on a **published** course: `409 import_course_changed`, or **`409
+  import_skill_outdated`** when `provenance.producer` is `agent_authoring` (a skill from before 4d drops the fields). On an
+  unpublished course a file without the fields is accepted as before.
+- **Published course:** the file's title, description, level, `sortOrder` and item list are written to the **draft** (created if
+  there is none, otherwise replaced; `CourseDraft.source` = `import`), with the same writer and checks as `PUT …/draft`. Visibility,
+  themes and the course discussion toggle stay as in the draft (or as published). The course row, its version and its item list are
+  **not** touched; nothing changes for participants until `POST …/draft/publish`. No course version is raised by the import.
+  Per-item `discussionsEnabled` and `shownMajor` («Ta i bruk») are taken from the draft/course by id, not from the file. The `201`
+  adds `draft: { id, revision }`. A tab that had the draft open gets `409 course_draft_changed` on its next save.
+- **New items** (no `origin`) are created unpublished and placed in the list where the file has them — also a new module in a
+  published course (it goes out as 1.0 with the course's «Publiser»). `summary.unplacedModuleIds` is always `[]`.
+- **An item the caller does not own, changed by the file, is cloned** (decisions 1, 3 and 4): a new unpublished module/section
+  with the file's content, `copiedFromId` = the original, owned by the caller and the course's current owners, takes the original's
+  place in the list. The original is untouched: not archived, no reads copied, no snapshots rewritten; what participants did in the
+  original does not count for the clone. Listed in `summary.clonedIds: [{ type, originalId, cloneId }]`.
+  `summary.replacedUnownedIds` is always `[]`; `keptUnownedIds[].reason` is only `unchanged`. `replacement_not_publishable` is gone.
+  Both empty lists are removed in a later release (4e). A second round by any course owner gives the clone a new version, not a new
+  clone. Administrators own everything: no clones.
+- **Unpublished course:** written straight to the course as before (minor version on a course that has been out), with the same
+  clone rule. With a draft left over from before it was unpublished: `409 course_has_draft`.
+- **`replaceExisting` is removed for courses:** `400 import_mode_unsupported`. Module and section import keep it.
+
 **#1140 etappe 4a (2.213.0) — what a course export carries, and when a file is out of date.** This replaces the parts of the
 #1095 paragraph below that say the export carries the newest version and that a file is stale when an item has a newer version.
 - A course with a draft (`CourseDraft`) is exported **from the draft**: its item list, order, «Ta i bruk» (`shownMajor`) and fields,

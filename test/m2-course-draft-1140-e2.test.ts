@@ -573,7 +573,7 @@ describe("#1140 etappe 2: låsen — med utkast skriver ingenting annet i den pu
   });
 
   // Importen har ingen egen sjekk: låsen i `claimCourseRevision` avviser, og importens ene transaksjon rulles tilbake.
-  it("kursimporten inn i et kurs med utkast: 409, og ingen nye seksjoner, moduler eller versjoner står igjen", async () => {
+  it("kursimporten med en fil fra FØR utkastet: 409 import_course_changed (#1140 4b), og ingen nye seksjoner, moduler eller versjoner står igjen", async () => {
     // Bare seksjoner: testmodulene her har ingen vurderingskriterier og kan ikke eksporteres.
     const s1 = await createPublishedSection(tag("import s1"));
     const s2 = await createPublishedSection(tag("import s2"));
@@ -600,18 +600,26 @@ describe("#1140 etappe 2: låsen — med utkast skriver ingenting annet i den pu
     });
     const countsBefore = await counts();
 
-    for (const mode of ["replaceExisting", "updateExisting"]) {
-      const answer = await request(app).post("/api/admin/content/courses/import").set(ADMIN).send({ payload: envelope, mode, targetId: c.courseId });
-      expect(answer.status, `${mode}: ${JSON.stringify(answer.body).slice(0, 300)}`).toBe(409);
-      expect(answer.body.error).toBe("course_has_draft");
-    }
+    // #1140 etappe 4b: fila er eksportert fra kurset UTEN utkast, og kurset har fått et utkast siden. Den er ikke laget fra det som
+    // ligger, og avvises (avgjørelse 2). Før 4b var svaret `course_has_draft` for alle filer.
+    const stale = await request(app).post("/api/admin/content/courses/import").set(ADMIN).send({ payload: envelope, mode: "updateExisting", targetId: c.courseId });
+    expect(stale.status, JSON.stringify(stale.body).slice(0, 300)).toBe(409);
+    expect(stale.body.error).toBe("import_course_changed");
+    // `replaceExisting` finnes ikke for kurs lenger, med eller uten utkast.
+    const replace = await request(app).post("/api/admin/content/courses/import").set(ADMIN).send({ payload: envelope, mode: "replaceExisting", targetId: c.courseId });
+    expect(replace.status, JSON.stringify(replace.body).slice(0, 300)).toBe(400);
+    expect(replace.body.error).toBe("import_mode_unsupported");
     expect(await publishedState(c.courseId)).toEqual(before);
     expect(await counts()).toEqual(countsBefore);
 
-    // Kontroll: uten utkast går importen gjennom (den skriver rett i kurset til etappe 4).
+    // Kontroll: uten utkast er fila laget fra kurset slik det står, og importen går gjennom. Den skriver til et nytt utkast; den
+    // publiserte utgaven er urørt.
     expect((await discard(c.courseId)).status).toBe(204);
     const ok = await request(app).post("/api/admin/content/courses/import").set(ADMIN).send({ payload: envelope, mode: "updateExisting", targetId: c.courseId });
     expect(ok.status, JSON.stringify(ok.body).slice(0, 300)).toBe(201);
+    expect(ok.body.draft).toMatchObject({ revision: 1 });
+    expect(await prisma.courseDraft.findUnique({ where: { courseId: c.courseId }, select: { source: true } })).toEqual({ source: "import" });
+    expect(await publishedState(c.courseId)).toEqual(before);
   });
 
   it("fortsatt lov med utkast: avpublisering og arkivering av kurset", async () => {

@@ -485,7 +485,12 @@ describe("#1149: et arkivert kurs gjenopprettes med et element som er arkivert i
   });
 });
 
-describe("#1149: importens «oppdater kurs» arkiverer et utbyttet element som bare et arkivert kurs bruker", () => {
+// #1140 etappe 4b: importen bytter ikke lenger ut det forfatteren ikke eier, og arkiverer derfor ingenting. Regelen fra #1149 («det
+// gamle arkiveres når bare et arkivert kurs ellers bruker det») er borte sammen med byttet. Det fremmede elementet KLONES inn i
+// kursets utkast, og originalen står urørt, uansett hvem andre som bruker den. Testen under er skrevet om til å måle det: ingen av
+// originalene arkiveres, heller ikke den som bare et arkivert kurs ellers bruker. Kloningen selv er målt i
+// test/m2-course-update-import-1095.test.ts.
+describe("#1149 / #1140 4b: importens «oppdater kurs» arkiverer ikke det den kloner, uansett hvem andre som bruker det", () => {
   const smo = () => ({
     "x-user-id": `archived-1149-smo-${RUN}`,
     "x-user-email": `archived.1149.smo.${RUN}@x.test`,
@@ -525,9 +530,9 @@ describe("#1149: importens «oppdater kurs» arkiverer et utbyttet element som b
     return id;
   }
 
-  it("arkivert kurs ellers: arkiveres. KONTROLL, aktivt kurs ellers: blir stående", async () => {
+  it("arkivert kurs ellers: blir stående. Aktivt kurs ellers: blir stående", async () => {
     // Administratoren eier fire elementer. Fagansvarlig legger dem i sitt kurs og oppdaterer kurset fra fil:
-    // det hen ikke eier, byttes ut med egne kopier, og det gamle arkiveres når ingen andre AKTIVE kurs bruker det.
+    // det hen ikke eier, klones inn i utkastet, og originalene røres ikke.
     const sectionInArchived = await apiSection(tag("seksjon, ellers i arkivert kurs"));
     const sectionInActive = await apiSection(tag("seksjon, ellers i aktivt kurs"));
     const moduleInArchived = await apiModule(tag("modul, ellers i arkivert kurs"));
@@ -555,18 +560,28 @@ describe("#1149: importens «oppdater kurs» arkiverer et utbyttet element som b
 
     const imported = await request(app).post("/api/admin/content/courses/import").set(smo()).send({ payload: file, mode: "updateExisting", targetId: courseId });
     expect(imported.status, JSON.stringify(imported.body).slice(0, 400)).toBe(201);
-    const replaced = imported.body.summary.replacedUnownedIds as Array<{ type: string; oldId: string; oldArchived: boolean }>;
-    expect(replaced.map((r) => [r.type, r.oldId, r.oldArchived])).toEqual([
-      ["SECTION", sectionInArchived, true],
-      ["SECTION", sectionInActive, false],
-      ["MODULE", moduleInArchived, true],
-      ["MODULE", moduleInActive, false],
+    expect(imported.body.summary.replacedUnownedIds).toEqual([]);
+    const cloned = imported.body.summary.clonedIds as Array<{ type: string; originalId: string; cloneId: string }>;
+    expect(cloned.map((c) => [c.type, c.originalId])).toEqual([
+      ["SECTION", sectionInArchived],
+      ["SECTION", sectionInActive],
+      ["MODULE", moduleInArchived],
+      ["MODULE", moduleInActive],
     ]);
+    // Klonene er nye elementer, ikke arkivert.
+    for (const c of cloned) {
+      expect(c.cloneId).not.toBe(c.originalId);
+      expect((c.type === "SECTION" ? await sectionRow(c.cloneId) : await moduleRow(c.cloneId))?.archivedAt, `klon av ${c.originalId}`).toBeNull();
+    }
 
-    // Arkivert, ikke slettet, og det arkiverte kurset har fortsatt raden sin.
-    expect((await sectionRow(sectionInArchived))?.archivedAt).not.toBeNull();
-    expect((await moduleRow(moduleInArchived))?.archivedAt).not.toBeNull();
+    // Det bare et arkivert kurs ellers bruker: IKKE arkivert av importen (før 4b ble det arkivert), og det arkiverte kurset har
+    // fortsatt radene sine.
+    expect((await sectionRow(sectionInArchived))?.archivedAt).toBeNull();
+    expect((await moduleRow(moduleInArchived))?.archivedAt).toBeNull();
     expect(await prisma.courseItem.count({ where: { courseId: otherArchived.id } })).toBe(2);
+    // Fagansvarligs kurs, slik deltakerne ser det, har de fire originalene som før.
+    expect((await prisma.courseItem.findMany({ where: { courseId }, orderBy: { sortOrder: "asc" }, select: { sectionId: true, moduleId: true } })).map((i) => i.sectionId ?? i.moduleId))
+      .toEqual([sectionInArchived, sectionInActive, moduleInArchived, moduleInActive]);
     // Det aktive kurset bruker sine fortsatt: de står urørt.
     expect((await sectionRow(sectionInActive))?.archivedAt).toBeNull();
     expect((await moduleRow(moduleInActive))?.archivedAt).toBeNull();

@@ -1207,19 +1207,23 @@ async function handleImportCoursePackageFile(event) {
       if (!updated?.courseId) throw new Error(t("courses.importNoId"));
       const s = updated.summary ?? {};
       // Oppsummeringen skal leses på kurssiden, ikke forsvinne med denne siden.
-      const unplaced = Array.isArray(s.unplacedModuleIds) ? s.unplacedModuleIds.length : 0;
-      const replaced = Array.isArray(s.replacedUnownedIds) ? s.replacedUnownedIds.length : 0;
-      const notPublishable = Array.isArray(s.keptUnownedIds) ? s.keptUnownedIds.filter((k) => k?.reason === "not_publishable").length : 0;
+      // #1140 etappe 4b: elementer andre eier, som fila endret, er klonet. Navnene står i fila (elementets `origin` er originalen).
+      const cloned = Array.isArray(s.clonedIds) ? s.clonedIds : [];
+      const fileItems = Array.isArray(payload?.course?.course?.items) ? payload.course.course.items : [];
+      const clonedNames = cloned.map((clone) => {
+        const item = fileItems.find((entry) => (entry?.origin?.moduleId ?? entry?.origin?.sectionId) === clone?.originalId);
+        return localizedText(item?.module?.module?.title ?? item?.section?.title) || clone?.originalId;
+      }).filter(Boolean);
       const details = [
-        unplaced > 0 ? tf("adminContent.courses.updatedUnplaced", { count: unplaced }) : "",
-        replaced > 0 ? tf("adminContent.courses.updatedReplacedUnowned", { count: replaced }) : "",
-        notPublishable > 0 ? tf("adminContent.courses.updatedKeptNotPublishable", { count: notPublishable }) : "",
+        clonedNames.length > 0 ? tf("adminContent.courses.updatedCloned", { names: clonedNames.map((name) => `«${name}»`).join(", ") }) : "",
         importCueDetail(updated),
       ].filter(Boolean);
-      // #1140 etappe 3b: de nye versjonene går ut med kursets «Publiser». Meldingen sier det når importen la nye versjoner klar;
-      // ingenting publiseres av seg selv. Meldingen er en advarsel bare når noe av det over står der, som før.
+      // Meldingen er en advarsel bare når noe av det over står der, som før.
       const tone = details.length > 0 ? "warning" : "success";
-      if ((s.updatedSections ?? 0) + (s.updatedModules ?? 0) > 0) details.push(t("courses.edition.importHint"));
+      // #1140 etappe 4b: et publisert kurs fikk alt inn i utkastet (`draft` i svaret), og ingenting endres for deltakerne før
+      // «Publiser». Et upublisert kurs er skrevet rett i; der går de nye versjonene ut med kursets «Publiser» (etappe 3b).
+      if (updated.draft) details.unshift(t("adminContent.courses.updatedToDraft"));
+      else if ((s.updatedSections ?? 0) + (s.updatedModules ?? 0) > 0) details.push(t("courses.edition.importHint"));
       queueToast(
         tf("adminContent.courses.updated", {
           updated: (s.updatedSections ?? 0) + (s.updatedModules ?? 0),

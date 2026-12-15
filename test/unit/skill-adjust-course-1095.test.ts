@@ -29,7 +29,8 @@ function eksport() {
         description: tre("Om møter", "Om møte", "About meetings"),
         certificationLevel: "basic",
         sortOrder: null,
-        origin: { courseId: "course-abc", exportedAt: "2026-10-12T18:00:00.000Z" },
+        // #1140 etappe 4b: det fila er laget fra (kursets teller og utkastet) står i `origin` fra 2.213.0, og må følge med ut.
+        origin: { courseId: "course-abc", exportedAt: "2026-10-12T18:00:00.000Z", contentRevision: 7, draft: { id: "utkast-abc", revision: 2 } },
         audit: { publishedAt: "2026-10-01T10:00:00.000Z", publishedBy: null, publishedByEmail: null, sourceVersionNo: null },
         items: [
           {
@@ -248,7 +249,9 @@ describe("#1095 fase B — skillets justeringsflyt", () => {
     expect(JSON.parse(readFileSync(path.join(work, DELIVERED_MARKER), "utf8"))).toMatchObject({ kind: "update", file: path.join(work, "oppdatert.json") });
 
     const fil = JSON.parse(readFileSync(produced.files[0]!.file, "utf8"));
-    expect(fil.course.course.origin).toEqual({ courseId: "course-abc" });
+    // #1140 etappe 4b: HELE `origin`. Uten `contentRevision` og `draft` avviser plattformen fila på et publisert kurs
+    // (`import_skill_outdated`); før 2.214.0 tok skillet bare med kursets id.
+    expect(fil.course.course.origin).toEqual({ courseId: "course-abc", exportedAt: "2026-10-12T18:00:00.000Z", contentRevision: 7, draft: { id: "utkast-abc", revision: 2 } });
     const items = fil.course.course.items;
     expect(items.map((i: { origin: unknown }) => i.origin)).toEqual([{ sectionId: "sec-abc", versionNo: 3 }, { moduleId: "mod-abc", versionNo: 2 }, { sectionId: "sec-gammel", versionNo: 1 }]);
     const baseline = [...eksport().course.course.items].sort((x, y) => x.sortOrder - y.sortOrder);

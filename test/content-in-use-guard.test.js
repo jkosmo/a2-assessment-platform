@@ -159,8 +159,8 @@ const GOES_THROUGH_RULE = /\bfindActiveUsesOfItems\(|\bassert(Module|Section)Not
 // Skrivere som arkiverer uten å spørre selv. Kallerne må stå her, og de må spørre.
 const ARCHIVE_EXEMPT = {
   "modules/adminContent/adminContentRepository.ts:createAdminContentWriter.archiveModule": {
-    why: "skriveren bak «Arkiver» i biblioteket og importens arkivering; kallerne spør regelen",
-    callers: ["modules/adminContent/adminContentCommands.ts:archiveModule", "modules/adminContent/contentImportService.ts:importCourseFromEnvelope"],
+    why: "skriveren bak «Arkiver» i biblioteket; kalleren spør regelen (#1140 4b: kursimporten arkiverer ikke lenger)",
+    callers: ["modules/adminContent/adminContentCommands.ts:archiveModule"],
   },
   "modules/adminContent/adminContentRepository.ts:createAdminContentWriter.archiveModuleWithCourse": {
     why: "skriveren som setter merket fra kursarkiveringen; kalles bare av kommandoen under",
@@ -426,7 +426,8 @@ describe("#1149: «hvilke kurs bruker dette elementet» svares i contentLifecycl
       "modules/adminContent/adminContentRepository.ts:createAdminContentWriter.archiveModule",
       "modules/adminContent/adminContentRepository.ts:createAdminContentWriter.archiveModuleWithCourse",
     ]));
-    expect(where.some((w) => w.startsWith("modules/adminContent/contentImportService.ts:")), where.join("\n")).toBe(true);
+    // #1140 etappe 4b: kursimporten arkiverte originalen etter «bytte med kopi». Den gjør ikke det lenger, og skal ikke stå her.
+    expect(where.some((w) => w.startsWith("modules/adminContent/contentImportService.ts:")), where.join("\n")).toBe(false);
     // KONTROLL: skriveren deles opp per metode. `restoreModule` arkiverer ikke, og står derfor ikke i lista.
     expect(where).not.toContain("modules/adminContent/adminContentRepository.ts:createAdminContentWriter");
     expect(where).not.toContain("modules/adminContent/adminContentRepository.ts:createAdminContentWriter.restoreModule");
@@ -502,7 +503,6 @@ describe("#1149: «hvilke kurs bruker dette elementet» svares i contentLifecycl
     expect(archives).toEqual(expect.arrayContaining([
       "modules/adminContent/adminContentRepository.ts:createAdminContentWriter.archiveModule",
       "modules/course/sectionCommands.ts:archiveSection",
-      "modules/adminContent/contentImportService.ts:importCourseFromEnvelope",
     ]));
     const leaves = writes.filter((w) => w.archives && !w.setsMark && !(w.clearsCourse && w.clearsVersion)).map(where);
     expect(leaves, "En arkivering som lar et gammelt merke stå").toEqual([]);
@@ -532,7 +532,6 @@ describe("#1149: «hvilke kurs bruker dette elementet» svares i contentLifecycl
   it("#1150: regelen «brukes andre steder» har bare de kjente brukerne, og de bruker ikke svaret uten utkastene", () => {
     const users = files.filter((f) => f.rel !== OWNER && /\bfindActiveUsesOfItems\(/.test(f.text)).map((f) => f.rel).sort();
     expect(users, "En ny bruker av regelen: før den opp her med vilje").toEqual([
-      "modules/adminContent/contentImportService.ts",
       "modules/course/courseArchivePreview.ts",
       // #1168: forhåndsvisningen av «Arkiver» for en modul (`GET …/modules/:id/archive-preview`), den samme regelen som sperren.
       "routes/adminContent.ts",

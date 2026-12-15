@@ -118,10 +118,11 @@ test.describe("#1095 — oppdatere et publisert kurs fra en eksportfil, mot stag
     expect(igjen.course.course.items[0].section.bodyMarkdown.nb).toContain("Andre versjon");
     expect(igjen.course.course.items[0].section.audit.publishedAt).toBeNull();
 
-    // Den første fila igjen: utdatert.
+    // Den første fila igjen: utdatert. 2.214.0 (#1140 etappe 4b): importen la endringen i kursets utkast, og fila er fra før
+    // utkastet fantes, så svaret er at kurset er endret siden eksporten (før: `400 origin_stale` på seksjonen).
     const utdatert = await api("POST", "/api/admin/content/courses/import", { payload: fil, mode: "updateExisting", targetId: courseId });
-    expect(utdatert.status, utdatert.tekst.slice(0, 400)).toBe(400);
-    expect(utdatert.json.error).toBe("origin_stale");
+    expect(utdatert.status, utdatert.tekst.slice(0, 400)).toBe(409);
+    expect(utdatert.json.error).toBe("import_course_changed");
 
     // Uten identiteter: nytt kurs, som før.
     const uten = JSON.parse(JSON.stringify(igjen));

@@ -14,7 +14,8 @@ import { arkiverKurs } from "./arkiver.js";
 //   - utkastet lagres, og INGENTING deltakeren ser, endres (lest som en ekte deltaker: stage-testkontoen med
 //     `x-stage-test-role: PARTICIPANT`, 2.154.1);
 //   - kurset står som «published_with_draft» i detaljen og i lista, med navnet på den som lagret;
-//   - med utkast stoppes direkte lagring og kursimport (`409 course_has_draft`);
+//   - med utkast stoppes direkte lagring (`409 course_has_draft`); kursimporten skriver til utkastet fra 2.214.0, og en fil som
+//     ikke er laget fra utkastet som ligger, avvises (`409 import_course_changed`);
 //   - en fane med utdatert teller får `409 course_draft_changed`;
 //   - «Publiser» (fra 2.208.0 én knapp for utkastet og nye versjoner, `POST …/draft/publish`) sender utkastet ut: deltakeren ser
 //     det nye, og versjonen øker;
@@ -162,6 +163,10 @@ test("uten utkast: et publisert kurs lagres direkte og importeres som før", asy
   const inn = await api("fagansvarlig", "POST", "/api/admin/content/courses/import", { payload: ut.json.envelope ?? ut.json, mode: "updateExisting", targetId: tilstand.kursId });
   noter("import uten utkast", { status: inn.status, error: inn.json.error });
   expect(inn.status, inn.tekst.slice(0, 400)).toBe(201);
+  // 2.214.0 (#1140 etappe 4b): importen til et publisert kurs lager et utkast. Det forkastes her, så resten av fila starter uten.
+  expect(inn.json.draft, "importen skal svare med utkastet den skrev til").toMatchObject({ revision: 1 });
+  const forkastet = await api("fagansvarlig", "DELETE", `${kurssti()}/draft?draftId=${inn.json.draft.id}&revision=${inn.json.draft.revision}`);
+  expect(forkastet.status, forkastet.tekst.slice(0, 300)).toBe(204);
 });
 
 test("utkastet lagres uten at deltakeren ser noe; kurset er låst for annet; publisering sender det ut; forkast fjerner det", async () => {
@@ -199,11 +204,15 @@ test("utkastet lagres uten at deltakeren ser noe; kurset er låst for annet; pub
 
   // Kurset er låst for alt annet som skriver feltene eller lista.
   const direkte = await api("fagansvarlig", "PUT", `${kurssti()}/content`, { title: L("forbi utkastet"), items: [{ type: "SECTION", sectionId: s1 }], expectedRevision: publisert.contentRevision });
+  // 2.214.0 (#1140 etappe 4b): kursimporten skriver til utkastet, så den stoppes ikke lenger av det. En fil som IKKE er laget fra
+  // utkastet som ligger (her: en annen teller), avvises uten å skrive noe. Importen til utkastet måles i release-2-214.
   const ut = await api("fagansvarlig", "GET", `${kurssti()}/export-package`);
-  const inn = await api("fagansvarlig", "POST", "/api/admin/content/courses/import", { payload: ut.json.envelope ?? ut.json, mode: "updateExisting", targetId: tilstand.kursId });
+  const gammelFil = JSON.parse(JSON.stringify(ut.json.envelope ?? ut.json));
+  gammelFil.course.course.origin.draft = { id: gammelFil.course.course.origin.draft.id, revision: 99 };
+  const inn = await api("fagansvarlig", "POST", "/api/admin/content/courses/import", { payload: gammelFil, mode: "updateExisting", targetId: tilstand.kursId });
   noter("låsen", { direkte: [direkte.status, direkte.json.error], import: [inn.status, inn.json.error] });
   expect([direkte.status, direkte.json.error]).toEqual([409, "course_has_draft"]);
-  expect([inn.status, inn.json.error]).toEqual([409, "course_has_draft"]);
+  expect([inn.status, inn.json.error]).toEqual([409, "import_course_changed"]);
   expect((await detalj()).contentRevision).toBe(publisert.contentRevision);
 
   // En fane som lastet utkastet før en ny lagring, får 409 og skriver ingenting.

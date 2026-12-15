@@ -184,12 +184,12 @@ export async function assertNoCourseDraftBlocksWrite(client: ContentWriteTx, cou
 }
 
 /**
- * #1140 etappe 4a: samme svar som låsen, FØR kursimporten regner ut planen sin. Fra 4a eksporteres et kurs med utkast fra utkastet,
- * og en slik fil sammenlignet med kursets publiserte liste ga `origin_mismatch` eller `origin_stale` i stedet for det som faktisk er
- * grunnen. Låsen over sjekker det samme på nytt under transaksjonen. Fra 4b skriver importen til utkastet, og denne fjernes.
+ * #1140 etappe 4b: et kurs som IKKE er publisert, men har et utkast liggende igjen (avpublisert med utkast): kursimporten skriver
+ * rett i et upublisert kurs, og svarer det låsen ville svart, før den regner ut planen sin. Et publisert kurs med utkast får
+ * importen inn i utkastet (`saveCourseDraftLocked` med `source: "import"`).
  */
-export async function assertCourseHasNoDraftBeforeImport(client: DraftReader, courseId: string): Promise<void> {
-  if ((await findCourseDraft(client, courseId)) != null) throw courseHasDraftError(courseId);
+export function courseHasLeftoverDraftError(courseId: string): ConflictError {
+  return courseHasDraftError(courseId);
 }
 
 /** Utkastet fana lastet. `id` følger med telleren: et utkast som er forkastet og laget på nytt, starter på 1 igjen. */
@@ -228,10 +228,16 @@ type SaveCourseDraftInput = {
   loaded: LoadedCourseEdition;
   actorId?: string;
   checkUsable?: (tx: ContentWriteTx) => Promise<void>;
+  /** #1140 etappe 4b: hvem som skrev utkastet sist. Kursskjemaet (`form`, standard) eller «Oppdater dette kurset» (`import`). */
+  source?: "form" | "import";
 };
 
-/** Som `saveCourseDraft`, i en transaksjon som alt holder innholdslåsen («Døp om»: lesingen, valget og skrivingen under én lås). */
-async function saveCourseDraftLocked(tx: ContentWriteTx, input: SaveCourseDraftInput): Promise<CourseDraftRow> {
+/**
+ * Som `saveCourseDraft`, i en transaksjon som alt holder innholdslåsen («Døp om»: lesingen, valget og skrivingen under én lås).
+ * #1140 etappe 4b: kursimporten kaller den også («Oppdater dette kurset» skriver til utkastet), med `source: "import"`.
+ */
+export async function saveCourseDraftLocked(tx: ContentWriteTx, input: SaveCourseDraftInput): Promise<CourseDraftRow> {
+  const source = input.source ?? "form";
   {
     const course = await tx.course.findUnique({ where: { id: input.courseId }, select: { publishedAt: true, contentRevision: true } });
     if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
@@ -265,11 +271,11 @@ async function saveCourseDraftLocked(tx: ContentWriteTx, input: SaveCourseDraftI
     const saved = existing
       ? await tx.courseDraft.update({
           where: { id: existing.id },
-          data: { payloadText, revision: { increment: 1 }, updatedById: input.actorId ?? null, source: "form" },
+          data: { payloadText, revision: { increment: 1 }, updatedById: input.actorId ?? null, source },
           select: DRAFT_SELECT,
         })
       : await tx.courseDraft.create({
-          data: { courseId: input.courseId, payloadText, baseRevision: course.contentRevision, updatedById: input.actorId ?? null, source: "form" },
+          data: { courseId: input.courseId, payloadText, baseRevision: course.contentRevision, updatedById: input.actorId ?? null, source },
           select: DRAFT_SELECT,
         });
     await recordAuditEvent(
@@ -278,7 +284,7 @@ async function saveCourseDraftLocked(tx: ContentWriteTx, input: SaveCourseDraftI
         entityId: input.courseId,
         action: auditActions.course.draftSaved,
         actorId: input.actorId,
-        metadata: { courseId: input.courseId, draftId: saved.id, revision: saved.revision, created: !existing },
+        metadata: { courseId: input.courseId, draftId: saved.id, revision: saved.revision, created: !existing, ...(source === "form" ? {} : { source }) },
       },
       tx,
     );

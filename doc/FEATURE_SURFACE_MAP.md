@@ -179,8 +179,7 @@ fails if anything else writes `Course.versionMajor/versionMinor` or `CourseVersi
 | Course form, only title/description | The same `PUT /courses/:id/content` call as above (since 2.131.0) | Minor, no question (compared as content, `sameLocalizedText`) |
 | The course's «Publiser» (#1140 etappe 3b, 2.208.0; was «Publiser utkastet» and «Publiser nye versjoner») | `publishCourseDraftFromForm` → `askCourseVersion` (`#courseVersionDialog`, the new versions listed in `#courseVersionList`) → `POST …/draft/publish` `{ loaded, versionIds, version }` → `publishCourseEdition` (`courseEditionPublish.ts`) | The author's answer, one for the course. Draft, new versions and ONE version change in ONE transaction (all or nothing); the snapshot is taken before anything is written. «Ta i bruk» alone is changed content |
 | Legacy `PUT …/modules` | `setCourseModules` | Minor |
-| Import `updateExisting` | `contentImportService.ts` | Minor — an update never adds required content to a published course (new modules become drafts outside it, new versions are laid ready and asked about when published). Title/description changed counts too; one bump per import |
-| Import `replaceExisting` | `importCourseFromEnvelope` (`version`) → `setCourseItems`/`setCourseModules` | With certificate holders: `version` required, else `400 course_version_required` before anything is written (product owner 2026-11-02). Without: minor, as before |
+| Import `updateExisting` | `contentImportService.ts` | Published course (2.214.0, #1140 etappe 4b): NO version at import — everything goes to the course's draft, and the version is decided once by «Publiser». Unpublished course that has been out: minor, one bump per import |
 | «Publiser kurs» with new (draft) items | `#cascadePublishDialog` (`#cascadePublishVersion`) → `POST …/publish` `{ publishItems, courseVersion }` → `publishCourseCascade` | The author's answer when the course has been out and has certificate holders; one transaction. First publish: 1.0, no question |
 | Section published on its own page | `publishSection` → `applyMinorVersionToCoursesContaining` | Minor for every course it is in (design: «Ingen — mindre for kursene»). Saving and renaming are drafts since #1163 and give no version |
 | Module published on its own page, module import, calibration thresholds | `publishModuleVersion`, `publishModuleVersionWithThresholds` → `applyMinorVersionToCoursesContaining` | Minor for every course it is in — interim; the per-course major/minor choice is slice 5 |
@@ -268,21 +267,27 @@ Until 2.207.0 (the dialogs with a choice per course), a rejection at sending: `4
 `test/e2e/admin-content-course-version-934.spec.ts` (dialogs), `test/e2e/course-versions-934.spec.ts`
 (participant, certificate, profile, results).
 
-## 6a. Course import — three modes (#433 / #1095)
+## 6a. Course import — two modes (#433 / #1095 / #1140 etappe 4b)
 
 `POST /api/admin/content/courses/import` (`src/routes/adminCourses.ts` → `importCourseFromEnvelope`
 in `contentImportService.ts`): `createNew` (default: a new course, items created, published if the
-file says so), `replaceExisting` (API only: keeps the course id, recreates every item — progress is
-lost; the skill never uses it), and **`updateExisting`** (#1095: new unpublished versions on items
-the file recognises by `origin`, drafts for new items, unlisted items taken out of the course,
-nothing published; a new MODULE is not placed in a published course — `summary.unplacedModuleIds`).
-The export (`adminContentQueries.ts`) writes `origin` (ids + highest `versionNo`) on the course and
-on every item (`versionNo` = the version the file carries); the plan is `courseUpdatePlan.ts`
-(pure); the service rejects a stale file (`origin_stale`) and REPLACES items the author does not
-own with the author's own copies — v1 = published copy of the live version, v2 = the file, old item
-out of the course and archived when unused elsewhere (`assertContentOwnership`, admin bypass;
-`summary.replacedUnownedIds`; `buildSectionExportPayload(id, budget, versionId)` builds the live
-copy). The
+file says so) and **`updateExisting`** (#1095: new unpublished versions on items the file recognises
+by `origin`, unpublished new items placed where the file has them, unlisted items taken out, nothing
+published). `replaceExisting` is gone for courses since 2.214.0 (`400 import_mode_unsupported`).
+**Since 2.214.0 (#1140 etappe 4b) `updateExisting` on a PUBLISHED course writes to the course's
+DRAFT** (`saveCourseDraftLocked` in `courseDraft.ts`, `source: "import"`): fields and item list; the
+course row, version and items are untouched until `POST …/draft/publish`. An unpublished course is
+written directly. The basis (`readCourseUpdateGround`) is the draft's list when there is a draft,
+else the course's; per-item `discussionsEnabled`/`shownMajor` come from it, not from the file.
+The export (`adminContentQueries.ts`) writes `origin` on the course (`courseId`, `contentRevision`,
+`draft`) and on every item (`versionNo` = the version the file carries); the file must be made from
+the current draft/course (`assertFileMadeFromCurrentEdition` → `409 import_course_changed` /
+`import_skill_outdated`); the plan is `courseUpdatePlan.ts` (pure); the service rejects a stale item
+(`origin_stale`) and CLONES items the author does not own that the file changed — a new unpublished
+item with the file's content, `copiedFromId` = the original, owned by the course's owners, in the
+original's place; the original is untouched (`assertContentOwnership`, admin bypass;
+`summary.clonedIds`). **Producers of course files must carry the course's whole `origin`:** the
+skill's `adjust-from-export.mjs` and `export-validate.mjs` do. The
 admin dialog `#courseImportChoiceDialog` (`admin-content-courses.js`, `askImportChoice`, texts via
 `data-i18n`, translated by `translateStaticText` at init and on language switch) offers update vs
 new when the file's course exists;

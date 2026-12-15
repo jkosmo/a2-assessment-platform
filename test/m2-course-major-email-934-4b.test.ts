@@ -195,16 +195,10 @@ describe("#934 skive 4b — én rad per mottaker, fra alle veier til en hovedver
     expect(sorted((await notices(f.courseId)).map((r) => r.userId))).toEqual(sorted(f.active));
   });
 
-  it("import med replaceExisting og svaret «major»: radene", async () => {
-    const f = await courseWithHolders("import", 2);
-    const ut = await request(app).get(`/api/admin/content/courses/${f.courseId}/export-package`).set(admin);
-    expect(ut.status, JSON.stringify(ut.body).slice(0, 300)).toBe(200);
-    const fil = JSON.parse(JSON.stringify(ut.body.envelope ?? ut.body));
-    const svar = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: fil, mode: "replaceExisting", targetId: f.courseId, version: "major" });
-    expect(svar.status, JSON.stringify(svar.body).slice(0, 300)).toBe(201);
-    expect(await version(f.courseId)).toEqual({ versionMajor: 2, versionMinor: 0 });
-    expect(sorted((await notices(f.courseId)).map((r) => r.userId))).toEqual(sorted(f.active));
-  });
+  // #1140 etappe 4b: testen «import med replaceExisting og svaret «major»: radene» sto her. `replaceExisting` finnes ikke lenger for
+  // kurs (400 import_mode_unsupported, låst i test/m2-course-replace-import-934.test.ts), og «Oppdater dette kurset» gir ingen
+  // kursversjon: den skriver til utkastet. En hovedversjon fra et utkast går gjennom kursets «Publiser», som testen
+  // «kursets «Publiser» med en ny versjon» over dekker.
 
   it("én rad per person, også med kursbevis for flere hovedversjoner", async () => {
     const f = await courseWithHolders("flere", 1);
@@ -311,23 +305,12 @@ describe("#934 skive 4b — over 200 mottakere kreves et bekreftet tall", () => 
     expect(await prisma.courseVersionNotice.count({ where: { courseId: f.courseId, versionMajor: 5 } })).toBe(201);
   }, 60_000);
 
-  it("«Publiser kurs» og importen avviser også over 200 uten bekreftelse", async () => {
+  // #1140 etappe 4b: importdelen av denne testen er tatt ut (testen het «…og importen avviser også…»). Den gikk gjennom
+  // `replaceExisting` med svaret «major», som ikke finnes lenger for kurs; importen lager ingen kursversjon og sender derfor ingen
+  // e-post. Delen om «Publiser kurs» står, nå fra 1.0 i stedet for fra 2.0.
+  it("«Publiser kurs» avviser også over 200 uten bekreftelse", async () => {
     const f = await courseWithHolders("grense-kaskade", 201);
-    const ut = await request(app).get(`/api/admin/content/courses/${f.courseId}/export-package`).set(admin);
-    const fil = JSON.parse(JSON.stringify(ut.body.envelope ?? ut.body));
-    const imp = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: fil, mode: "replaceExisting", targetId: f.courseId, version: "major" });
-    expect(imp.status, JSON.stringify(imp.body).slice(0, 300)).toBe(409);
-    expect(imp.body.error).toBe("major_email_confirm_required");
     expect(await version(f.courseId)).toEqual({ versionMajor: 1, versionMinor: 0 });
-    const impMed = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: fil, mode: "replaceExisting", targetId: f.courseId, version: "major", confirmEmailRecipients: 201 });
-    expect(impMed.status, JSON.stringify(impMed.body).slice(0, 300)).toBe(201);
-    expect(await version(f.courseId)).toEqual({ versionMajor: 2, versionMinor: 0 });
-    expect(await prisma.courseVersionNotice.count({ where: { courseId: f.courseId, versionMajor: 2 } })).toBe(201);
-    // Så en hovedversjon gjelder noen igjen.
-    await giveCertificates(f.courseId, [f.active[0]], 2);
-    if (!(await prisma.course.findUniqueOrThrow({ where: { id: f.courseId } })).publishedAt) {
-      await prisma.course.update({ where: { id: f.courseId }, data: { publishedAt: new Date() } });
-    }
 
     const utkast = await prisma.courseSection.create({ data: { title: JSON.stringify(L(`934 4b grense utkast ${stamp()}`)) }, select: { id: true } });
     await prisma.courseSectionVersion.create({ data: { sectionId: utkast.id, versionNo: 1, bodyMarkdown: JSON.stringify(L("Utkast.")) } });
@@ -338,12 +321,13 @@ describe("#934 skive 4b — over 200 mottakere kreves et bekreftet tall", () => 
     expect(kaskade.body.error).toBe("major_email_confirm_required");
     expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: utkast.id } })).activeVersionId).toBeNull();
     expect((await prisma.course.findUniqueOrThrow({ where: { id: f.courseId } })).publishedAt).toBeNull();
-    expect(await version(f.courseId)).toEqual({ versionMajor: 2, versionMinor: 0 });
+    expect(await version(f.courseId)).toEqual({ versionMajor: 1, versionMinor: 0 });
+    expect(await prisma.courseVersionNotice.count({ where: { courseId: f.courseId } })).toBe(0);
 
     const med = await request(app).post(`/api/admin/content/courses/${f.courseId}/publish`).set(admin).send({ publishItems: true, courseVersion: "major", confirmEmailRecipients: 201 });
     expect(med.status, JSON.stringify(med.body).slice(0, 300)).toBe(200);
-    expect(await version(f.courseId)).toEqual({ versionMajor: 3, versionMinor: 0 });
-    expect(await prisma.courseVersionNotice.count({ where: { courseId: f.courseId, versionMajor: 3 } })).toBe(201);
+    expect(await version(f.courseId)).toEqual({ versionMajor: 2, versionMinor: 0 });
+    expect(await prisma.courseVersionNotice.count({ where: { courseId: f.courseId, versionMajor: 2 } })).toBe(201);
   }, 60_000);
 });
 

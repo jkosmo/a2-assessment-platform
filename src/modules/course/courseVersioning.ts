@@ -440,39 +440,6 @@ export function sameLocalizedText(a: string | null | undefined, b: string | null
   return canonical(a) === canonical(b);
 }
 
-/**
- * En seksjon byttes ut med en kopi under ny id (import «Oppdater dette kurset», #1095: et fremmed element
- * byttes med forfatterens kopi av den LEVENDE versjonen, og lesingene kopieres med samme tidspunkt). For
- * regelen er det samme seksjon: øyeblikksbildene for nåværende og forrige hovedversjon flytter nøkkelen til
- * den nye id-en, og en seksjon som var uendret, forblir uendret — ellers ville de kopierte lesingene ikke telle.
- */
-export async function renameSectionInVersionSnapshots(
-  client: ContentWriteTx,
-  courseId: string,
-  oldSectionId: string,
-  newSectionId: string,
-): Promise<void> {
-  const rows = await client.courseVersion.findMany({ where: { courseId }, orderBy: { versionMajor: "desc" }, take: 2 });
-  const [current, previous] = rows;
-  if (!current) return;
-  const now = parseSectionVersions(current.sectionVersionsJson);
-  if (!Object.prototype.hasOwnProperty.call(now, oldSectionId)) return;
-  const then = previous ? parseSectionVersions(previous.sectionVersionsJson) : {};
-  const hadBefore = Object.prototype.hasOwnProperty.call(then, oldSectionId);
-  const unchanged = hadBefore && then[oldSectionId] === now[oldSectionId];
-  if (hadBefore) {
-    then[newSectionId] = then[oldSectionId];
-    delete then[oldSectionId];
-  }
-  // Uendret: begge sider sier det samme. Endret (eller ny i denne versjonen): forskjellig, som før byttet.
-  now[newSectionId] = unchanged ? then[newSectionId] : `erstattet:${newSectionId}`;
-  delete now[oldSectionId];
-  await client.courseVersion.update({ where: { id: current.id }, data: { sectionVersionsJson: JSON.stringify(now) } });
-  if (previous && hadBefore) {
-    await client.courseVersion.update({ where: { id: previous.id }, data: { sectionVersionsJson: JSON.stringify(then) } });
-  }
-}
-
 /** Regelen for én hovedversjon: lesinger fra før `since` teller bare for seksjonene i `unchanged`. */
 export type SectionReadRule = { since: Date; unchanged: Set<string> };
 

@@ -250,7 +250,10 @@ describe("#433 module export-import round-trip", () => {
   // #942 (security): den samme vakta manglet HELT på kursimport, mens modul- og seksjonsimport
   // hadde den. Angrepet er identisk med #528 over — bare mot et kurs, som er verre: et kurs
   // inneholder moduler, seksjoner OG rekkefølgen, så en overskriving treffer alt på én gang.
-  it("blocks replaceExisting import into a course the importer does not own (#942)", async () => {
+  // #1140 etappe 4b: `replaceExisting` finnes ikke lenger for kurs, så den svarer 400 import_mode_unsupported for alle, også eieren.
+  // Vakta fra #942 står på `updateExisting`, som er den eneste veien igjen som skriver til et kurs som finnes. Testen måler nå
+  // begge: den som ikke eier kurset, får 403 på `updateExisting` og 400 på `replaceExisting`, og ingenting skrives.
+  it("blocks import into a course the importer does not own: updateExisting 403, replaceExisting 400 for everyone (#942, #1140 4b)", async () => {
     const courseRes = await request(app)
       .post("/api/admin/content/courses")
       .set(adminHeaders)
@@ -275,27 +278,50 @@ describe("#433 module export-import round-trip", () => {
       "x-user-name": "Other SMO",
       "x-user-roles": "SUBJECT_MATTER_OWNER",
     };
+    // Fila endrer kursets navn, så en import som likevel slapp gjennom, ville synes på kursraden.
+    const changed = JSON.parse(JSON.stringify(envelope));
+    changed.course.course.title = { "en-GB": "Overwritten", nb: "Overskrevet", nn: "Overskrive" };
+    const before = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { title: true, contentRevision: true, updatedAt: true } });
+    const nothingWritten = async () => {
+      expect(await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { title: true, contentRevision: true, updatedAt: true } })).toEqual(before);
+      expect(await prisma.courseDraft.count({ where: { courseId } })).toBe(0);
+      expect(await prisma.moduleVersion.count({ where: { moduleId } })).toBe(1);
+      const afterRes = await request(app)
+        .get(`/api/admin/content/courses/${courseId}/items`)
+        .set(adminHeaders);
+      expect(afterRes.status).toBe(200);
+      expect((afterRes.body.items as unknown[]).length).toBe(1);
+    };
+
     const res = await request(app)
       .post("/api/admin/content/courses/import")
       .set(otherSmo)
-      .send({ payload: envelope, mode: "replaceExisting", targetId: courseId });
-    expect(res.status).toBe(403);
+      .send({ payload: changed, mode: "updateExisting", targetId: courseId });
+    expect(res.status, JSON.stringify(res.body).slice(0, 300)).toBe(403);
     expect(res.body.error).toBe("content_ownership");
+    // Ingenting skal ha blitt skrevet på veien til avslaget.
+    await nothingWritten();
 
-    // Ingenting skal ha blitt skrevet på veien til avslaget: kurset har fortsatt sitt ene element.
-    const afterRes = await request(app)
-      .get(`/api/admin/content/courses/${courseId}/items`)
-      .set(adminHeaders);
-    expect(afterRes.status).toBe(200);
-    expect((afterRes.body.items as unknown[]).length).toBe(1);
+    // Den fjernede veien: 400 for den som ikke eier kurset, og for eieren.
+    for (const headers of [otherSmo, adminHeaders]) {
+      const replace = await request(app)
+        .post("/api/admin/content/courses/import")
+        .set(headers)
+        .send({ payload: changed, mode: "replaceExisting", targetId: courseId });
+      expect(replace.status, JSON.stringify(replace.body).slice(0, 300)).toBe(400);
+      expect(replace.body.error).toBe("import_mode_unsupported");
+      await nothingWritten();
+    }
 
     // KONTROLLCASE. Uten denne vet vi ikke om vi målte eierskapsregelen eller bare knekte ruta:
-    // en `return 403` uten betingelse ville bestått assertionene over.
+    // en `return 403` uten betingelse ville bestått assertionene over. Eieren får oppdatert kurset med den samme fila.
     const ownerRes = await request(app)
       .post("/api/admin/content/courses/import")
       .set(adminHeaders)
-      .send({ payload: envelope, mode: "replaceExisting", targetId: courseId });
+      .send({ payload: changed, mode: "updateExisting", targetId: courseId });
     expect(ownerRes.status, JSON.stringify(ownerRes.body)).toBe(201);
+    const after = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { title: true } });
+    expect(JSON.parse(after.title).nb).toBe("Overskrevet");
   });
 
   // KONTROLLCASE nr. 2: createNew har ingen targetId og skal derfor ALDRI treffe eierskapsvakta.

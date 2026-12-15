@@ -130,7 +130,10 @@ describe("#1153 — kopier husker opphavet", () => {
     expect(originalDetail.body.section.copies.map((c: { id: string }) => c.id)).toEqual([copy]);
   });
 
-  it("«Importer som nytt kurs» fra denne installasjonens eksport kobler kurset og elementene; «Erstatt fra fil» kobler ikke", async () => {
+  // #1140 etappe 4b: «Erstatt fra fil» (`replaceExisting`) finnes ikke lenger for kurs, så kontrollen under er nå «Oppdater dette
+  // kurset» fra kursets egen eksport: den lager ingen kopier av eget innhold, og kobler derfor ingenting. (Kloner av det ANDRE eier,
+  // kobles til originalen: test/m2-course-update-import-1095.test.ts.)
+  it("«Importer som nytt kurs» fra denne installasjonens eksport kobler kurset og elementene; «Oppdater dette kurset» kobler ikke, og «Erstatt fra fil» avvises", async () => {
     const section = await request(app).post("/api/admin/content/sections").set(admin).send({ title: L(`1153 kursseksjon ${RUN}`), bodyMarkdown: L("Tekst.") });
     expect(section.status, show(section)).toBe(201);
     const sectionId = section.body.section.id as string;
@@ -153,14 +156,25 @@ describe("#1153 — kopier husker opphavet", () => {
     expect(newItems[0]!.sectionId).not.toBe(sectionId);
     expect(await copiedFrom("courseSection", newItems[0]!.sectionId!)).toBe(sectionId);
 
-    // KONTROLL: «Erstatt fra fil» på kilden lager nye elementer av kursets egen eksport, men de er erstatninger: ingen kobling.
-    const sourceRevision = (await prisma.course.findUniqueOrThrow({ where: { id: sourceId }, select: { contentRevision: true } })).contentRevision;
-    const replaced = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: envelope, mode: "replaceExisting", targetId: sourceId, expectedRevision: sourceRevision });
-    expect(replaced.status, show(replaced)).toBe(201);
+    // «Erstatt fra fil» på kilden: avvist, og kilden har fortsatt sitt ene element.
+    const replaced = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: envelope, mode: "replaceExisting", targetId: sourceId });
+    expect(replaced.status, show(replaced)).toBe(400);
+    expect(replaced.body.error).toBe("import_mode_unsupported");
+    expect(await prisma.courseItem.findMany({ where: { courseId: sourceId }, select: { sectionId: true } })).toEqual([{ sectionId }]);
+
+    // KONTROLL: «Oppdater dette kurset» på kilden, fra kursets egen eksport med en endret tekst. Seksjonen er forfatterens egen, så
+    // den får en ny versjon og ingen kopi: verken kurset eller seksjonen får en kobling, og ingenting nytt peker på seksjonen
+    // utover kopien fra «Importer som nytt kurs» over.
+    const changed = JSON.parse(JSON.stringify(envelope));
+    changed.course.course.items[0].section.bodyMarkdown = L("Endret tekst.");
+    const updated = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: changed, mode: "updateExisting", targetId: sourceId });
+    expect(updated.status, show(updated)).toBe(201);
+    expect(updated.body.summary).toMatchObject({ updatedSections: 1, createdSections: 0, clonedIds: [] });
     const after = await prisma.courseItem.findMany({ where: { courseId: sourceId }, select: { sectionId: true } });
-    expect(after).toHaveLength(1);
-    expect(await copiedFrom("courseSection", after[0]!.sectionId!)).toBeNull();
+    expect(after).toEqual([{ sectionId }]);
+    expect(await copiedFrom("courseSection", sectionId)).toBeNull();
     expect(await copiedFrom("course", sourceId)).toBeNull();
+    expect(await prisma.courseSection.count({ where: { copiedFromId: sectionId } })).toBe(1);
   });
 
   it("«Dupliser kurs» kobler; en arkivert kopi telles ikke; en arkivert original står som arkivert; slettes originalen, står kopien uten kobling", async () => {

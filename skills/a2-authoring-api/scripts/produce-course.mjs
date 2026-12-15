@@ -69,7 +69,7 @@ const NOT_PROSE = new Set(["contentBase64", "filename", "mimeType", "sourceId", 
 const IMPORT_AT = Object.freeze({
   course: "Innholdsforvaltning → Kurs → «Importer kurs»",
   // #1095: a file that carries `origin` is offered as an UPDATE of the course it came from.
-  courseUpdate: "Innholdsforvaltning → Kurs → «Importer kurs», and chooses «Oppdater dette kurset» — new versions are laid ready, nothing is published",
+  courseUpdate: "Innholdsforvaltning → Kurs → «Importer kurs», and chooses «Oppdater dette kurset» — in a published course everything lands in the course's draft, and goes out when the author presses «Publiser» in the course",
   section: "Innholdsforvaltning → Seksjoner → «Importer seksjon»",
   module: "Innholdsforvaltning → Moduler → «Importer modul»",
 });
@@ -923,12 +923,12 @@ function checkChanges(changes, baseline, pkg) {
     const courseDecision = changes?.course;
     if (courseDecision === undefined) details.push("changes.json has no `course` decision (unchanged | changed) for the course's own title, description and level");
     else if (!["unchanged", "changed"].includes(courseDecision)) details.push(`course: "${courseDecision}" is not a decision the course can have (unchanged | changed)`);
-    else if (courseDecision === "unchanged" && !courseSame) details.push("course: listed as unchanged, but its title, description or level differs from the export — the platform would change the live course at import; restore it, or list the course as changed");
+    else if (courseDecision === "unchanged" && !courseSame) details.push("course: listed as unchanged, but its title, description or level differs from the export — the platform would change the course (its draft, when it is published) at import; restore it, or list the course as changed");
     else if (courseDecision === "changed" && courseSame) details.push("course: listed as changed, but its title, description and level are as in the export");
   }
   const refs = changes?.refs && typeof changes.refs === "object" ? changes.refs : null;
   // The order of the course: a moved element is word for word the same, so it is not "changed" —
-  // but the platform applies the new order at once. It has its own line, `order`.
+  // but the platform applies the new order (to the draft of a published course). It has its own line, `order`.
   if (courseObject && baseCourse) {
     const idOf = (o) => (o?.type === "section" ? (o.origin?.sectionId ? `SECTION:${o.origin.sectionId}` : null) : o?.type === "module" ? (o.origin?.moduleId ? `MODULE:${o.origin.moduleId}` : null) : null);
     const byRef = new Map((pkg.objects ?? []).map((o) => [o?.clientRef, o]));

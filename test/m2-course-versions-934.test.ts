@@ -4,7 +4,7 @@ import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
 import { reconcileCourseCompletionsForUser } from "../src/modules/course/index.js";
 import { deriveStatus } from "../src/modules/course/enrollmentService.js";
-import { applyCourseVersionChange, NO_SECTION_SNAPSHOT, renameSectionInVersionSnapshots } from "../src/modules/course/courseVersioning.js";
+import { applyCourseVersionChange, NO_SECTION_SNAPSHOT } from "../src/modules/course/courseVersioning.js";
 import { runContentWrite } from "../src/db/contentLock.js";
 import { publishModuleVersion } from "../src/modules/adminContent/adminContentCommands.js";
 import { readSection } from "./support/participantFlow.js";
@@ -462,30 +462,9 @@ describe("#934 skive 3 — forfatterens valg og seksjonsregelen", () => {
     expect(svar.body.course).toMatchObject({ versionMajor: 2, versionMinor: 0 });
   });
 
-  it("en utbyttet seksjon (import) tar øyeblikksbildet med seg: de kopierte lesingene teller som før", async () => {
-    const { participant, course, headers } = await courseWithOnePassedModule("s3-bytt");
-    const modulId = (await prisma.courseItem.findFirstOrThrow({ where: { courseId: course.id, itemType: "MODULE" } })).moduleId!;
-    const gammel = await createPublishedSection("s3-bytt-gammel");
-    await prisma.courseItem.create({ data: { courseId: course.id, itemType: "SECTION", sectionId: gammel.id, sortOrder: 2 } });
-    expect((await readSection(app, headers, course.id, gammel.id)).status).toBe(204);
-    await reconcileCourseCompletionsForUser(participant.id);
-    // Versjon 2 (en modul til): seksjonen er uendret, og lesingen (fra før versjon 2) teller.
-    const n1 = await createPublishedModule(`934 s3 bytt n1 ${Date.now()}`);
-    expect((await request(app).put(`/api/admin/content/courses/${course.id}/items`).set(admin()).send(await withRevision(course.id, {
-      items: [{ type: "MODULE", moduleId: modulId }, { type: "SECTION", sectionId: gammel.id }, { type: "MODULE", moduleId: n1.module.id }],
-      version: "major",
-    }))).status).toBe(204);
-
-    // Importen bytter seksjonen med en kopi: ny id, lesingen kopiert med samme tidspunkt (slik importen gjør).
-    const kopi = await createPublishedSection("s3-bytt-kopi");
-    const lesing = await prisma.courseSectionRead.findFirstOrThrow({ where: { courseId: course.id, sectionId: gammel.id } });
-    await prisma.courseItem.updateMany({ where: { courseId: course.id, sectionId: gammel.id }, data: { sectionId: kopi.id } });
-    await prisma.courseSectionRead.create({ data: { userId: lesing.userId, courseId: course.id, sectionId: kopi.id, readAt: lesing.readAt } });
-    await runContentWrite((tx) => renameSectionInVersionSnapshots(tx, course.id, gammel.id, kopi.id));
-
-    const body = (await request(app).get(`/api/courses/${course.id}`).set(headers)).body;
-    expect(body.course.items.find((i: { type: string }) => i.type === "SECTION")).toMatchObject({ sectionId: kopi.id, read: true });
-  });
+  // #1140 etappe 4b: testen av at en utbyttet seksjon tok øyeblikksbildet med seg (`renameSectionInVersionSnapshots`), er fjernet
+  // sammen med funksjonen. Importen bytter ikke lenger en seksjon med en kopi i kurset; den kloner inn i utkastet, og lesingene
+  // følger ikke med (produkteier 2026-12-12, avgjørelse 3).
 
   it("«Publiser» med nye versjoner som HOVEDVERSJON: den endrede seksjonen leses på nytt, den uendrede teller", async () => {
     const { participant, course, headers } = await courseWithOnePassedModule("s3-pending");

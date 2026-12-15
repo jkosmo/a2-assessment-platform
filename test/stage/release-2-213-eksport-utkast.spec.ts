@@ -5,7 +5,8 @@ import { arkiverKurs } from "./arkiver.js";
 
 // #1140 etappe 4a (2.213.0) mot stage, med ekte API og ekte klient:
 //   - et kurs med utkast eksporteres fra utkastet (navnet og lista), med utkastets id og teller og kursets teller i `origin`;
-//   - en import med den fila avvises med `course_has_draft`, og dialogen viser teksten på norsk, ikke koden;
+//   - (til 2.213.x: en import med den fila ble avvist med `course_has_draft`. Fra 2.214.0 skriver importen til utkastet; se
+//     release-2-214-import-til-utkast.spec.ts);
 //   - utkastet forkastet: fila er kurset igjen (`draft: null`), og eksport → import uten endringer gir ingen nye versjoner.
 // Versjonsregelen per modul (andres utkast, eldre linje, `import_module_older_line`) dekkes av integrasjonstesten
 // test/m2-course-export-1140-e4a.test.ts: tokenet er administrator og forvalter alt.
@@ -105,17 +106,15 @@ async function eksporter(courseId: string) {
 }
 
 test.describe("#1140 etappe 4a — eksporten fra kursets utkast, mot stage", () => {
-  test("API: fila er utkastet; importen avvises med course_has_draft; uten utkast er fila kurset, og rundturen gir ingen nye versjoner", async () => {
+  test("API: fila er utkastet; uten utkast er fila kurset, og rundturen gir ingen nye versjoner", async () => {
     const { courseId, a, b, revisjon, draft } = await kursMedUtkast();
     const fil = await eksporter(courseId);
     expect(fil.course.course.title.nb).toBe(`Stage-test 2213 utkastnavn ${stempel}`);
     expect(fil.course.course.items.map((it: any) => it.origin.sectionId)).toEqual([b, a]);
     expect(fil.course.course.origin).toMatchObject({ courseId, contentRevision: revisjon, draft: { id: draft.id, revision: draft.revision } });
 
-    const avvist = await api("POST", "/api/admin/content/courses/import", { payload: fil, mode: "updateExisting", targetId: courseId });
-    expect(avvist.status, avvist.tekst.slice(0, 300)).toBe(409);
-    expect(avvist.json.error).toBe("course_has_draft");
-
+    // 2.214.0 (#1140 etappe 4b): fila fra utkastet avvises ikke lenger (`course_has_draft`); importen skriver til utkastet. Det
+    // måles i release-2-214-import-til-utkast.spec.ts. Her forkastes utkastet urørt.
     const forkast = await api("DELETE", `/api/admin/content/courses/${courseId}/draft?draftId=${draft.id}&revision=${draft.revision}`);
     expect(forkast.status, forkast.tekst.slice(0, 300)).toBe(204);
     const kursfil = await eksporter(courseId);
@@ -126,18 +125,6 @@ test.describe("#1140 etappe 4a — eksporten fra kursets utkast, mot stage", () 
     expect(rundtur.json.summary).toMatchObject({ updatedSections: 0, updatedModules: 0, createdSections: 0, removedSections: 0 });
   });
 
-  test("klienten: fila fra utkastet gir avvisningen på norsk i dialogen, ikke koden", async ({ page }) => {
-    const { courseId } = await kursMedUtkast();
-    const fil = await eksporter(courseId);
-
-    await forberedSide(page);
-    await page.setViewportSize({ width: 1280, height: 844 });
-    await page.goto(`${BASE}/admin-content/courses`, { waitUntil: "domcontentloaded" });
-    await expect(page.locator(".list-table tbody tr").first()).toBeVisible({ timeout: 45000 });
-    await page.setInputFiles("#importCoursePackageFile", { name: "kurs.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(fil)) });
-    await expect(page.locator("#courseImportChoiceDialog")).toBeVisible({ timeout: 45000 });
-    await page.locator("#courseImportUpdateBtn").click();
-    await expect(page.getByText("Kurset har et utkast som ikke er publisert")).toBeVisible({ timeout: 45000 });
-    await expect(page.getByText("course_has_draft")).toHaveCount(0);
-  });
+  // 2.214.0: testen av avvisningen i dialogen (`course_has_draft` på norsk) er tatt ut; avvisningen finnes ikke lenger for et
+  // publisert kurs. Dialogen etter en import til utkastet, og avvisningen av en utdatert fil, står i release-2-214.
 });

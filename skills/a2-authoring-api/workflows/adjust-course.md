@@ -12,9 +12,10 @@ changes. When the source is a presentation or text and no course exists yet, use
 [from-presentation.md](from-presentation.md) or [from-text.md](from-text.md).
 
 The file the author gets back is imported as an **update** of the same course: every element you
-changed gets a new, unpublished version laid ready for review, new elements come in as drafts,
-and the course keeps its id, its publish state, its classes and the participants' progress.
-Nothing is published by the import.
+changed gets a new, unpublished version, new elements come in unpublished, and the course keeps
+its id, its publish state, its classes and the participants' progress. Nothing is published by
+the import: in a published course it all lands in the course's draft, and goes out when the
+author presses «Publiser» in the course (platform 2.214.0 and newer).
 
 You stop **twice**: at the change list (gate 2), and at one review of everything you changed
 (gate 3). The other gates run without waiting, unless something there needs the author's decision.
@@ -94,24 +95,31 @@ Rules the list must respect:
   course: when you rename a test, change `module.title` and keep `mcqSet.title` the same as it.
 - The **level** of a module is not changed by the import; it is set in the admin UI. Say so
   rather than changing it in the file.
-- The **course's own title, description and level** are written straight onto the course at
-  import, without a version to review. They have their own line in the change list, `course`,
-  and stay `unchanged` unless the author asks.
-- The **order** of the course is applied at import too. Moving an element does not make it
-  `changed` (it is word for word the same); the order has its own line, `order`. Adding a new
-  element or removing one does not change the order of the others — `order` stays `unchanged`
-  unless existing elements swap places.
+- **Where the import puts things (platform 2.214.0 and newer).** In a course that is **published**,
+  everything from the file goes into the **course's draft**: the title, description and level, the
+  order, new elements and removals, with the new versions of changed elements. Participants see
+  none of it until the author presses **«Publiser»** in the course, once, for all of it. A course
+  that is not published is written to directly.
+- The **course's own title, description and level** have their own line in the change list,
+  `course`, and stay `unchanged` unless the author asks.
+- The **order** of the course: moving an element does not make it `changed` (it is word for word
+  the same); the order has its own line, `order`. Adding a new element or removing one does not
+  change the order of the others — `order` stays `unchanged` unless existing elements swap places.
 - A **changed test** that already had fewer questions than the rule asks for (one per section
   before it, at least three) is not asked to grow for a small fix; a **new** test is.
-- A **new module** in a course that is published is not placed in the course by the import: it
-  lands as a draft under *Moduler*. Tell the author before the import, by the module's name, and
-  give the steps after it: publish the module under *Moduler*, open the course, add the module
-  where it belongs (after the element it follows in your list), and publish the course. Splitting
-  a test in two makes one new module.
+- A **new module or section** is placed where the file has it. In a published course it stands in
+  the draft and goes out with the course's «Publiser»; the author does not publish it separately
+  or add it by hand. Splitting a test in two makes one new module.
 - A **removed** element is taken out of the course, not deleted; it stays in the library.
-- An element the author does **not own** (made by another author) is replaced on import by the
-  author's own copy when the file changes it. Mention it when you see a change on such an
-  element — the author knows who made what; you do not.
+- An element the author does **not own** (made by another author) is not changed by the import.
+  When the file changes it, the course gets **its own copy** with the change, owned by the course's
+  owners; the colleague's original is untouched. The copy becomes part of the course when the
+  course is published, and what participants have done in the original (a passed test, a section
+  read) does not count for the copy. Say this **before** the import, by the element's name, when
+  you see a change on such an element — the author knows who made what; you do not.
+- The file must be made from the course **as it is now**. If the course was saved, published or
+  its draft discarded after the export, the platform refuses the file and changes nothing
+  (*«Kurset er endret etter at fila ble eksportert …»*): ask for a fresh export and start from it.
 
 When the author approves, write the decisions into `work/changes.json`:
 
@@ -190,14 +198,15 @@ Give the author the file, the change list as approved, and say:
 - **what changes:** each changed, new and removed element by name, and that everything else is
   word for word as before;
 - **how to import it:** at *Innholdsforvaltning → Kurs → «Importer kurs»*, the platform
-  recognises the course and asks — the author chooses **«Oppdater dette kurset»**. Changed
-  elements get a new version laid ready, nothing is published; the author reviews each new
-  version and publishes it. The course's order, its title and description, and the removals take
-  effect at once;
+  recognises the course and asks — the author chooses **«Oppdater dette kurset»**. In a published
+  course everything lands in the course's draft and nothing changes for participants; the author
+  reviews the course and presses **«Publiser»** in the course, once. The author should not publish
+  the new versions one by one under *Moduler* or *Seksjoner*: that sends parts of the change out
+  before the rest;
 - **which checks ran, by name**, including `changes`, and which did not, and what the independent
   check found and fixed;
-- the title rule and the new-module rule from gate 2, where they apply;
-- the closing line: *"Nye versjoner ligger klar — gjennomgå og publiser dem manuelt i admin-UI."*
+- the title rule, the new-element rule and the copy rule from gate 2, where they apply;
+- the closing line: *"Endringene ligger i kursets utkast. Gjennomgå kurset og trykk «Publiser» i admin-UI."*
 
 **More changes after delivering.** Once the author imports the file, the platform's versions move on
 and your working set is behind them. If the author asks for more, ask whether they imported the file.

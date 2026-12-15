@@ -291,23 +291,10 @@ describe("#1142 skive 3 — veiene inn gir én samlet e-post", () => {
       await expectOneEmailAfterPublish(draft.id, u.id, t);
     });
 
-    it("import med replaceExisting av et kurs som har klasser, når fila sier publisert", async () => {
-      const t = clock();
-      const c = await course({ sectionOnly: true });
-      const exported = await request(app).get(`/api/admin/content/courses/${c.id}/export-package`).set(admin);
-      expect(exported.status, JSON.stringify(exported.body).slice(0, 300)).toBe(200);
-      const file = JSON.parse(JSON.stringify(exported.body.envelope ?? exported.body));
-      await unpublish(c.id);
-      const u = await person();
-      const classId = await newClass();
-      await addMember(classId, u.id);
-      await assign(classId, c.id);
-      expect(await job(t(0), [c.id])).toMatchObject({ created: 0 });
-      const imported = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: file, mode: "replaceExisting", targetId: c.id });
-      expect(imported.status, JSON.stringify(imported.body).slice(0, 400)).toBe(201);
-      expect((await prisma.course.findUniqueOrThrow({ where: { id: c.id } })).publishedAt).not.toBeNull();
-      await expectOneEmailAfterPublish(c.id, u.id, t);
-    });
+    // #1140 etappe 4b: testen «import med replaceExisting av et kurs som har klasser, når fila sier publisert» sto her.
+    // `replaceExisting` finnes ikke lenger for kurs (400 import_mode_unsupported, låst i test/m2-course-replace-import-934.test.ts),
+    // og ingen import publiserer lenger et kurs som finnes fra før: «Oppdater dette kurset» publiserer ikke, og et nytt kurs fra en
+    // fil har ingen klasser. Et kurs med klasser blir publisert bare gjennom «Publiser kurs», som de to testene over dekker.
   });
 
   it("OPEN-kurs tildelt en klasse gir e-post (avgjort 2026-11-09)", async () => {

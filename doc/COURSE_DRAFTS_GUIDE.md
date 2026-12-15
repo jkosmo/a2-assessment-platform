@@ -78,8 +78,16 @@ etterpå, så får du tilbud om å fylle inn.
   ta den ut av kurset. Det er samme regel som for «Publiser» i kursbyggeren (produkteier 2026-12-07, fra 2.210.0). En
   administrator kan publisere den sammen med kurset. En seksjon en kollega eier, stopper ikke: dialogen sier at den ikke
   publiseres med kurset, og at deltakerne ikke ser den før eieren publiserer den.
-- **«Kurset har et utkast …» når du laster opp en kursfil.** «Oppdater dette kurset» skriver rett i det publiserte kurset,
-  og stoppes når kurset har et utkast. Publiser eller forkast utkastet først.
+- **Du laster opp en kursfil («Oppdater dette kurset»).** Fra 2.214.0 legges alt fra fila i kursets utkast: navn, beskrivelse,
+  rekkefølge, nye elementer og det som er tatt ut. Deltakerne ser ingenting av det før du trykker «Publiser». Har kurset alt et
+  utkast, går fila inn i det samme utkastet.
+- **«Kurset er endret etter at fila ble eksportert …».** Fila må være eksportert fra kurset slik det står nå (fra utkastet, når
+  kurset har et). Har du eller andre lagret, publisert eller forkastet etter eksporten, avvises fila, og ingenting er endret.
+  Eksporter kurset på nytt, og legg den nye fila inn i chatten du bruker til å oppdatere kurset.
+- **Fila endrer en modul eller seksjon en kollega eier.** Kollegaens innhold røres ikke. Kurset får en egen kopi med endringene,
+  som du og kursets andre eiere eier. Kopien blir en del av kurset når du publiserer, og meldingen etter importen nevner den ved
+  navn. Det deltakerne har gjort i originalen (bestått modul, lest seksjon), teller ikke for kopien; de som har kursbevis,
+  beholder det.
 - **Kurset er avpublisert, og det ligger et utkast igjen.** Publiser kurset igjen for å fortsette på utkastet, eller forkast
   utkastet. Til da kan kurset ikke lagres.
 - **Du arkiverer kurset.** Fra 2.159.0 forkastes utkastet når kurset arkiveres, og dialogen for «Arkiver» sier det før du

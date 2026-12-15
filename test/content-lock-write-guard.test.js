@@ -333,7 +333,8 @@ describe("#934 skive 5a-1: det en deltaker har gjort, skrives under deltakerlås
 
   it("KONTROLLCASE: vakta ser de låste skrivingene — alle fem tabellene, der de hører hjemme", () => {
     const { locked } = unlockedLearnerWrites(program, files);
-    for (const owner of ["modules/course/courseRepository.ts", "repositories/decisionRepository.ts", "modules/certification/certificationRepository.ts", "modules/submission/submissionRepository.ts", "modules/adminContent/contentImportService.ts"]) {
+    // #1140 etappe 4b: kursimporten sto her (den kopierte lesinger til en utbyttet seksjon). Den skriver ikke lenger noe en deltaker har gjort.
+    for (const owner of ["modules/course/courseRepository.ts", "repositories/decisionRepository.ts", "modules/certification/certificationRepository.ts", "modules/submission/submissionRepository.ts"]) {
       expect(locked.some((where) => where.startsWith(`${owner}:`)), owner).toBe(true);
     }
   });

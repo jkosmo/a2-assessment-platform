@@ -2,6 +2,65 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.214.0 - 2026-12-15
+
+**#1140 etappe 4b: «Oppdater dette kurset» skriver til kursets utkast, og det andre eier, klones.** Hovedskiva i etappe 4 (plan:
+`doc/design/PLAN_1140_E4.md`, punkt 1, 2 og 6, og «Slik ble 4b»; avgjørelsene i `doc/DECISIONS.md`, 2026-12-12). Ingen migrering,
+ingen nye ruter. Etter denne gjelder målbildet også for kursfiler: det deltakerne ser i et kurs, endres bare når noen publiserer kurset.
+
+- **Importen (`updateExisting`) på et publisert kurs:**
+  - Navn, beskrivelse, nivå, plassering og lista skrives til **utkastet** (`saveCourseDraftLocked`, nå eksportert, med
+    `source: "import"` og de samme sjekkene som `PUT …/draft`). Kursraden, kursets versjon og kursets liste røres ikke. Svaret får
+    `draft: { id, revision }`. Før: rett i kurset, med en mindre versjon med en gang.
+  - Grunnlaget er utkastets liste og felt når kurset har et utkast, ellers kursets (`readCourseUpdateGround`). Diskusjon av/på og
+    «Ta i bruk» per element hentes derfra etter id (planlesingen, MÅ 3); før ble de nullstilt av hver import.
+  - **Fila må være laget fra det som ligger** (avgjørelse 2): utkastets id og teller, eller kursets teller uten utkast. Ellers `409
+    import_course_changed`, før planen regnes ut. Uten feltene på et publisert kurs: samme kode, eller `409 import_skill_outdated`
+    når fila bærer skillets stempel. Et upublisert kurs godtar en fil uten feltene som før.
+  - En ny modul står i lista der fila har den (før: utenfor kurset, `unplacedModuleIds`).
+- **Klon i stedet for bytte med kopi** (avgjørelse 1, 3 og 4): et element importøren ikke eier, som fila har endret, blir et nytt,
+  upublisert element med filas innhold (`copiedFromId` = originalen), eid av kursets eiere, i originalens sted i lista. Originalen
+  røres ikke. `summary.clonedIds`. Borte: den levende kopien som publisert v1, `replacement_not_publishable`, `not_publishable`,
+  kopieringen av lesinger, `renameSectionInVersionSnapshots`, og arkiveringen av originalen.
+- **`replaceExisting` for kurs er fjernet:** `400 import_mode_unsupported` fra ruta og tjenesten. Ingen side og ikke skillet brukte den.
+- **Upublisert kurs:** skrives rett i som før, med kloneregelen. Med et utkast liggende igjen: `409 course_has_draft`.
+- **Portalen:** meldingen etter importen sier at endringene ligger i kursets utkast, og nevner klonene ved navn (hentet fra fila).
+  Ut: `updatedUnplaced`, `updatedReplacedUnowned`, `updatedKeptNotPublishable`, `errors.api.replacement_not_publishable`. Inn:
+  `updatedToDraft`, `updatedCloned`, `errors.api.import_course_changed`, `import_skill_outdated`, `import_mode_unsupported`. Tre språk.
+- **Kontrakten (regel 13 gjelder svaret):** `unplacedModuleIds` og `replacedUnownedIds` står som tomme lister i denne utrullingen
+  (faner fra før leser dem) og fjernes i 4e.
+- **Under utrullingen** kan en gammel container ta en import og skrive rett i kurset, med bytte med kopi. Minutter. Godtatt (planen).
+- **Skillet tar med hele `origin`** (`adjust-from-export.mjs`, `export-validate.mjs`; flyttet hit fra 4d etter QA-porten). Før tok
+  det bare med kursets id, og hver fil fra skillets egen flyt ville blitt avvist på et publisert kurs.
+- **⚠️ Ny skill-zip må ut sammen med prod-settingen.** Skillet slik det er i omløp (til og med 2.213.0), gir filer som avvises på
+  publiserte kurs med `import_skill_outdated`; teksten ber forfatteren hente den nyeste utgaven. Skillets tekster til forfatteren
+  (`adjust-course.md`: «virker med en gang», «byttes med en kopi») rettes i 4d.
+- **Valgdialogen** («Oppdatere kurset?») sa at rekkefølge, uttak og navn «trer i kraft straks». Rettet på tre språk (QA-porten).
+- **Dokumenter:** `API_REFERENCE.md`, `COURSE_DRAFTS_GUIDE.md` (tre nye punkter for forfatteren), `FEATURE_SURFACE_MAP.md` (6a og
+  versjonstabellen), `PLAN_1140_E4.md` («Slik ble 4b»).
+- **Tester:** hovedfila `m2-course-update-import-1095` skrevet om til utkast og klon; `m2-course-export-1140-e4a` har fått fem
+  4b-tester (bryterne per element overlever, klonen går ut som 1.0, «Forkast utkast», medeiers runde to, upublisert kurs); 16 filer
+  til tilpasset (replaceExisting → 400, bytte med kopi → klon), fire vakter oppdatert. e2e: meldingen om utkast og kloner ved navn,
+  upublisert kurs uten «utkast», to nye avvisninger. Stage: ny `release-2-214-import-til-utkast`, fire eldre tilpasset.
+  **Ti mutasjoner, alle fanget** (skriver ikke til utkastet; fila sjekkes ikke mot grunnlaget; bryterne fra fila; klonen uten
+  kursets eiere; ny modul ikke i lista; kilden ikke merket; replaceExisting slipper gjennom; gammelt skill uten egen kode;
+  grunnlaget ikke sjekket under låsen; fremmed element ikke klonet).
+- **QA-porten, runde 2: NO-GO**, to funn, begge rettet. (1) Skillets tekster til forfatteren (`adjust-course.md`,
+  `check-and-produce.md`, `produce-course.mjs`) beskrev den gamle importen: «publiser hver ny versjon», «ny modul havner utenfor
+  kurset», «trer i kraft straks». Fulgt bokstavelig ville forfatteren publisert elementene ett og ett mens navn og rekkefølge lå i
+  utkastet. Skrevet om til utkast, ett «Publiser» og kopi av det andre eier (flyttet fram fra 4d, siden zip-en må ut med 4b).
+  (2) En ren tittel- eller beskrivelsesendring på en annens modul ble regnet som uendret og forsvant stille; sammenligningen bruker
+  nå samme mål som for egne moduler (`moduleUpdateComparable`). Test med kontroll, og mutasjon fanget. I tillegg: skillets
+  filsjekk (`export-validate.mjs`) kontrollerer formen på `contentRevision` og `draft`, med en test som krever at den er enig med
+  plattformens skjema. **Runde 3 er ikke kjørt**: funnene er rettet der de sto, og en runde tar 17 minutter.
+- **QA-porten, runde 1: NO-GO**, på skillet (over). Rotårsak: jeg hadde ført det som en kjent utrullingsmangel («4b bør ikke stå
+  alene i prod») i stedet for å spørre hvem som LAGER filene importen nå stiller krav til. Pre-flight punkt 2 («hvem leser det jeg
+  skriver») har et speilbilde: hvem skriver det jeg nå krever. Sjekken som fanger det mekanisk, er testen som nå fester at skillets
+  fil bærer hele `origin` (`skill-adjust-course-1095`).
+- **CI (egen commit 75ed0706):** to nettlesertester hadde holdt CI rød siden 2.189.0 (28.11). Begge var feil i testene: menyen under
+  «Mer» på telefon ble krevd synlig uten rulling (høyere skrift i CI), og en test tømte et felt før skjemaet var lastet på nytt.
+  Rotårsak til at det sto i 17 dager: de var grønne lokalt, og rød CI ble lest som «den kjente» feilen fra oktober uten å bli åpnet.
+
 ## 2.213.0 - 2026-12-12
 
 **#1140 etappe 4a: kursfila er kurset slik det står i utkastet, og bærer for hver modul versjonen kurset viser eller sender ut.**

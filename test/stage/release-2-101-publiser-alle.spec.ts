@@ -128,7 +128,13 @@ test("API: oppdateringen legger ny versjon klar; kursdetaljen viser den; kursets
   const svar = await api("POST", "/api/admin/content/courses/import", { payload: fil, mode: "updateExisting", targetId: courseId });
   expect(svar.status, svar.tekst.slice(0, 400)).toBe(201);
 
-  const klar = await nyeVersjoner(courseId);
+  // 2.214.0 (#1140 etappe 4b): importen skriver til kursets utkast. De nye versjonene står i utkastet (`GET …/draft`), og
+  // «Publiser» tar utkastets id og teller, ikke kursets teller.
+  expect(svar.json.draft, "importen til et publisert kurs skal svare med utkastet").toMatchObject({ revision: 1 });
+  const utkast = await api("GET", `/api/admin/content/courses/${courseId}/draft`);
+  expect(utkast.status, utkast.tekst.slice(0, 300)).toBe(200);
+  const lastet = { draftId: utkast.json.draft.id as string, revision: utkast.json.draft.revision as number };
+  const klar = { newVersions: nyeFra(utkast.json.draft.newVersions) };
   noter("ligger klar", { items: klar.newVersions.items.length, publishable: klar.newVersions.publishable });
   expect(klar.newVersions.items).toHaveLength(1);
   expect(klar.newVersions.items[0]).toMatchObject({ type: "SECTION", id: sectionId, isNew: false, publishable: true });
@@ -137,13 +143,13 @@ test("API: oppdateringen legger ny versjon klar; kursdetaljen viser den; kursets
   expect((await levendeTekst(courseId)).publishedAt, "importen skal ikke publisere noe av seg selv").toBeNull();
 
   // Et annet sett enn det kurset har: 409, ingenting publisert.
-  const feilSett = await api("POST", `/api/admin/content/courses/${courseId}/draft/publish`, { loaded: { expectedRevision: klar.contentRevision }, versionIds: [] });
+  const feilSett = await api("POST", `/api/admin/content/courses/${courseId}/draft/publish`, { loaded: lastet, versionIds: [] });
   noter("feil sett", { status: feilSett.status, error: feilSett.json.error });
   expect([feilSett.status, feilSett.json.error]).toEqual([409, "pending_versions_changed"]);
   expect((await levendeTekst(courseId)).publishedAt).toBeNull();
 
   const publisert = await api("POST", `/api/admin/content/courses/${courseId}/draft/publish`, {
-    loaded: { expectedRevision: klar.contentRevision },
+    loaded: lastet,
     versionIds: klar.newVersions.items.map((i) => i.versionId),
   });
   noter("publiser", { status: publisert.status, publishedItems: publisert.json.publishedItems });
@@ -166,7 +172,8 @@ test("klienten: etter «Oppdater dette kurset» sier meldingen at versjonen går
   await page.locator("#courseImportUpdateBtn").click();
 
   await expect(page).toHaveURL(new RegExp(`/admin-content/courses/${courseId}$`), { timeout: 60000 });
-  await expect(page.locator(".toast", { hasText: "De nye versjonene går ut når du trykker «Publiser» i kurset." }).first()).toBeVisible({ timeout: 45000 });
+  // 2.214.0 (#1140 etappe 4b): kurset er publisert, så meldingen sier at endringene ligger i utkastet.
+  await expect(page.locator(".toast", { hasText: "Endringene ligger i kursets utkast. Deltakerne ser dem først når du trykker «Publiser»." }).first()).toBeVisible({ timeout: 45000 });
   // Ingen dialog åpnes av seg selv, og ingenting er publisert ennå.
   await expect(page.locator("#cascadePublishDialog")).toBeHidden();
   expect((await levendeTekst(courseId)).publishedAt, "importen skal ikke publisere noe av seg selv").toBeNull();

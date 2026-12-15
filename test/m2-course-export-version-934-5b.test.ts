@@ -102,13 +102,36 @@ describe("#934 skive 5b — kurseksporten", () => {
   });
 
   it("en oppdatering av det samme kurset fra en fil med et annet nummer: versjonen følger reglene, ikke fila", async () => {
-    const courseId = await kurs("erstatt");
+    // #1140 etappe 4b: testen gikk gjennom `replaceExisting`, som ikke finnes lenger for kurs. «Oppdater dette kurset» er veien som
+    // står igjen. På et publisert kurs skriver den til utkastet og gir ingen versjon; versjonen kommer med «Publiser», etter reglene.
+    const courseId = await kurs("oppdater");
     const fil = await eksport(courseId);
     fil.course.course.versionMajor = 7;
     fil.course.course.versionMinor = 9;
-    const inn = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: fil, mode: "replaceExisting", targetId: courseId });
+    fil.course.course.title = tre("934 5b nytt navn fra fila");
+    const inn = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: fil, mode: "updateExisting", targetId: courseId });
     expect(inn.status, JSON.stringify(inn.body).slice(0, 400)).toBe(201);
+    expect(await versjon(courseId)).toEqual({ versionMajor: 1, versionMinor: 0 });
+    // Nummeret fra fila står heller ikke i utkastet.
+    const utkast = await prisma.courseDraft.findUniqueOrThrow({ where: { courseId }, select: { id: true, revision: true, payloadText: true } });
+    expect(inn.body.draft).toEqual({ id: utkast.id, revision: utkast.revision });
+    expect(JSON.parse(utkast.payloadText)).not.toHaveProperty("versionMajor");
+    expect(JSON.parse(utkast.payloadText)).not.toHaveProperty("versionMinor");
+    const publisert = await request(app).post(`/api/admin/content/courses/${courseId}/draft/publish`).set(admin).send({ loaded: { draftId: utkast.id, revision: utkast.revision } });
+    expect(publisert.status, JSON.stringify(publisert.body).slice(0, 400)).toBe(200);
     expect(await versjon(courseId)).toEqual({ versionMajor: 1, versionMinor: 1 });
+
+    // Et kurs som har vært ute og er tatt ned, skrives det rett i: én mindre versjon, ikke filas nummer.
+    const nede = await kurs("oppdater-nede");
+    expect((await request(app).post(`/api/admin/content/courses/${nede}/unpublish`).set(admin)).status).toBeLessThan(300);
+    const filNede = await eksport(nede);
+    filNede.course.course.versionMajor = 7;
+    filNede.course.course.versionMinor = 9;
+    filNede.course.course.title = tre("934 5b nytt navn, rett i kurset");
+    const innNede = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: filNede, mode: "updateExisting", targetId: nede });
+    expect(innNede.status, JSON.stringify(innNede.body).slice(0, 400)).toBe(201);
+    expect(innNede.body.draft).toBeUndefined();
+    expect(await versjon(nede)).toEqual({ versionMajor: 1, versionMinor: 1 });
   });
 });
 

@@ -128,7 +128,6 @@ const EXPECTED = new Map([
   // Kursets felt (`updateExisting`) og avpubliseringen ved tilbakeholdt innhold (`replaceExisting`): vakta for målkurset står rett
   // etter låsen, før noe skrives (#1151 G).
   ...each(by(`${CI}#importCourseFromEnvelope`), [`${CI}#importCourseFromEnvelope course.update`, 2]),
-  ...each(unntak(`${ARKIVERING}: «Oppdater dette kurset» arkiverer et element den byttet ut (et alt arkivert element røres ikke)`), [`${CI}#importCourseFromEnvelope courseSection.update`, 1]),
   ...each(unntak(`${NY}: seksjonen importen lager`), [`${CI}#persistStagedSection sectionAsset.create`, 1]),
   // #1163: utkastet over den publiserte versjonen, når fila bar begge (`publishedVersion`) — på seksjonen importen nettopp laget.
   ...each(unntak(`${NY}: seksjonen importen lager (utkastet over den publiserte versjonen, #1163)`), [`${CI}#persistStagedSection courseSectionVersion.create`, 1], [`${CI}#persistStagedSection courseSection.update`, 1]),
@@ -167,7 +166,6 @@ const EXPECTED = new Map([
   ...each(unntak("«Forkast utkast»: veien ut for et utkast, også på et arkivert kurs (courseDraft.ts)"), [`${CD}#discardCourseDraft courseDraft.delete`, 1]),
   ...each(unntak(`${ARKIVERING}: kursets utkast forkastes når kurset arkiveres`), [`${CD}#discardCourseDraftOnArchive courseDraft.delete`, 1]),
   ...each(unntak(VERSJONENE_A), [`${CV}#applyCourseVersionChange course.update`, 2], [`${CV}#applyCourseVersionChange courseVersion.create`, 1], [`${CV}#applyCourseVersionChange courseVersion.upsert`, 1]),
-  ...each(by(`${CI}#importCourseFromEnvelope`), [`${CV}#renameSectionInVersionSnapshots courseVersion.update`, 2]),
   ...each(unntak(ARKIVERING), [`${ARK}#archiveCourse course.update`, 1]),
   ...each(unntak(GJENOPPRETTING), [`${ARK}#restoreCourse course.update`, 1]),
   ...each(unntak("merkene fra kursarkiveringen nullstilles ved gjenoppretting og sletting av kurset; elementene forblir arkivert"), [`${ARK}#clearArchiveMarksForCourse courseSection.updateMany`, 1], [`${ARK}#clearArchiveMarksForCourse module.updateMany`, 1]),

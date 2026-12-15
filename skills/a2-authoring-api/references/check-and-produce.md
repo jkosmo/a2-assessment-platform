@@ -133,7 +133,8 @@ Give the author the file named after `DELIVER`, and say:
 - **where to import it:** the place the report names — *Innholdsforvaltning → Kurs → «Importer
   kurs»*. Each kind of file has its own page; a course file uploaded on the modules page is
   refused. For a course adjusted from its export, the report adds that the author chooses
-  **«Oppdater dette kurset»** in the dialog — new versions are laid ready, nothing is published
+  **«Oppdater dette kurset»** in the dialog — in a published course everything lands in the
+  course's draft, and goes out with the course's «Publiser»
   ([adjust-course.md](../workflows/adjust-course.md#delivering));
 - anything marked `[Avklaring: …]` that the author must settle before publishing;
 - the closing line: *"Alt er opprettet som utkast — gjennomgå og publiser manuelt i admin-UI."*

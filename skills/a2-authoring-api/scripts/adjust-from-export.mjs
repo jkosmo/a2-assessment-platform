@@ -238,7 +238,9 @@ export function convertExport(envelope, { outDir, baselineFile = "baseline.json"
   objects.push({
     clientRef: courseRef,
     type: "course",
-    ...(course.origin?.courseId ? { origin: { courseId: course.origin.courseId } } : {}),
+    // #1140 etappe 4b: hele `origin` følger med, ikke bare kursets id. Plattformen krever det fila er laget fra (`contentRevision`
+    // og `draft`) for å oppdatere et publisert kurs, og avviser en fil uten (`import_skill_outdated`).
+    ...(course.origin?.courseId ? { origin: structuredClone(course.origin) } : {}),
     payload: {
       course: {
         title: structuredClone(course.title),

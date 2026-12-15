@@ -357,9 +357,11 @@ adminCoursesRouter.post("/import", async (request, response, next) => {
     // den. Tjenestelaget hjelper ikke: `importCourseFromEnvelope` gjør kun en eksistenssjekk på
     // targetCourseId og har ingen referanse til eierskap i det hele tatt.
     const mode = data.mode ?? "createNew";
-    // #1095: `updateExisting` skriver nye versjoner inn i targetId — samme vakt som `replaceExisting`.
-    // (Uten targetId stopper tjenesten selv med en valideringsfeil.)
-    if ((mode === "replaceExisting" || mode === "updateExisting") && data.targetId) {
+    // #1140 etappe 4b: `replaceExisting` finnes ikke lenger for kurs (planen, punkt 2): tjenesten avviser den med
+    // `400 import_mode_unsupported` før noe leses eller skrives. Modul- og seksjonsimporten har den fortsatt.
+    // #1095: `updateExisting` skriver nye versjoner inn i targetId, og fra #1140 etappe 4b kursets utkast. Vakta #942 la på
+    // `replaceExisting`, gjelder den. (Uten targetId stopper tjenesten selv med en valideringsfeil.)
+    if (mode === "updateExisting" && data.targetId) {
       await assertContentOwnership({
         contentType: "COURSE",
         contentId: data.targetId,
@@ -392,6 +394,8 @@ adminCoursesRouter.post("/import", async (request, response, next) => {
       // Kommentaren i `contentImportService.ts` lovet at det ble rapportert. Nå gjør det det.
       heldBackByTranslationGate: result.heldBackByTranslationGate,
       ...(result.summary ? { summary: result.summary } : {}),
+      // #1140 etappe 4b: utkastet «Oppdater dette kurset» skrev til, når kurset er publisert. Uten: skrevet rett i kurset.
+      ...(result.draft ? { draft: result.draft } : {}),
       // #1119: tester der svaret kan røpe seg — varsel, ikke stopp. Regnet på fila, med seksjonene før hver test.
       cueWarnings: packageCueWarnings(data.payload),
       // #1122: kriterier med én linje for hele skalaen, per modul.

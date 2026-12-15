@@ -561,7 +561,10 @@ describe("#1163: eksport og import tar med både det publiserte og utkastet", ()
     expect(await seen(courseId, sectionId)).toMatchObject({ title: gammel, listTitle: gammel });
   });
 
-  it("«Oppdater kurs»: en ren tittelendring er en endring — egen seksjon får ny versjon, en annens byttes ut med kopi; deltakeren ser det gamle", async () => {
+  // #1140 etappe 4b: en annens seksjon «byttes» ikke lenger ut med en kopi som har det deltakerne så som publisert v1. Den KLONES:
+  // en ny, upublisert seksjon med filas tittel, lagt i kursets utkast. Originalen står urørt i kurset deltakerne ser. Det testen
+  // vokter, er det samme: en ren tittelendring er en endring, også for en annens seksjon, og deltakeren ser de gamle titlene.
+  it("«Oppdater kurs»: en ren tittelendring er en endring — egen seksjon får ny versjon, en annens klones inn i utkastet; deltakeren ser det gamle", async () => {
     const eier = smo("eier");
     const annen = smo("annen");
     const egen = await publishedSection(tag("oppdater egen"), "Egen.", eier);
@@ -574,9 +577,11 @@ describe("#1163: eksport og import tar med både det publiserte og utkastet", ()
     const uendret = await exportCourse(courseId, eier);
     const kontroll = await request(app).post("/api/admin/content/courses/import").set(eier).send({ payload: uendret, mode: "updateExisting", targetId: courseId });
     expect(kontroll.status, JSON.stringify(kontroll.body).slice(0, 400)).toBe(201);
-    expect(kontroll.body.summary).toMatchObject({ updatedSections: 0, replacedUnownedIds: [] });
+    expect(kontroll.body.summary).toMatchObject({ updatedSections: 0, replacedUnownedIds: [], clonedIds: [] });
     expect(kontroll.body.summary.unchangedIds).toContain(egen);
+    expect(await prisma.courseSectionVersion.count({ where: { sectionId: { in: [egen, fremmed] } } })).toBe(2);
 
+    // Fila hentes på nytt: kontrollen over ga kurset et utkast, og fila må være laget fra det som ligger nå.
     const fil = await exportCourse(courseId, eier);
     const nyEgen = tag("ny egen tittel");
     const nyFremmed = tag("ny fremmed tittel");
@@ -585,24 +590,35 @@ describe("#1163: eksport og import tar med både det publiserte og utkastet", ()
     const svar = await request(app).post("/api/admin/content/courses/import").set(eier).send({ payload: fil, mode: "updateExisting", targetId: courseId });
     expect(svar.status, JSON.stringify(svar.body).slice(0, 400)).toBe(201);
     expect(svar.body.summary.updatedSections).toBe(1);
-    const byttet = (svar.body.summary.replacedUnownedIds as Array<{ type: string; oldId: string; newId: string }>).find((r) => r.oldId === fremmed);
-    expect(byttet).toBeTruthy();
+    expect(svar.body.summary.replacedUnownedIds).toEqual([]);
+    expect(svar.body.summary.clonedIds).toEqual([{ type: "SECTION", originalId: fremmed, cloneId: expect.any(String) }]);
+    const klonId = svar.body.summary.clonedIds[0].cloneId as string;
 
     // Egen seksjon: v2 med den nye tittelen, upublisert.
     const egenV2 = await prisma.courseSectionVersion.findUniqueOrThrow({ where: { sectionId_versionNo: { sectionId: egen, versionNo: 2 } } });
     expect(JSON.parse(egenV2.title!).nb).toBe(nyEgen);
     expect(egenV2.publishedAt).toBeNull();
-    // Kopien av den fremmede: v1 er det deltakerne så (med den gamle tittelen, aktiv), v2 fila.
-    const kopi = await prisma.courseSection.findUniqueOrThrow({
-      where: { id: byttet!.newId },
-      select: { activeVersion: { select: { versionNo: true, title: true } }, versions: { orderBy: { versionNo: "asc" }, select: { title: true, publishedAt: true } } },
+    // Klonen av den fremmede: én versjon, filas, upublisert, og koblet til originalen. Ingen publisert v1 med det deltakerne så.
+    const klon = await prisma.courseSection.findUniqueOrThrow({
+      where: { id: klonId },
+      select: { title: true, copiedFromId: true, activeVersionId: true, versions: { orderBy: { versionNo: "asc" }, select: { versionNo: true, title: true, publishedAt: true } } },
     });
-    expect(kopi.activeVersion?.versionNo).toBe(1);
-    expect(JSON.parse(kopi.activeVersion!.title!).nb).toBe(fremmedTittel);
-    expect(JSON.parse(kopi.versions[1]!.title!).nb).toBe(nyFremmed);
-    expect(kopi.versions[1]!.publishedAt).toBeNull();
+    expect(klon).toMatchObject({ copiedFromId: fremmed, activeVersionId: null });
+    expect(JSON.parse(klon.title).nb).toBe(nyFremmed);
+    expect(klon.versions).toHaveLength(1);
+    expect(klon.versions[0]).toMatchObject({ versionNo: 1, publishedAt: null });
+    expect(JSON.parse(klon.versions[0]!.title!).nb).toBe(nyFremmed);
+    // Originalen er urørt: samme tittel, samme ene versjon, ikke arkivert.
+    const original = await prisma.courseSection.findUniqueOrThrow({ where: { id: fremmed }, select: { title: true, archivedAt: true, versions: { select: { versionNo: true } } } });
+    expect(JSON.parse(original.title).nb).toBe(fremmedTittel);
+    expect(original.archivedAt).toBeNull();
+    expect(original.versions).toEqual([{ versionNo: 1 }]);
+    // Klonen står i utkastet der originalen sto, ikke i kurset deltakerne ser.
+    const utkast = JSON.parse((await prisma.courseDraft.findUniqueOrThrow({ where: { courseId }, select: { payloadText: true } })).payloadText) as { items: Array<{ sectionId?: string; moduleId?: string }> };
+    expect(utkast.items.map((item) => item.sectionId ?? item.moduleId)).toEqual([egen, klonId, moduleId]);
+    expect((await prisma.courseItem.findMany({ where: { courseId }, orderBy: { sortOrder: "asc" }, select: { sectionId: true, moduleId: true } })).map((item) => item.sectionId ?? item.moduleId)).toEqual([egen, fremmed, moduleId]);
     // Deltakeren ser de gamle titlene.
-    expect((await seen(courseId, byttet!.newId)).title).toBe(fremmedTittel);
+    expect((await seen(courseId, fremmed)).title).toBe(fremmedTittel);
     expect((await seen(courseId, egen)).title).not.toBe(nyEgen);
   });
 });
