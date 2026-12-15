@@ -46,6 +46,10 @@ test.describe("#1093 kursskjemaet — plassering i «Mine kurs»", () => {
     await expect.poll(() => sendt.length).toBe(1);
     expect(sendt[0]).toMatchObject({ sortOrder: 5 });
 
+    // Etter lagringen lastes skjemaet på nytt. Liksomtjeneren svarer fortsatt 3, så «3» i feltet er tegnet på at det nye
+    // skjemaet står der. Uten å vente ble feltet tømt i det gamle skjemaet, det nye kom med 3 og «Lagre» slått av, og testen
+    // hang (rød i CI fra 28.11 til 15.12.2026; lokalt rakk omlastingen alltid først).
+    await expect(felt).toHaveValue("3");
     if (!(await felt.isVisible())) await innstillinger.click();
     await felt.fill("");
     await page.locator("#formSaveBtn").click();

@@ -79,6 +79,16 @@ test.describe("#1080 — listene på telefon", () => {
     await mer.click();
     // Menyen skal også få plass: en meny som åpner seg utenfor skjermen er like utilgjengelig.
     const eksporter = page.locator('tr[data-row-id="mod-ett"] .row-more-menu').getByText("Eksporter");
+    // Vannrett kan ingen rulle seg til det som ligger utenfor skjermen, så kantene måles for seg. `row-actions.js` snur menyen
+    // etter at den er åpnet, derfor poll.
+    await expect.poll(() => eksporter.evaluate((el) => {
+      const boks = el.getBoundingClientRect();
+      return { utenforVenstre: Math.max(0, Math.round(-boks.left)), utenforHøyre: Math.max(0, Math.round(boks.right - window.innerWidth)) };
+    })).toEqual({ utenforVenstre: 0, utenforHøyre: 0 });
+    // Loddrett avhenger plassen av hvor høyt kortet er (skriften i CI er høyere enn på Windows, og menyen fikk fem valg i
+    // 2.189.0). Det som ligger under skjermkanten, skal kunne rulles fram: testen sto rød i CI fra 28.11 til 15.12.2026 fordi
+    // den krevde at alt fikk plass uten rulling.
+    await eksporter.scrollIntoViewIfNeeded();
     await expect(eksporter).toBeInViewport({ ratio: 1 });
   });
 
