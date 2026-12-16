@@ -45,6 +45,14 @@ ingen nye ruter. Etter denne gjelder målbildet også for kursfiler: det deltake
   **Ti mutasjoner, alle fanget** (skriver ikke til utkastet; fila sjekkes ikke mot grunnlaget; bryterne fra fila; klonen uten
   kursets eiere; ny modul ikke i lista; kilden ikke merket; replaceExisting slipper gjennom; gammelt skill uten egen kode;
   grunnlaget ikke sjekket under låsen; fremmed element ikke klonet).
+- **QA-porten, runde 3 (2026-12-16, på commiten): GO.** Kjente mangler, ikke rettet:
+  - Et UPUBLISERT kurs mister nivået når fila ikke har nivå (uendret oppførsel fra før 4b; for et publisert kurs står nivået).
+    Sjeldent, synlig i kursskjemaet, rettes for hånd. Tas i 4c.
+  - `replaceExisting` uten `targetId` svarer `400 validation_error` («targetId is required») i stedet for
+    `import_mode_unsupported`. Ingenting skrives.
+  - `API_REFERENCE.md` (rutetabellen, rundt linje 846) og `FEATURE_SURFACE_MAP.md` (rundt 2066 og 2124) beskriver fortsatt
+    `replaceExisting` for kurs og «kopiens v2». De nye avsnittene øverst er riktige. Rettes i 4d sammen med de andre dokumentene der.
+  - Ikke prøvd: kloning med to ekte forfattere på stage (testkontoen eier alt den lager), og den pakkede skill-zip-en i Claude.ai.
 - **QA-porten, runde 2: NO-GO**, to funn, begge rettet. (1) Skillets tekster til forfatteren (`adjust-course.md`,
   `check-and-produce.md`, `produce-course.mjs`) beskrev den gamle importen: «publiser hver ny versjon», «ny modul havner utenfor
   kurset», «trer i kraft straks». Fulgt bokstavelig ville forfatteren publisert elementene ett og ett mens navn og rekkefølge lå i
@@ -52,7 +60,7 @@ ingen nye ruter. Etter denne gjelder målbildet også for kursfiler: det deltake
   (2) En ren tittel- eller beskrivelsesendring på en annens modul ble regnet som uendret og forsvant stille; sammenligningen bruker
   nå samme mål som for egne moduler (`moduleUpdateComparable`). Test med kontroll, og mutasjon fanget. I tillegg: skillets
   filsjekk (`export-validate.mjs`) kontrollerer formen på `contentRevision` og `draft`, med en test som krever at den er enig med
-  plattformens skjema. **Runde 3 er ikke kjørt**: funnene er rettet der de sto, og en runde tar 17 minutter.
+  plattformens skjema.
 - **QA-porten, runde 1: NO-GO**, på skillet (over). Rotårsak: jeg hadde ført det som en kjent utrullingsmangel («4b bør ikke stå
   alene i prod») i stedet for å spørre hvem som LAGER filene importen nå stiller krav til. Pre-flight punkt 2 («hvem leser det jeg
   skriver») har et speilbilde: hvem skriver det jeg nå krever. Sjekken som fanger det mekanisk, er testen som nå fester at skillets
