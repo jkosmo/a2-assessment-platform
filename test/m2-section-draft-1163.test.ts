@@ -577,7 +577,7 @@ describe("#1163: eksport og import tar med både det publiserte og utkastet", ()
     const uendret = await exportCourse(courseId, eier);
     const kontroll = await request(app).post("/api/admin/content/courses/import").set(eier).send({ payload: uendret, mode: "updateExisting", targetId: courseId });
     expect(kontroll.status, JSON.stringify(kontroll.body).slice(0, 400)).toBe(201);
-    expect(kontroll.body.summary).toMatchObject({ updatedSections: 0, replacedUnownedIds: [], clonedIds: [] });
+    expect(kontroll.body.summary).toMatchObject({ updatedSections: 0, clonedIds: [] });
     expect(kontroll.body.summary.unchangedIds).toContain(egen);
     expect(await prisma.courseSectionVersion.count({ where: { sectionId: { in: [egen, fremmed] } } })).toBe(2);
 
@@ -590,7 +590,6 @@ describe("#1163: eksport og import tar med både det publiserte og utkastet", ()
     const svar = await request(app).post("/api/admin/content/courses/import").set(eier).send({ payload: fil, mode: "updateExisting", targetId: courseId });
     expect(svar.status, JSON.stringify(svar.body).slice(0, 400)).toBe(201);
     expect(svar.body.summary.updatedSections).toBe(1);
-    expect(svar.body.summary.replacedUnownedIds).toEqual([]);
     expect(svar.body.summary.clonedIds).toEqual([{ type: "SECTION", originalId: fremmed, cloneId: expect.any(String) }]);
     const klonId = svar.body.summary.clonedIds[0].cloneId as string;
 

@@ -121,7 +121,7 @@ describe("#1095 oppdatere et publisert kurs fra en eksportfil", () => {
     expect(svar.status, JSON.stringify(svar.body).slice(0, 400)).toBe(201);
     expect(svar.body.courseId).toBe(courseId);
     // Testen (m1) er uendret i fila: ingen ny versjon, men meldt som uendret.
-    expect(svar.body.summary).toEqual({ updatedSections: 1, updatedModules: 0, createdSections: 1, createdModules: 0, removedSections: 1, removedModules: 0, unplacedModuleIds: [], replacedUnownedIds: [], clonedIds: [], keptUnownedIds: [], unchangedIds: [m1] });
+    expect(svar.body.summary).toEqual({ updatedSections: 1, updatedModules: 0, createdSections: 1, createdModules: 0, removedSections: 1, removedModules: 0, clonedIds: [], keptUnownedIds: [], unchangedIds: [m1] });
 
     // #1140 etappe 4b: kurset er publisert, så ALT står i utkastet. Kursraden er urørt: samme navn, samme versjon, samme teller.
     const kursRad = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { publishedAt: true, title: true, sortOrder: true, versionMajor: true, versionMinor: true } });
@@ -316,7 +316,10 @@ describe("#1095 oppdatere et publisert kurs fra en eksportfil", () => {
 
     const svar = await request(app).post("/api/admin/content/courses/import").set(admin).send({ payload: fil, mode: "updateExisting", targetId: courseId });
     expect(svar.status, JSON.stringify(svar.body).slice(0, 400)).toBe(201);
-    expect(svar.body.summary).toMatchObject({ createdModules: 1, unplacedModuleIds: [] });
+    expect(svar.body.summary).toMatchObject({ createdModules: 1 });
+    // #1140 etappe 4e: de to listene som alltid var tomme etter 4b, er ute av svaret.
+    expect(svar.body.summary).not.toHaveProperty("unplacedModuleIds");
+    expect(svar.body.summary).not.toHaveProperty("replacedUnownedIds");
     const nyId = (svar.body.moduleIds as string[]).find((id) => id !== m1)!;
 
     // Modulen er upublisert og ikke arkivert, og står i utkastets liste der fila har den. Kurset har de samme elementene som før.
@@ -408,7 +411,7 @@ describe("#1095 oppdatere et publisert kurs fra en eksportfil", () => {
     const publisertFør = (await prisma.courseItem.findMany({ where: { courseId: smoKurs }, orderBy: { sortOrder: "asc" }, select: { sectionId: true, moduleId: true } })).map((i) => i.sectionId ?? i.moduleId);
     const svar = await request(app).post("/api/admin/content/courses/import").set(smo).send({ payload: fil, mode: "updateExisting", targetId: smoKurs });
     expect(svar.status, JSON.stringify(svar.body).slice(0, 400)).toBe(201);
-    expect(svar.body.summary).toMatchObject({ updatedSections: 1, updatedModules: 0, createdSections: 0, createdModules: 0, removedSections: 0, removedModules: 0, replacedUnownedIds: [], unplacedModuleIds: [] });
+    expect(svar.body.summary).toMatchObject({ updatedSections: 1, updatedModules: 0, createdSections: 0, createdModules: 0, removedSections: 0, removedModules: 0 });
     // Uendret i fila → står som det er, uten klon.
     expect(svar.body.summary.keptUnownedIds).toEqual([{ type: "SECTION", id: uendretSeksjon, reason: "unchanged" }, { type: "MODULE", id: uendretModul, reason: "unchanged" }]);
     // #1140 etappe 4b (avgjørelse 1): alt fila ENDRET som fagansvarlig ikke eier, er klonet. Også seksjonen som ikke ville passert

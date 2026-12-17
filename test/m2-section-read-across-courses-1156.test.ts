@@ -424,7 +424,6 @@ describe("#1156 / #1140 4b: «Oppdater kurs» kopierer ingen lesinger til klonen
     item.section.bodyMarkdown = tre("Justert av fagansvarlig.");
     const imported = await request(app).post("/api/admin/content/courses/import").set(smo).send({ payload: file, mode: "updateExisting", targetId: smoCourse });
     expect(imported.status, JSON.stringify(imported.body).slice(0, 400)).toBe(201);
-    expect(imported.body.summary.replacedUnownedIds).toEqual([]);
     const cloned = (imported.body.summary.clonedIds as Array<{ originalId: string; cloneId: string }>).find((c) => c.originalId === delt)!;
     expect(cloned).toBeDefined();
 

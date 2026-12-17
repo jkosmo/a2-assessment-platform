@@ -125,7 +125,10 @@ test.describe("#1140 etappe 4b — «Oppdater dette kurset» skriver til kursets
     const første = await importer(courseId, fil);
     expect(første.status, første.tekst.slice(0, 400)).toBe(201);
     expect(første.json.draft).toMatchObject({ revision: 1 });
-    expect(første.json.summary).toMatchObject({ updatedSections: 1, createdSections: 0, removedSections: 0, clonedIds: [], replacedUnownedIds: [], unplacedModuleIds: [] });
+    expect(første.json.summary).toMatchObject({ updatedSections: 1, createdSections: 0, removedSections: 0, clonedIds: [] });
+    // #1140 etappe 4e (2.217.0): de to listene som alltid var tomme, er ute av svaret.
+    expect(første.json.summary).not.toHaveProperty("replacedUnownedIds");
+    expect(første.json.summary).not.toHaveProperty("unplacedModuleIds");
 
     // Kurset er som før; utkastet har filas navn og rekkefølge.
     expect(await publisert(courseId)).toEqual(før);

@@ -76,13 +76,6 @@ export interface CourseUpdateSummary {
   removedSections: number;
   removedModules: number;
   /**
-   * Alltid tom fra #1140 etappe 4b: en ny modul legges inn i lista der fila har den (i utkastet for et publisert kurs). Feltet står
-   * i én utrulling fordi faner fra før 4b leser det; det fjernes i 4e.
-   */
-  unplacedModuleIds: string[];
-  /** Alltid tom fra #1140 etappe 4b (bytte med kopi er borte, se `clonedIds`). Står i én utrulling, fjernes i 4e. */
-  replacedUnownedIds: Array<{ type: "SECTION" | "MODULE"; oldId: string; newId: string; oldArchived: boolean }>;
-  /**
    * #1140 etappe 4b (produkteier 2026-12-12, avgjørelse 1): elementer fila endret som forfatteren ikke eier, er KLONET. Klonen har
    * filas innhold, er upublisert, eies av kursets eiere, og står i lista der originalen sto. Originalen er urørt.
    */
@@ -1170,7 +1163,7 @@ export async function importCourseFromEnvelope(
           confirmEmailRecipients: options.confirmEmailRecipients,
         };
 
-        const summary: CourseUpdateSummary = { updatedSections: 0, updatedModules: 0, createdSections: 0, createdModules: 0, removedSections: 0, removedModules: 0, unplacedModuleIds: [], replacedUnownedIds: [], clonedIds: [], keptUnownedIds, unchangedIds };
+        const summary: CourseUpdateSummary = { updatedSections: 0, updatedModules: 0, createdSections: 0, createdModules: 0, removedSections: 0, removedModules: 0, clonedIds: [], keptUnownedIds, unchangedIds };
         let savedDraft: { id: string; revision: number } | null = null;
         if (orderedItems && updatePlan && ground) {
           // #1095: oppdatering. Ny versjon på det fila kjenner igjen, utkast av det nye, og den nye

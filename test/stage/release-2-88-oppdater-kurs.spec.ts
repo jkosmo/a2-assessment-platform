@@ -108,7 +108,7 @@ test.describe("#1095 — oppdatere et publisert kurs fra en eksportfil, mot stag
     const svar = await api("POST", "/api/admin/content/courses/import", { payload: fil, mode: "updateExisting", targetId: courseId });
     expect(svar.status, svar.tekst.slice(0, 400)).toBe(201);
     expect(svar.json.courseId).toBe(courseId);
-    expect(svar.json.summary).toMatchObject({ updatedSections: 1, createdSections: 0, removedSections: 0, unplacedModuleIds: [], replacedUnownedIds: [], keptUnownedIds: [] });
+    expect(svar.json.summary).toMatchObject({ updatedSections: 1, createdSections: 0, removedSections: 0, keptUnownedIds: [] });
 
     // Kurset er fortsatt publisert; ny eksport bærer v2 (upublisert), så v1 lever.
     const kurs = await api("GET", `/api/admin/content/courses/${courseId}`);

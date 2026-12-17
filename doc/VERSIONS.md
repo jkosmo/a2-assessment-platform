@@ -2,6 +2,28 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.217.0 - 2026-12-17
+
+**#1140 etappe 4e: to lister som alltid var tomme, er ute av svaret fra kursimporten.** Plan: `doc/design/PLAN_1140_E4.md`,
+«Slik ble 4e». Ingen migrering. Går til prod sammen med 2.215.0 og 2.216.0. Med dette er etappe 4 ferdig bygget.
+
+- **`summary.unplacedModuleIds` og `summary.replacedUnownedIds` er fjernet** fra svaret på `POST /api/admin/content/courses/import`
+  (`updateExisting`) og fra typen `CourseUpdateSummary`. Begge har vært tomme siden 2.214.0: en ny modul legges i lista der fila
+  har den, og et element forfatteren ikke eier, klones (`clonedIds`).
+- **Hvem leser dem:** ingen. Søk i `public/`, `skills/` og `src/` ga bare stedet som satte dem. Kontraktsregelen (svaret endres i
+  et eget steg etter at leserne er borte) er oppfylt av at 2.214.0 har stått i prod siden 16.12.
+- **Skill-zip:** `a2-authoring-api-v2.217.0.zip` er den som sendes ut etter prod-settingen. Innholdet er likt 2.216.0; bare
+  versjonsstempelet er nytt.
+- **Tester:** `test/m2-course-update-import-1095.test.ts` sammenligner hele `summary` og sier uttrykkelig at de to feltene ikke
+  finnes. Fem andre filer hadde en linje som sjekket at `replacedUnownedIds` var tom; linja er fjernet (samme tester sjekker
+  `clonedIds` rett under). Stage-testen for 2.214 sjekker at feltene er borte.
+- **QA-porten: GO**, to dokumentfunn, begge rettet: merknaden over det eldre `updateExisting`-avsnittet i `API_REFERENCE.md` sier nå
+  at de to feltene er ute av svaret, og planen sa «4e gjenstår» rett over avsnittet om at 4e er bygget. De eldre designnotatene
+  (`DESIGN_1095_ADJUST_COURSE.md`, `PLAN_1153`) nevner fortsatt feltene; begge har en merknad øverst om at #1140 etappe 4 erstatter dem.
+- **Kontroller:** to mutasjoner (hvert felt satt tilbake), begge fanget. Bygg, enhet, DOM og integrasjon (205 filer) grønne.
+- **Kjent mangel:** en fane i innholdsarbeidsflaten som har stått åpen siden før 16.12, kan vise en ufullstendig melding etter en
+  import. En ny innlasting retter det.
+
 ## 2.216.0 - 2026-12-17
 
 **#1140 etappe 4d: skillet sender kursfila selv når forfatteren har gitt det et token.** Plan: `doc/design/PLAN_1140_E4.md`,
@@ -36,7 +58,7 @@ punkt 7. Bare skillet, tester og dokumenter; plattformens kode er uendret fra 2.
   **Rotårsak (2):** jeg rettet arbeidsflyten og ikke de to stedene over den som sier det samme; søket «hvor står leveringen»
   (pre-flight 1 for tekst) ville funnet dem.
 - **Ikke prøvd:** skillet i Claude.ai og ChatGPT med et ekte token (krever at chatten når installasjonen; produkteier prøver).
-- **Gjenstår i etappe 4:** 4e (`unplacedModuleIds`/`replacedUnownedIds` ut av svaret, i en senere utrulling).
+- **Gjenstår i etappe 4:** 4e (`unplacedModuleIds`/`replacedUnownedIds` ut av svaret). Bygget som 2.217.0.
 
 ## 2.215.0 - 2026-12-17
 

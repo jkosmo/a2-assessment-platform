@@ -428,7 +428,6 @@ describe("#1151 arkivert er urørlig: hvert kall mot et arkivert element avvises
 
     const r = await request(app).post(`${C}/courses/import`).set(author).send({ payload: envelope, mode: "updateExisting", targetId: courseId });
     expect(r.status, show(r)).toBe(201);
-    expect(r.body.summary.replacedUnownedIds).toEqual([]);
     expect(r.body.summary.clonedIds).toEqual([{ type: "SECTION", originalId: sectionId, cloneId: expect.any(String) }]);
     const cloneId = r.body.summary.clonedIds[0].cloneId as string;
     // Det arkiverte: samme dato, ingen ny versjon, ingen levende versjon.

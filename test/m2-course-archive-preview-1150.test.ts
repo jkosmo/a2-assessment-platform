@@ -325,7 +325,6 @@ describe("#1150 / #1140 4b: importens «oppdater kurs» arkiverer ikke det som s
 
     const imported = await request(app).post("/api/admin/content/courses/import").set(owner()).send({ payload: file, mode: "updateExisting", targetId: courseId });
     expect(imported.status, JSON.stringify(imported.body).slice(0, 400)).toBe(201);
-    expect(imported.body.summary.replacedUnownedIds).toEqual([]);
     const cloned = imported.body.summary.clonedIds as Array<{ type: string; originalId: string; cloneId: string }>;
     expect(cloned.map((c) => [c.type, c.originalId])).toEqual([
       ["SECTION", sectionInActiveDraft],

@@ -47,7 +47,7 @@ test.describe("#1095 kursimport — oppdater kurset fila hører til, eller impor
     await page.route("**/api/admin/content/courses/import", async (route: Route) => {
       sendt.push(route.request().postDataJSON());
       // #1140 etappe 4b: svaret for et publisert kurs. Alt ligger i utkastet (`draft`), og to elementer andre eier, er klonet.
-      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ courseId: "course-1", moduleIds: [], heldBackByTranslationGate: false, draft: { id: "utkast-1", revision: 1 }, summary: { updatedSections: 2, updatedModules: 1, createdSections: 1, createdModules: 1, removedSections: 1, removedModules: 0, unplacedModuleIds: [], replacedUnownedIds: [], clonedIds: [{ type: "MODULE", originalId: "mod-fremmed", cloneId: "mod-klon" }, { type: "SECTION", originalId: "sec-fremmed", cloneId: "sec-klon" }], keptUnownedIds: [], unchangedIds: [] } }) });
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ courseId: "course-1", moduleIds: [], heldBackByTranslationGate: false, draft: { id: "utkast-1", revision: 1 }, summary: { updatedSections: 2, updatedModules: 1, createdSections: 1, createdModules: 1, removedSections: 1, removedModules: 0, clonedIds: [{ type: "MODULE", originalId: "mod-fremmed", cloneId: "mod-klon" }, { type: "SECTION", originalId: "sec-fremmed", cloneId: "sec-klon" }], keptUnownedIds: [], unchangedIds: [] } }) });
     });
     await page.goto(LIBRARY);
     // Navnene på klonene står i fila: elementet med originalens id i `origin`.
@@ -80,7 +80,7 @@ test.describe("#1095 kursimport — oppdater kurset fila hører til, eller impor
 
   test("#1140 4b: et upublisert kurs er skrevet rett i (ikke noe `draft` i svaret) — meldingen sier ikke «utkast»", async ({ page }) => {
     await page.route("**/api/admin/content/courses/import", (route: Route) =>
-      route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ courseId: "course-1", moduleIds: [], heldBackByTranslationGate: false, summary: { updatedSections: 1, updatedModules: 0, createdSections: 0, createdModules: 0, removedSections: 0, removedModules: 0, unplacedModuleIds: [], replacedUnownedIds: [], clonedIds: [], keptUnownedIds: [], unchangedIds: [] } }) }));
+      route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ courseId: "course-1", moduleIds: [], heldBackByTranslationGate: false, summary: { updatedSections: 1, updatedModules: 0, createdSections: 0, createdModules: 0, removedSections: 0, removedModules: 0, clonedIds: [], keptUnownedIds: [], unchangedIds: [] } }) }));
     await page.goto(LIBRARY);
     await lastOpp(page, pakke({ courseId: "course-1" }));
     await page.locator("#courseImportUpdateBtn").click();
