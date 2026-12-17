@@ -741,12 +741,34 @@ Issued by a logged-in ADMINISTRATOR/SMO with normal user auth (tokens can NOT mi
 | `POST` | `/api/admin/content/agent-authoring/tokens/:tokenId/revoke` | Owner or ADMINISTRATOR. Immediate; audited. |
 
 Using `Authorization: Bearer aat_…` authenticates as the issuing user (works in both auth
-modes; identity/roles from the DB) but the request is **scope-limited** to the five draft
-authoring operations (validate, modules/import, sections, courses, courses/:id/items) —
+modes; identity/roles from the DB) but the request is **scope-limited** to the draft
+authoring operations (validate, modules/import, modules/:id/mcq-questions, sections, courses, courses/:id/items, and from
+2.215.0 courses/import as `updateExisting`, below) —
 anything else returns `403 agent_token_scope`. Extra hardening on the allowlisted calls:
 import requires `mode: "createNew"` + `autoPublish: false`, section create requires
 `draft: true`, and items may only be set on unpublished courses. No publish code path is
 reachable with a token. Tokens are per installation (multitenant) and expire within the hour.
+
+**#1140 etappe 4c (2.215.0) — one more operation: update a course from a course file.**
+(The allowlist in `src/auth/agentTokenScope.ts` is the source of truth; it also holds
+`POST modules/:id/mcq-questions` from #1062.) The distributed skill does not call this yet; it
+starts sending the file itself in etappe 4d, and until then the author uploads the file.
+`POST /api/admin/content/courses/import` is reachable with a token, but only as
+`{ mode: "updateExisting", targetId }` on a course the token's user owns. Every other shape
+(`createNew`, `replaceExisting`, no `mode`, no `targetId`) is `403 agent_token_scope` before
+anything is read or written, also when the file itself is invalid; a course the user does not
+own is `403` from the ownership guard. An ADMINISTRATOR's token passes that guard for every
+course, exactly as the administrator does when signed in.
+The call behaves exactly as for a signed-in author (4b above): on a **published** course
+everything lands in the course's draft and the response carries `draft: { id, revision }`; on
+an unpublished course it is written straight into the course. It never publishes, neither the
+course nor any item, also when the file's `audit.publishedAt` is set. The export
+(`GET …/export-package`) and the draft routes stay outside the scope: the author exports the
+course and hands the file to the agent. Audit: `course_imported`, each element's
+`module_imported`/`section_imported` row and (unpublished course) `course_items_updated` get
+`source: "agent_authoring"` + `agentTokenId` (+ `agentRunId`/`clientRef` when sent);
+`course_draft_saved` keeps `source: "import"` and gets `agentTokenId` beside it.
+`agentTokenId` is what the server saw on the request, not a claim in the body or the file.
 
 **Audit trace (AA-5, #653):** the same calls (plus `PUT .../courses/:courseId/items`) accept
 an optional `agentRunId` (`[a-zA-Z0-9._-]{1,64}`, one ID per orchestration run). When

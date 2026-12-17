@@ -40,6 +40,9 @@ const ALLOWED: Array<[string, string]> = [
   ["POST", "/api/admin/content/sections"],
   ["POST", "/api/admin/content/courses"],
   ["PUT", "/api/admin/content/courses/course_abc123/items"],
+  // #1140 etappe 4c: «Oppdater dette kurset» med en kursfil. Ruta slipper bare `updateExisting` med `targetId` gjennom for et
+  // token (`m2-course-import-agent-token-1140-e4c`).
+  ["POST", "/api/admin/content/courses/import"],
 ];
 
 // Anything that mutates lifecycle state, manages tokens, reads content, or touches participant/admin
@@ -65,6 +68,11 @@ const FORBIDDEN: Array<[string, string]> = [
   ["POST", "/api/admin/content/courses/course_abc/draft/publish"],
   // #1169 skive 4c: «Døp om» i kurslista.
   ["PATCH", "/api/admin/content/courses/course_abc/title"],
+  // #1140 etappe 4c: kursimporten er åpnet, men ikke eksporten, de andre importene som kurs, eller noe under importstien.
+  ["GET", "/api/admin/content/courses/course_abc/export-package"],
+  ["GET", "/api/admin/content/courses/import"],
+  ["POST", "/api/admin/content/courses/import/extra"],
+  ["POST", "/api/admin/content/sections/import"],
   ["POST", "/api/submissions"],
   ["GET", "/api/admin/platform/config"],
 ];

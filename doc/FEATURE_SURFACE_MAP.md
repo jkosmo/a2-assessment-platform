@@ -751,14 +751,16 @@ one place. A change to any create/import path, or to the token scope, must keep 
 | Section create | `POST /sections` (`src/routes/adminSections.ts`) → `createSection({draft})` | agent tokens forced `draft:true` (else section auto-publishes on save) |
 | Course create | `POST /courses` (`src/routes/adminCourses.ts`) → `createCourse` | `publishedAt` stays null (no publish call) |
 | Course items | `PUT /courses/:id/items` | agent tokens: only on **unpublished** courses |
-| Token scope | `src/auth/agentTokenScope.ts` (`enforceAgentTokenScope`) | `aat_` tokens reach ONLY the 5 draft ops; no publish path, no token self-mint |
+| Course update from file (2.215.0, #1140 etappe 4c) | `POST /courses/import` (`src/routes/adminCourses.ts`) → `importCourseFromEnvelope` | agent tokens: only `updateExisting` + `targetId` on an owned course (whitelist in the route; everything else `403 agent_token_scope`). Published course → the course's draft; never publishes. Audit rows carry `agentTokenId` |
+| Token scope | `src/auth/agentTokenScope.ts` (`enforceAgentTokenScope`) | `aat_` tokens reach ONLY the ops in its allowlist (the rows above plus MCQ top-up, #1062); no publish path, no export, no token self-mint |
 | Token roles | `src/auth/agentAuthoringTokenService.ts` + `authenticate.ts` | issuer's effective roles frozen on the token (`rolesJson`) — not re-derived (#651 stage-403 fix) |
 | Audit trace | `source: agent_authoring` + `agentRunId` in every write's metadata (AA-5) | reconstruct a run from audit |
 | User surface | «Agent-tilgang» section on `/profile` (`public/profile.js`, role-gated via `/api/me` — see entry #12) | issue/copy-once/list/revoke |
 
 **Guards:** `test/agent-authoring-validate.test.ts` (validate + no-writes), `…-orchestration.test.ts`
 (drafts + links across all 3 modes, both roles), `…-audit.test.ts` (agentRunId + partial failure),
-`…-token.test.ts` (scope, expiry/revoke, role snapshot), `…-skill-import.test.ts` (fixture through
+`…-token.test.ts` (scope, expiry/revoke, role snapshot), `test/m2-course-import-agent-token-1140-e4c.test.ts`
+(course update with a token: draft only, other modes 403, audit carries the token), `…-skill-import.test.ts` (fixture through
 the skill script), `test/unit/agent-authoring-validation.test.ts` (rules), `test/e2e/profile-agent-tokens.spec.ts`
 (token UI). User docs: `doc/AGENT_ACCESS_GUIDE.md`; API: `doc/API_REFERENCE.md`; design: `doc/design/AGENT_AUTHORING_647.md`.
 

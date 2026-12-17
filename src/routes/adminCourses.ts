@@ -321,6 +321,11 @@ adminCoursesRouter.get("/", async (request, response, next) => {
 // /:courseId/export-package. Inlined modules are always imported as fresh
 // modules (createNew); course-level mode controls whether the course itself
 // is new or whether the imported modules attach to an existing target course.
+const AGENT_COURSE_IMPORT_SCOPE_ERROR = {
+  error: "agent_token_scope",
+  message: "Agent tokens may only import a course file with mode 'updateExisting' and a targetId.",
+};
+
 adminCoursesRouter.post("/import", async (request, response, next) => {
   const actorId = request.context?.userId;
   if (!actorId) {
@@ -330,6 +335,11 @@ adminCoursesRouter.post("/import", async (request, response, next) => {
   // #937: en kurspakke kan ikke løftes ut av noe større, så her er det bare den bare payloaden som
   // pakkes inn. Den lesbare feilmeldingen er derimot like nødvendig som på de to andre flatene.
   const rawBody = (request.body ?? {}) as Record<string, unknown>;
+  // #1140 etappe 4c (QA-porten): et token får 403 for alt annet enn `updateExisting` med `targetId`, også når fila er ugyldig.
+  if (request.context?.agentToken && !(rawBody.mode === "updateExisting" && typeof rawBody.targetId === "string" && rawBody.targetId.length > 0)) {
+    response.status(403).json(AGENT_COURSE_IMPORT_SCOPE_ERROR);
+    return;
+  }
   const normalized = normalizeImportPayload(rawBody.payload, "course");
   if (!normalized.ok) {
     response.status(400).json({
@@ -357,6 +367,16 @@ adminCoursesRouter.post("/import", async (request, response, next) => {
     // den. Tjenestelaget hjelper ikke: `importCourseFromEnvelope` gjør kun en eksistenssjekk på
     // targetCourseId og har ingen referanse til eierskap i det hele tatt.
     const mode = data.mode ?? "createNew";
+    // #1140 etappe 4c: et agent-token når denne ruta (`agentTokenScope.ts`), men bare for å oppdatere et kurs som finnes:
+    // `updateExisting` med `targetId`. Et nytt kurs fra fil (`createNew`) publiserer når kilden var publisert, og det skal et
+    // token aldri kunne. Hvitliste: alt annet enn akkurat den ene formen avvises, også en modus som kommer til senere.
+    // (Den samme sjekken står øverst i ruta, på den rå forespørselen, så en ugyldig fil ikke gir 400 før 403. Denne gjelder det
+    // skjemaet faktisk leste.)
+    const agentTokenId = request.context?.agentToken?.tokenId;
+    if (request.context?.agentToken && !(mode === "updateExisting" && data.targetId)) {
+      response.status(403).json(AGENT_COURSE_IMPORT_SCOPE_ERROR);
+      return;
+    }
     // #1140 etappe 4b: `replaceExisting` finnes ikke lenger for kurs (planen, punkt 2): tjenesten avviser den med
     // `400 import_mode_unsupported` før noe leses eller skrives. Modul- og seksjonsimporten har den fortsatt.
     // #1095: `updateExisting` skriver nye versjoner inn i targetId, og fra #1140 etappe 4b kursets utkast. Vakta #942 la på
@@ -380,6 +400,8 @@ adminCoursesRouter.post("/import", async (request, response, next) => {
       version: data.version,
       // #934 skive 4b: kreves når hovedversjonen sender e-post til over 200.
       confirmEmailRecipients: data.confirmEmailRecipients,
+      // #1140 etappe 4c: tokenet (når forespørselen kom med ett) og kjøringssporet kalleren sendte.
+      agent: { clientRef: data.clientRef, agentRunId: data.agentRunId, ...(agentTokenId ? { tokenId: agentTokenId } : {}) },
     });
     // AA-2 (#650): links + clientRef echo make the response agent-orchestrable.
     response.status(201).json({

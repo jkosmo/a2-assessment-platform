@@ -2,6 +2,48 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.215.0 - 2026-12-17
+
+**#1140 etappe 4c: agent-tokenet får sende en kursfil til «Oppdater dette kurset», og bare det.** Plan: `doc/design/PLAN_1140_E4.md`,
+punkt 4 og «Slik ble 4c». Ingen migrering, ingen nye ruter. Skillet bruker dette først i 4d; til da er det ingen som kaller ruta med
+et token.
+
+- **Hvitlista (`agentTokenScope.ts`):** `POST /api/admin/content/courses/import` er med. Eksporten og utkastrutene er fortsatt utenfor.
+- **Ruta (`adminCourses.ts`):** et token slipper bare gjennom med `mode: "updateExisting"` og `targetId`. Alt annet (`createNew`,
+  `replaceExisting`, uten modus, uten `targetId`) er `403 agent_token_scope` før noe leses eller skrives. Skrevet som hviteliste, så
+  en modus som kommer til senere, er stengt til noen åpner den. Eierskap til kurset som før (`403`).
+- **Hvorfor ikke `createNew`:** et nytt kurs fra fil publiseres når kilden var publisert. `updateExisting` publiserer aldri, verken
+  kurset eller elementene, og på et publisert kurs havner alt i kursets utkast (4b). Låst med test, også for et upublisert kurs med
+  en fil som ber om publisering.
+- **Revisjonssporet:** `course_imported`, raden for hvert element (`module_imported`, `section_imported`) og `course_items_updated`
+  (upublisert kurs) får `source: "agent_authoring"` og `agentTokenId`, med `agentRunId`/`clientRef` når de sendes.
+  `course_draft_saved` beholder `source: "import"` (hvem som skrev utkastet) og får `agentTokenId` ved siden av: feltet `source` var
+  opptatt (avvik fra planens ordlyd). `agentTokenId` er tokenet tjeneren så på forespørselen, ikke noe kalleren oppgir.
+  `AgentAuthoringContext` har fått `tokenId`; de andre agent-rutene sender det ikke ennå (kjent mangel).
+- **Det tokenet kan nå, som det ikke kunne før:** legge en ny, upublisert versjon på brukerens egne moduler og seksjoner i kurset, og
+  skrive kursets utkast. Det deltakerne ser, endres fortsatt bare av «Publiser», som et token ikke når. Teksten i profilen
+  («Agent-tilgang», tre språk) og `AGENT_ACCESS_GUIDE.md` sa «kan aldri endre noe»; rettet til det som gjelder.
+- **Kjent mangel fra 2.214.0 rettet:** et upublisert kurs mistet nivået når fila ikke hadde nivå. Nå står det, som for et publisert kurs.
+- **Dokumenter:** `API_REFERENCE.md` (agent-tokenet), `AGENT_ACCESS_GUIDE.md`, `FEATURE_SURFACE_MAP.md` (agent-API-et), planen.
+- **Tester:** ny `test/m2-course-import-agent-token-1140-e4c.test.ts` (åtte tester: utkast og spor på publisert kurs; kontroll uten
+  token; fem former som gir 403 og ingenting opprettet, med kontroll for forfatteren; andres kurs; eksport og utkast utenfor;
+  upublisert kurs publiseres ikke; nivået står; gammel skillfil avvises). `test/unit/agent-token-scope.test.ts`: ruta inn i de
+  tillatte, eksporten og nabostiene inn i de forbudte. **Åtte mutasjoner, alle fanget** (ruta slipper alle moduser; slipper
+  `replaceExisting`; krever ikke `targetId`; tokenets id ikke sendt videre; elementradene, utkastraden og `course_imported` uten
+  sporet; ruta ute av hvitlista).
+- **QA-porten, runde 1: NO-GO**, ett funn: skillet sender ikke fila selv ennå, mens profilen og brukerveiledningen leste som om
+  det gjorde det. Koden var det planen sier for 4c; skillet er 4d (planens skiver). Rettet i teksten: veiledningen og
+  API-referansen sier nå at skillet tar dette i bruk i en senere utgave, og `route-map.md` og API-referansen lister alle sju
+  rutene i hvitlista (MCQ-påfyllet fra #1062 manglet). **Rotårsak:** jeg skrev brukerteksten for hele etappe 4, ikke for skiva.
+  Sjekken som skal fange det, er spørsmålet «hvem kaller dette i denne utrullingen» (pre-flight 1) stilt til teksten også.
+  **Ingen ny skill-zip for 4c**: skillets innhold er uendret utover versjonsstempelet.
+- **QA-porten, runde 2: GO**, fire mindre funn. Rettet: sjekken av modus står nå også øverst i ruta, så en ugyldig fil gir `403`
+  og ikke `400` for en form tokenet ikke har lov til (test); feilteksten fra hvitlista nevner MCQ-påfyllet; dokumentene sier at en
+  administrators token går forbi eierskapet som administratoren selv gjør. Ikke rettet: den eldre ruteraden i `API_REFERENCE.md`
+  beskriver fortsatt `replaceExisting` for kurs (4d, som planlagt).
+- **Kjente mangler:** tokenet kan ikke hente eksporten selv (planen). Kursimporten har ingen idempotensnøkkel, så et skill som
+  sender samme fil to ganger, får `import_course_changed` på den andre (ingenting skrives dobbelt).
+
 ## 2.214.0 - 2026-12-15
 
 **#1140 etappe 4b: «Oppdater dette kurset» skriver til kursets utkast, og det andre eier, klones.** Hovedskiva i etappe 4 (plan:

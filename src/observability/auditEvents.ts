@@ -651,7 +651,9 @@ export type AuditEventInput<TAction extends AuditAction = AuditAction> = {
 // AA-5 (#653): agent-orchestrated writes carry a trace (source + clientRef +
 // agentRunId) in the audit metadata so partial success is reconstructable —
 // query audit events by agentRunId to see exactly what a run created.
-export type AgentAuthoringContext = { clientRef?: string; agentRunId?: string };
+// #1140 etappe 4c: `tokenId` er agent-tokenet forespørselen kom med (`request.context.agentToken`). Det er noe tjeneren har
+// sett, ikke noe kalleren oppgir, og føres som `agentTokenId`. Bare kursimporten sender det foreløpig.
+export type AgentAuthoringContext = { clientRef?: string; agentRunId?: string; tokenId?: string };
 
 // #1033: opprinnelsen en importert pakke SELV oppgir (`envelope.provenance`). Gir samme
 // `source: "agent_authoring"` som API-veien, så én spørring finner agent-produsert innhold uansett
@@ -669,9 +671,10 @@ export function envelopeProvenanceAuditMetadata(provenance?: { producer: string;
 }
 
 export function agentAuthoringAuditMetadata(agent?: AgentAuthoringContext) {
-  if (!agent || (!agent.clientRef && !agent.agentRunId)) return {};
+  if (!agent || (!agent.clientRef && !agent.agentRunId && !agent.tokenId)) return {};
   return {
     source: "agent_authoring" as const,
+    ...(agent.tokenId ? { agentTokenId: agent.tokenId } : {}),
     ...(agent.clientRef ? { clientRef: agent.clientRef } : {}),
     ...(agent.agentRunId ? { agentRunId: agent.agentRunId } : {}),
   };

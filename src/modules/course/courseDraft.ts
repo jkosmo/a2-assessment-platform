@@ -19,7 +19,14 @@ import { assertNotArchived } from "../content/archivedGuard.js";
 import type { DbTransactionClient } from "../../db/transaction.js";
 import { AppError, ConflictError, NotFoundError } from "../../errors/AppError.js";
 import { recordAuditEvent } from "../../services/auditService.js";
-import { auditActions, auditEntityTypes } from "../../observability/auditEvents.js";
+import { auditActions, auditEntityTypes, agentAuthoringAuditMetadata, type AgentAuthoringContext } from "../../observability/auditEvents.js";
+
+// #1140 etappe 4c: `source` i raden for lagringen sier hvem som skrev utkastet (`import`), og er opptatt. Agentsporet føres
+// derfor uten sitt eget `source`: `agentTokenId` sier at et token gjorde det.
+function agentDraftAuditMetadata(agent?: AgentAuthoringContext) {
+  const { source: _source, ...trace } = agentAuthoringAuditMetadata(agent) as { source?: string } & Record<string, unknown>;
+  return trace;
+}
 import { courseBodySchema, courseItemListSchema } from "./courseSchemas.js";
 import { localizedTextCodec, type LocalizedText } from "../../codecs/localizedTextCodec.js";
 import { sameLocalizedText } from "./courseVersioning.js";
@@ -230,6 +237,8 @@ type SaveCourseDraftInput = {
   checkUsable?: (tx: ContentWriteTx) => Promise<void>;
   /** #1140 etappe 4b: hvem som skrev utkastet sist. Kursskjemaet (`form`, standard) eller «Oppdater dette kurset» (`import`). */
   source?: "form" | "import";
+  /** #1140 etappe 4c: sporet etter et agent-token (`agentTokenId`, `agentRunId`), ført i revisjonsraden for lagringen. */
+  agent?: AgentAuthoringContext;
 };
 
 /**
@@ -284,7 +293,7 @@ export async function saveCourseDraftLocked(tx: ContentWriteTx, input: SaveCours
         entityId: input.courseId,
         action: auditActions.course.draftSaved,
         actorId: input.actorId,
-        metadata: { courseId: input.courseId, draftId: saved.id, revision: saved.revision, created: !existing, ...(source === "form" ? {} : { source }) },
+        metadata: { courseId: input.courseId, draftId: saved.id, revision: saved.revision, created: !existing, ...(source === "form" ? {} : { source }), ...agentDraftAuditMetadata(input.agent) },
       },
       tx,
     );

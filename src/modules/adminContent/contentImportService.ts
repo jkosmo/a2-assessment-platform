@@ -841,6 +841,9 @@ export async function importCourseFromEnvelope(
     // #934 skive 4b: tallet forfatteren bekreftet når en hovedversjon sender e-post til over 200 (se
     // `applyCourseVersionChange`).
     confirmEmailRecipients?: number;
+    // #1140 etappe 4c: sporet etter et agent-token (`tokenId` fra forespørselen, `agentRunId`/`clientRef` når de sendes). Føres i
+    // `course_imported`, i lagringen av utkastet og i raden for hvert element. Uten token: tomt, som før.
+    agent?: AgentAuthoringContext;
   },
   // #957: samme form som søsterfunksjonene — `importModulePayload` (:336) og `persistStagedSection`
   // (:169) rapporterer begge `heldBackByTranslationGate` oppover. Kursimporten regnet ut flagget,
@@ -1124,7 +1127,8 @@ export async function importCourseFromEnvelope(
               data: {
                 title: newTitle,
                 description: newDescription,
-                certificationLevel: payload.course.certificationLevel ? serializeLocalized(payload.course.certificationLevel as LocalizedText) : null,
+                // 2.215.0: en fil uten nivå lar nivået stå, som for et publisert kurs (der utkastet arver det). Før ble det tømt.
+                ...(payload.course.certificationLevel ? { certificationLevel: serializeLocalized(payload.course.certificationLevel as LocalizedText) } : {}),
                 ...(payload.course.sortOrder !== undefined ? { sortOrder: payload.course.sortOrder } : {}),
               },
             });
@@ -1196,7 +1200,7 @@ export async function importCourseFromEnvelope(
           };
           const elementAudit = async (entityType: AuditEntityType, entityId: string, action: AuditAction, metadata: Record<string, unknown>) => {
             await recordAuditEvent(
-              { entityType, entityId, action, actorId: options.actorId, metadata: { mode: "updateExisting", courseId, ...metadata } },
+              { entityType, entityId, action, actorId: options.actorId, metadata: { mode: "updateExisting", courseId, ...metadata, ...agentAuthoringAuditMetadata(options.agent) } },
               tx,
             );
           };
@@ -1308,6 +1312,7 @@ export async function importCourseFromEnvelope(
               loaded: ground.draft ? { draftId: ground.draft.id, revision: ground.draft.revision } : { expectedRevision: ground.course!.contentRevision },
               actorId: options.actorId,
               source: "import",
+              agent: options.agent,
               checkUsable: async (client) => {
                 await assertCourseItemsUsable(client, draftPayload.items);
                 await assertCourseItemMajorsAllowed(client, courseId, draftPayload.items);
@@ -1316,7 +1321,7 @@ export async function importCourseFromEnvelope(
             savedDraft = { id: saved.id, revision: saved.revision };
           } else {
             // Et upublisert kurs: rett i kurset, som før. Mindre versjon; de nye versjonene får spørsmålet når kurset publiseres.
-            const itemsBump = await setCourseItems(courseId, courseItemInputs, { actorId: options.actorId, versionRequest: { kind: "minor" } }, tx);
+            const itemsBump = await setCourseItems(courseId, courseItemInputs, { actorId: options.actorId, agent: options.agent, versionRequest: { kind: "minor" } }, tx);
             if (courseTextChanged && !itemsBump) {
               await applyCourseVersionChange(tx, courseId, { kind: "minor" }, NO_SECTION_SNAPSHOT, options.actorId);
             }
@@ -1430,6 +1435,8 @@ export async function importCourseFromEnvelope(
               sectionCount,
               sourcePublishedAt: payload.course.audit.publishedAt ?? null,
               ...envelopeProvenanceAuditMetadata(envelope.provenance),
+              // #1140 etappe 4c: et ekte token vinner over filas egen påstand (samme rekkefølge som modulimporten).
+              ...agentAuthoringAuditMetadata(options.agent),
             },
           },
           tx,

@@ -141,7 +141,7 @@ const own = {
 
     // Agent access (AA-3, #731)
     "agentTokens.title": "Agent access",
-    "agentTokens.description": "Create a short-lived access token for an AI agent (ChatGPT/Claude). The token can only create drafts — never publish — and expires automatically. Paste it into the agent conversation; it is shown only once.",
+    "agentTokens.description": "Create a short-lived access token for an AI agent (ChatGPT/Claude). The token can only create drafts and put changes into the draft of a course you own — never publish — and expires automatically. Paste it into the agent conversation; it is shown only once.",
     "agentTokens.form.label": "Label (what is it for?)",
     "agentTokens.form.ttl": "Valid for",
     "agentTokens.ttl.15": "15 minutes",
@@ -295,7 +295,7 @@ const own = {
 
     // Agent-tilgang (AA-3, #731)
     "agentTokens.title": "Agent-tilgang",
-    "agentTokens.description": "Lag et kortlivet tilgangstoken for en KI-agent (ChatGPT/Claude). Tokenet kan kun opprette utkast — aldri publisere — og utløper automatisk. Lim det inn i agent-samtalen; det vises kun én gang.",
+    "agentTokens.description": "Lag et kortlivet tilgangstoken for en KI-agent (ChatGPT/Claude). Tokenet kan kun opprette utkast og legge endringer i utkastet til et kurs du eier — aldri publisere — og utløper automatisk. Lim det inn i agent-samtalen; det vises kun én gang.",
     "agentTokens.form.label": "Merkelapp (hva skal det brukes til?)",
     "agentTokens.form.ttl": "Gyldig i",
     "agentTokens.ttl.15": "15 minutter",
@@ -448,7 +448,7 @@ const own = {
 
     // Agent-tilgang (AA-3, #731)
     "agentTokens.title": "Agent-tilgang",
-    "agentTokens.description": "Lag eit kortliva tilgangstoken for ein KI-agent (ChatGPT/Claude). Tokenet kan berre opprette utkast — aldri publisere — og går ut automatisk. Lim det inn i agent-samtalen; det vert vist berre éin gong.",
+    "agentTokens.description": "Lag eit kortliva tilgangstoken for ein KI-agent (ChatGPT/Claude). Tokenet kan berre opprette utkast og leggje endringar i utkastet til eit kurs du eig — aldri publisere — og går ut automatisk. Lim det inn i agent-samtalen; det vert vist berre éin gong.",
     "agentTokens.form.label": "Merkelapp (kva skal det brukast til?)",
     "agentTokens.form.ttl": "Gyldig i",
     "agentTokens.ttl.15": "15 minutt",

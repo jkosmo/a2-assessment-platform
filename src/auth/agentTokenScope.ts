@@ -5,7 +5,8 @@
 // else — publish/unpublish/archive/delete, token management (no self-minting),
 // the rest of the admin surface, participant APIs — is denied with 403.
 // Routes add per-call hardening on top (no replaceExisting/autoPublish on
-// import, draft-only sections, items only on unpublished courses).
+// import, draft-only sections, items only on unpublished courses, course import
+// only as updateExisting on a course the token's user owns).
 
 import type { NextFunction, Request, Response } from "express";
 
@@ -17,6 +18,9 @@ const ALLOWED: Array<{ method: string; pattern: RegExp }> = [
   { method: "POST", pattern: /^\/api\/admin\/content\/sections\/?$/ },
   { method: "POST", pattern: /^\/api\/admin\/content\/courses\/?$/ },
   { method: "PUT", pattern: /^\/api\/admin\/content\/courses\/[^/]+\/items\/?$/ },
+  // #1140 etappe 4c: «Oppdater dette kurset» med en kursfil. Ruta slipper bare `updateExisting` med `targetId` gjennom for et
+  // token (`adminCourses.ts`), og den veien publiserer aldri: på et publisert kurs havner alt i kursets utkast.
+  { method: "POST", pattern: /^\/api\/admin\/content\/courses\/import\/?$/ },
 ];
 
 export function enforceAgentTokenScope(request: Request, response: Response, next: NextFunction) {
@@ -33,6 +37,6 @@ export function enforceAgentTokenScope(request: Request, response: Response, nex
     error: "agent_token_scope",
     message:
       "Agent authoring tokens may only call draft authoring endpoints " +
-      "(agent-authoring/validate, modules/import, sections, courses, courses/:id/items).",
+      "(agent-authoring/validate, modules/import, modules/:id/mcq-questions, sections, courses, courses/:id/items, courses/import with updateExisting).",
   });
 }

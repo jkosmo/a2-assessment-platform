@@ -152,9 +152,11 @@ Draft-only content authoring by AI agents. Full details: `doc/API_REFERENCE.md`,
 | `GET /api/admin/content/agent-authoring/tokens` | SMO / Admin | List own tokens (never the secret) |
 | `POST /api/admin/content/agent-authoring/tokens/:id/revoke` | SMO / Admin (owner or Admin) | Revoke a token immediately |
 
-Agent tokens (`Authorization: Bearer aat_…`) are scope-limited to the five draft-authoring
-operations (validate + `modules/import`, `sections`, `courses`, `courses/:id/items`) — every
-other route returns `403 agent_token_scope`.
+Agent tokens (`Authorization: Bearer aat_…`) are scope-limited to the draft-authoring
+operations in `src/auth/agentTokenScope.ts` (the list there is the source of truth): validate,
+`POST modules/import`, `POST modules/:id/mcq-questions`, `POST sections`, `POST courses`,
+`PUT courses/:id/items`, and from 2.215.0 `POST courses/import` as `updateExisting` with a
+`targetId` only (#1140 etappe 4c). Every other route returns `403 agent_token_scope`.
 
 **User surface:** the **«Agent-tilgang»** section on `/profile` (issue/copy-once/list/revoke)
 is role-gated to SUBJECT_MATTER_OWNER / ADMINISTRATOR (#731). No new page/route — it is a
