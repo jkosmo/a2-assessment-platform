@@ -2,6 +2,42 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.216.0 - 2026-12-17
+
+**#1140 etappe 4d: skillet sender kursfila selv når forfatteren har gitt det et token.** Plan: `doc/design/PLAN_1140_E4.md`,
+punkt 7. Bare skillet, tester og dokumenter; plattformens kode er uendret fra 2.215.0. Går til prod sammen med 2.215.0.
+
+- **Nytt skript `skills/a2-authoring-api/scripts/send-course-update.mjs`:** ett kall, `POST …/courses/import` med
+  `updateExisting`, `targetId` = kursets id fra filas `origin`, og kjøringens id (filas egen når den har en). Skriver ut én av tre:
+  - `SENT`: på et publisert kurs ligger endringene i kursets utkast; på et upublisert er de skrevet rett i kurset. Lenke og sum.
+  - `DELIVER FILE`: plattformen slipper ikke tokenet til (`403 agent_token_scope`, eldre plattform), tokenet er utløpt (`401`),
+    forfatteren eier ikke kurset (`403`), eller ingen forbindelse. Ingenting er endret; forfatteren får fila som før.
+  - `REFUSED`: plattformen leste fila og sa nei (`import_course_changed`, `origin_stale`, `origin_discarded`,
+    `import_skill_outdated`, …). Årsaken og hva som må gjøres, skrives ut. Ingenting er endret.
+  Skriptet kaller aldri en publish-adresse, og en fil uten kurs-id sendes ikke.
+- **Skillets tekster:** `workflows/adjust-course.md` («Delivering»: med token sendes fila etter produksjonen; uten token som før;
+  eget avsnitt for avvisninger, nå også `import_course_changed`), `references/api-flow.md` (nytt avsnitt «Updating a course that
+  exists»; tokenet «kan bare lage utkast» rettet), `references/check-and-produce.md`, `SKILL.md` (skripttabellen).
+- **⚠️ Ny skill-zip må ut etter prod-settingen** (`npm run skill:package` → `dist/skills/a2-authoring-api-v2.216.0.zip`). Eldre
+  utgaver virker som før: de gir forfatteren fila.
+- **Dokumenter ryddet (planens 4d-liste):** `API_REFERENCE.md` (ruteraden for `POST …/courses/import`, det eldre avsnittet om
+  `updateExisting` merket som erstattet, låsen ved utkast), `FEATURE_SURFACE_MAP.md` (fire rader som nevnte `replaceExisting` for
+  kurs og «kopiens v2»), `DECISIONS.md` (unntaket «kursimporten er unntatt til etappe 4» er borte), `DESIGN_1140.md` (§6 merket
+  erstattet, §7 «Bygget»), merknad øverst i `DESIGN_1095_ADJUST_COURSE.md`, `DESIGN_934.md` og `PLAN_1153`, `AGENT_ACCESS_GUIDE.md`.
+- **Tester:** fire nye i `test/m2-course-import-agent-token-1140-e4c.test.ts`, mot den ekte ruta gjennom skriptet: sendt til
+  utkastet med spor og samme fil en gang til avvist; upublisert kurs; de fire tilfellene som gir «gi forfatteren fila»; og at
+  kallet alltid er `updateExisting` med kursets id. **Sju mutasjoner, alle fanget** (sender `createNew`; uten `targetId`; 401
+  og 403 regnet som avvisning; fil uten kurs-id sendt; filas kjørings-id ikke brukt; nettverksfeil kastet videre).
+- **QA-porten: GO**, to funn, begge rettet. (1) Brutt forbindelse etter at kallet kan ha gått, og `5xx`, ble meldt som «ingenting
+  er endret». Nytt fjerde utfall `UNKNOWN`: forfatteren åpner kurset og ser om utkastet har endringene, før noe sendes eller lastes
+  opp. Bare når kallet beviselig aldri gikk (ukjent vert, nektet forbindelse), er det fortsatt `DELIVER FILE`. Test. (2) De
+  overordnede leveringstekstene (`SKILL.md`, `check-and-produce.md`) ba ubetinget om at forfatteren importerer fila; de viser nå
+  til `adjust-course.md` når fila er sendt. `COURSE_DRAFTS_GUIDE.md` har fått et punkt om at agenten sender fila selv.
+  **Rotårsak (2):** jeg rettet arbeidsflyten og ikke de to stedene over den som sier det samme; søket «hvor står leveringen»
+  (pre-flight 1 for tekst) ville funnet dem.
+- **Ikke prøvd:** skillet i Claude.ai og ChatGPT med et ekte token (krever at chatten når installasjonen; produkteier prøver).
+- **Gjenstår i etappe 4:** 4e (`unplacedModuleIds`/`replacedUnownedIds` ut av svaret, i en senere utrulling).
+
 ## 2.215.0 - 2026-12-17
 
 **#1140 etappe 4c: agent-tokenet får sende en kursfil til «Oppdater dette kurset», og bare det.** Plan: `doc/design/PLAN_1140_E4.md`,

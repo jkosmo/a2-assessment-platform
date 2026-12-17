@@ -2,7 +2,7 @@
 
 Contents: [Gate 1 — the export file](#gate-1--source-the-export-file) · [Gate 2 — the change list](#gate-2--the-change-list) ·
 [Gate 3 — the changes, reviewed together](#gate-3--the-changes-reviewed-together) · [Gate 4 — independent check](#gate-4--independent-check) ·
-[Gate 5 — production](#gate-5--production) · [Delivering](#delivering)
+[Gate 5 — production](#gate-5--production) · [Delivering](#delivering) · [If the platform refuses the file](#if-the-platform-refuses-the-file)
 
 Use this when the author wants a course that **exists on the platform** changed — a section
 rewritten, a test replaced, a figure redrawn, a new section added, something taken out — and
@@ -193,11 +193,43 @@ what needs the author's decision, and report the rest with the delivery.
 
 ## Delivering
 
-Give the author the file, the change list as approved, and say:
+**With an agent token** (the author pasted an `aat_…` token and you can reach the installation;
+platform 2.215.0 and newer): send the file yourself, after gate 5 and not before.
+
+```
+node scripts/send-course-update.mjs --file work/kurs-<navn>-oppdatert.json --base-url https://<installation>
+```
+
+The token goes in `A2_AUTH_BEARER`, and the address is the author's installation
+([api-flow.md](../references/api-flow.md#which-installation)). The command makes one call: it
+updates the course the file was exported from, and nothing else. It prints one of four:
+
+- `SENT` — in a published course the changes are in the **course's draft**; in a course that is
+  not published they are written straight into it. Nothing is published either way. Give the
+  author the link it prints, and the report below without the "how to import it" point.
+- `DELIVER FILE` — the installation does not let a token do this (an older platform), the token
+  has expired, the author does not own the course, or you could not reach it. Nothing was
+  changed. Deliver the file as below; do not try again with other settings.
+- `REFUSED` — the platform read the file and said no, and changed nothing. Tell the author what
+  it says, in their language, with what to do: a course or an element changed after the export,
+  or a discarded draft in the file, means a fresh export
+  ([below](#if-the-platform-refuses-the-file)).
+
+- `UNKNOWN` — the connection broke before the answer, or the installation failed. The update may
+  have been made. Ask the author to open the course (the command prints the link) and say whether
+  it has a draft with the changes: if so, it was sent; if not, deliver the file.
+
+Send once. After `SENT` your working set is behind the platform, exactly as when the author
+imports the file: more changes start from a fresh export. After a timeout, ask the author to look
+at the course before anything is sent again.
+
+**Without a token**, or after `DELIVER FILE`: give the author the file.
+
+In both cases give the author the change list as approved, and say:
 
 - **what changes:** each changed, new and removed element by name, and that everything else is
   word for word as before;
-- **how to import it:** at *Innholdsforvaltning → Kurs → «Importer kurs»*, the platform
+- **how to import it** (when you did not send it yourself): at *Innholdsforvaltning → Kurs → «Importer kurs»*, the platform
   recognises the course and asks — the author chooses **«Oppdater dette kurset»**. In a published
   course everything lands in the course's draft and nothing changes for participants; the author
   reviews the course and presses **«Publiser»** in the course, once. The author should not publish
@@ -208,13 +240,21 @@ Give the author the file, the change list as approved, and say:
 - the title rule, the new-element rule and the copy rule from gate 2, where they apply;
 - the closing line: *"Endringene ligger i kursets utkast. Gjennomgå kurset og trykk «Publiser» i admin-UI."*
 
-**More changes after delivering.** Once the author imports the file, the platform's versions move on
-and your working set is behind them. If the author asks for more, ask whether they imported the file.
-Imported: ask for a fresh export, unpack it into a new folder (`work-2`, and use that folder in every
+**More changes after delivering.** Once the author imports the file — or you sent it — the platform's versions move on
+and your working set is behind them. If the author asks for more, ask whether they imported the file (you know, when you sent it).
+Imported or sent: ask for a fresh export, unpack it into a new folder (`work-2`, and use that folder in every
 command after it), and carry over only the changes made since. Not imported: carry on, and produce
 with `--not-imported`. Production stops until you have asked: a second file from the same working
 copy is refused at the import as out of date. The file you delivered is not an export — the platform
 moved on when it was imported — and `adjust-from-export.mjs` refuses it.
+
+### If the platform refuses the file
+
+The same answers come whether the author uploads the file or you send it.
+
+If it answers that **the course has changed** since the export (`import_course_changed`) — the
+course was saved or published, or its draft was saved or discarded — ask for a fresh export, and
+tell the author to put the new file into this chat.
 
 If the platform answers that the file is **out of date** («utdatert», `origin_stale`), someone
 changed an element after the export. Ask for a fresh export, run `adjust-from-export.mjs` again

@@ -1,5 +1,9 @@
 # Kopier husker opphavet (#1153, etappe 5 av #1148) — plan
 
+> **Merk (2026-12-17, #1140 etappe 4, 2.213.0–2.216.0):** det dette notatet sier om kursimporten, er endret. «Oppdater dette
+> kurset» skriver til kursets utkast, andres innhold som fila endrer blir en klon (ikke bytte med en publisert kopi, og originalen
+> arkiveres ikke), og `replaceExisting` finnes ikke lenger for kurs. Se `doc/design/PLAN_1140_E4.md`.
+
 Kartlagt i koden 28.11.2026 (2.194.0). Siste etappe i #1148.
 
 ## Kort fortalt

@@ -124,6 +124,9 @@ it if they agree:
 
 ## Delivering
 
+(A course adjusted from its export, sent with a token: [adjust-course.md](../workflows/adjust-course.md#delivering)
+says what to do instead — the author does not import a file you already sent.)
+
 Give the author the file named after `DELIVER`, and say:
 
 - **what was made:** the course's name, its sections and modules in order;
@@ -152,13 +155,17 @@ Where you can reach the author's installation and have an agent token, create th
 instead of handing over a file. Run production with `--package-out work/package.complete.json`
 (the package with every picture attached), then follow [api-flow.md](api-flow.md).
 
+A course **adjusted from its export** is not created again: with a token you send the produced
+file as an update of the course ([api-flow.md](api-flow.md#updating-a-course-that-exists)).
+
 ## Rules that hold in production
 
 - **Never publish.** No `…/publish` endpoint, no publish fields.
 - **Stop on an error.** Show the field path and fix the content. Never drop a field to get
   through.
 - **Never overwrite existing content.** No `mode: "replaceExisting"`. To add questions to a module
-  that exists, use the endpoint made for it ([api-flow.md](api-flow.md#adding-questions-to-an-existing-module)).
+  that exists, use the endpoint made for it ([api-flow.md](api-flow.md#adding-questions-to-an-existing-module));
+  to adjust a course, send its update file (`updateExisting`), which lays the changes ready for the author to publish.
 - **On a partial failure through the API:** stop at the failed step. Report per step — done,
   failed, skipped — with ids and links of what was created, the error, and the run id. Delete
   nothing.

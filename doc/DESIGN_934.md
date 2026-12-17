@@ -1,5 +1,9 @@
 # #934 — hovedversjon og mindre versjon for kurs og moduler
 
+> **Merk (2026-12-17, #1140 etappe 4, 2.213.0–2.216.0):** det dette notatet sier om kursimporten, er endret. «Oppdater dette
+> kurset» skriver til kursets utkast, andres innhold som fila endrer blir en klon (ikke bytte med en publisert kopi, og originalen
+> arkiveres ikke), og `replaceExisting` finnes ikke lenger for kurs. Se `doc/design/PLAN_1140_E4.md`.
+
 Status: **avklart med produkteier** 2026-11-01 (skissen godkjent). Skive 1 bygget i 2.127.0, skive 2 i 2.128.0, skive 3 i 2.129.0, 4a i 2.131.0, 4b i 2.132.0, 5a-1 i 2.133.0, 5a-2 i 2.134.0, 5a-3 i 2.135.0 og 5b i 2.136.0. Bryteren ble slått på i prod 2026-11-06, på 2.137.0: 108 beståtte sammenlignet, null avvik. E-posten om ny hovedversjon står av i prod til e-postutgaven (`COURSE_MAJOR_EMAIL_ENABLED`). Lenker i e-post er godkjent av compliance 2026-11-06 og bygget i 2.138.0, så det som står om «ingen lenker» under, er historikk.
 Skisse: https://claude.ai/artifact/AyQpYXMQSDHW8WL8YPe34n
 

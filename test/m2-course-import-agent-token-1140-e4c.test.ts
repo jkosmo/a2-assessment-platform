@@ -1,9 +1,12 @@
 import request from "supertest";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
 import { preBodyApiLimiter } from "../src/middleware/rateLimiting.js";
 import { withRevision } from "./support/courseRevision.js";
+import type { Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { sendCourseUpdate } from "../skills/a2-authoring-api/scripts/send-course-update.mjs";
 
 // #1140 etappe 4c (doc/design/PLAN_1140_E4.md, punkt 4): agent-tokenet får sende en kursfil til «Oppdater dette kurset»
 // (`POST /api/admin/content/courses/import` med `updateExisting` og `targetId`), og bare det. På et publisert kurs havner alt i
@@ -262,5 +265,111 @@ describe("#1140 etappe 4c: agent-tokenet oppdaterer et kurs med en kursfil", () 
     expect(response.body.error).toBe("import_skill_outdated");
     expect(await prisma.courseDraft.findUnique({ where: { courseId } })).toBeNull();
     expect(await prisma.moduleVersion.count({ where: { moduleId: m.moduleId } })).toBe(1);
+  });
+});
+
+// #1140 etappe 4d: skillets skript (`send-course-update.mjs`) sender fila selv, mot den ekte ruta. Det ene kallet det gjør, er
+// `updateExisting` med kursets id fra fila; alt annet enn 201 blir enten «gi forfatteren fila» eller en avvisning med årsak.
+describe("#1140 etappe 4d: skillet sender kursfila selv", () => {
+  let server: Server;
+  let baseUrl: string;
+  beforeAll(async () => {
+    server = await new Promise<Server>((resolve) => {
+      const instance = app.listen(0, () => resolve(instance));
+    });
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(async () => {
+    await new Promise((resolve) => server.close(resolve));
+  });
+
+  async function adjusted(name: string, publish = true) {
+    const owner = author(name);
+    const m = await publishedModule(owner);
+    const courseId = await courseWith(owner, m.moduleId, publish);
+    const file = await exportOf(owner, courseId);
+    setStem(file, m.moduleId, "Endret av skillet");
+    const token = await tokenFor(owner);
+    return { owner, m, courseId, file, token };
+  }
+
+  it("publisert kurs: SENT med utkastet, lenke og sum; kurset er urørt; sporet har tokenet og kjøringens id", async () => {
+    const { m, courseId, file, token } = await adjusted("skill-sendt");
+    const before = await courseState(courseId);
+    // Skillets stempel på fila, med kjøringens id: skriptet bruker den samme id-en i kallet.
+    file.provenance = { producer: "agent_authoring", tool: "a2-authoring-api", toolVersion: "9.9.9", agentRunId: "aar-skill-1" };
+
+    const result = await sendCourseUpdate({ baseUrl: `${baseUrl}/`, headers: token.bearer, envelope: file });
+    expect(result.outcome, show(result)).toBe("sent");
+    if (result.outcome !== "sent") return;
+    expect(result.runId).toBe("aar-skill-1");
+    expect(result.courseId).toBe(courseId);
+    expect(result.draft).toMatchObject({ id: expect.any(String), revision: 1 });
+    expect(result.summary).toMatchObject({ updatedModules: 1 });
+    expect(result.links?.course).toContain(courseId);
+    expect(await courseState(courseId)).toEqual(before);
+    expect(await activeVersionOf(m.moduleId)).toBe(m.v1);
+    expect((await auditMeta(courseId, "course_imported"))[0]).toMatchObject({ agentTokenId: token.id, agentRunId: "aar-skill-1", source: "agent_authoring" });
+
+    // Samme fil en gang til: avvist med årsak og råd, ingenting skrevet dobbelt.
+    const again = await sendCourseUpdate({ baseUrl, headers: token.bearer, envelope: file });
+    expect(again, show(again)).toMatchObject({ outcome: "refused", status: 409, code: "import_course_changed", advice: expect.stringContaining("fresh export") });
+    expect((await prisma.courseDraft.findUniqueOrThrow({ where: { courseId }, select: { revision: true } })).revision).toBe(1);
+    expect(await prisma.moduleVersion.count({ where: { moduleId: m.moduleId } })).toBe(2);
+  });
+
+  it("upublisert kurs: SENT uten utkast, og ingenting publiseres", async () => {
+    const { courseId, file, token } = await adjusted("skill-upublisert", false);
+    const result = await sendCourseUpdate({ baseUrl, headers: token.bearer, envelope: file });
+    expect(result, show(result)).toMatchObject({ outcome: "sent", draft: null });
+    expect((await courseState(courseId)).publishedAt).toBeNull();
+  });
+
+  it("gi forfatteren fila: tilbaketrukket token (401), andres kurs (403), eldre plattform (403 agent_token_scope) og ingen forbindelse", async () => {
+    const { courseId, file, token } = await adjusted("skill-fil");
+    const stranger = await tokenFor(author("skill-fremmed"));
+    const notOwner = await sendCourseUpdate({ baseUrl, headers: stranger.bearer, envelope: file });
+    expect(notOwner, show(notOwner)).toMatchObject({ outcome: "deliver_file", status: 403, reason: expect.stringContaining("not an owner") });
+
+    const older = await sendCourseUpdate({
+      baseUrl, headers: token.bearer, envelope: file,
+      fetchImpl: (async () => new Response(JSON.stringify({ error: "agent_token_scope", message: "no" }), { status: 403 })) as typeof fetch,
+    });
+    expect(older).toMatchObject({ outcome: "deliver_file", status: 403, code: "agent_token_scope", reason: expect.stringContaining("older platform") });
+
+    const offline = await sendCourseUpdate({ baseUrl, headers: token.bearer, envelope: file, fetchImpl: (async () => { throw new Error("getaddrinfo ENOTFOUND"); }) as typeof fetch });
+    expect(offline).toMatchObject({ outcome: "deliver_file", reason: expect.stringContaining("could not reach") });
+
+    // QA-porten: brutt forbindelse ETTER at kallet kan ha gått, eller en 5xx, er «vet ikke» — ikke «ingenting er endret».
+    const broken = await sendCourseUpdate({ baseUrl, headers: token.bearer, envelope: file, fetchImpl: (async () => { throw new Error("socket hang up"); }) as typeof fetch });
+    expect(broken).toMatchObject({ outcome: "unknown" });
+    const serverError = await sendCourseUpdate({ baseUrl, headers: token.bearer, envelope: file, fetchImpl: (async () => new Response("oops", { status: 502 })) as typeof fetch });
+    expect(serverError).toMatchObject({ outcome: "unknown", status: 502 });
+
+    const revoked = await request(app).post(`/api/admin/content/agent-authoring/tokens/${token.id}/revoke`).set(author("skill-fil"));
+    expect(revoked.status, show(revoked.body)).toBe(200);
+    const expired = await sendCourseUpdate({ baseUrl, headers: token.bearer, envelope: file });
+    expect(expired).toMatchObject({ outcome: "deliver_file", status: 401 });
+    expect(await prisma.courseDraft.findUnique({ where: { courseId } })).toBeNull();
+  });
+
+  it("kallet er alltid `updateExisting` med kursets id fra fila, og aldri en publish-adresse; en fil uten kurs-id sendes ikke", async () => {
+    const { courseId, file, token } = await adjusted("skill-kall");
+    const calls: Array<{ url: string; method: string; body: any }> = [];
+    const spy = (async (url: string, init: RequestInit) => {
+      calls.push({ url: String(url), method: String(init.method), body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ courseId, draft: { id: "d", revision: 1 } }), { status: 201 });
+    }) as unknown as typeof fetch;
+    await sendCourseUpdate({ baseUrl: "https://example.invalid", headers: token.bearer, envelope: file, runId: "run-x", fetchImpl: spy });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://example.invalid/api/admin/content/courses/import");
+    expect(calls[0].method).toBe("POST");
+    expect(calls[0].body).toMatchObject({ mode: "updateExisting", targetId: courseId, agentRunId: "run-x" });
+    expect(calls[0].url).not.toContain("publish");
+
+    const fresh = JSON.parse(JSON.stringify(file));
+    delete fresh.course.course.origin;
+    await expect(sendCourseUpdate({ baseUrl, headers: token.bearer, envelope: fresh, fetchImpl: spy })).rejects.toThrow(/not an update file/);
+    expect(calls).toHaveLength(1);
   });
 });

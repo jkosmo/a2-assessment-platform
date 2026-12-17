@@ -1,5 +1,9 @@
 # Design #1095 — Justere et publisert kurs: eksport med identiteter, skill som justerer, reimport som oppdaterer
 
+> **Merk (2026-12-17, #1140 etappe 4, 2.213.0–2.216.0):** det dette notatet sier om kursimporten, er endret. «Oppdater dette
+> kurset» skriver til kursets utkast, andres innhold som fila endrer blir en klon (ikke bytte med en publisert kopi, og originalen
+> arkiveres ikke), og `replaceExisting` finnes ikke lenger for kurs. Se `doc/design/PLAN_1140_E4.md`.
+
 Produkteier, 2026-10-12: «Vi trenger funksjonalitet for dette. Strømlinjeformet eksport, med
 reimport etter justering. Skillet må da også understøtte at dette er justeringer og ikke en full
 omskriving.»

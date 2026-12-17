@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { readAuth, stageBaseUrl } from "./stageAuth.js";
 import { vent } from "./pace.js";
 import { arkiverKurs } from "./arkiver.js";
+import { sendCourseUpdate } from "../../skills/a2-authoring-api/scripts/send-course-update.mjs";
 
 // #1140 etappe 4c (2.215.0) mot stage, med ekte API:
 //   - et agent-token (`aat_…`) utstedt av testkontoen sender en kursfil med `updateExisting` til et publisert kurs: fila havner i
@@ -124,10 +125,17 @@ test.describe("#1140 etappe 4c — agent-tokenet oppdaterer et kurs med en kursf
     expect((await api("GET", `/api/admin/content/courses/${courseId}/draft`)).status).toBe(404);
 
     // Den ene veien som er åpen: fila går til utkastet, og kurset er som før.
-    const inn = await agent("POST", "/api/admin/content/courses/import", { payload: fil, mode: "updateExisting", targetId: courseId, agentRunId: `stage-2215-${stempel}` });
-    expect(inn.status, inn.tekst.slice(0, 400)).toBe(201);
-    expect(inn.json.draft).toMatchObject({ revision: 1 });
-    expect(inn.json.summary).toMatchObject({ updatedSections: 1, clonedIds: [] });
+    // 2.216.0 (4d): sendt med skillets eget skript, slik skillet gjør det.
+    await vent();
+    const inn = await sendCourseUpdate({ baseUrl: BASE, headers: agentHoder, envelope: fil, runId: `stage-2215-${stempel}` });
+    expect(inn.outcome, JSON.stringify({ ...inn }).slice(0, 400)).toBe("sent");
+    if (inn.outcome !== "sent") return;
+    expect(inn.draft).toMatchObject({ revision: 1 });
+    expect(inn.summary).toMatchObject({ updatedSections: 1, clonedIds: [] });
+    // Samme fil en gang til: avvist med årsak, ingenting skrevet dobbelt.
+    await vent();
+    const igjen = await sendCourseUpdate({ baseUrl: BASE, headers: agentHoder, envelope: fil });
+    expect(igjen).toMatchObject({ outcome: "refused", code: "import_course_changed" });
     expect(await publisert(courseId)).toEqual(før);
     const utkast = await api("GET", `/api/admin/content/courses/${courseId}/draft`);
     expect(utkast.status, utkast.tekst.slice(0, 300)).toBe(200);
@@ -136,7 +144,8 @@ test.describe("#1140 etappe 4c — agent-tokenet oppdaterer et kurs med en kursf
 
     // Trukket tilbake: tokenet virker ikke lenger.
     expect((await api("POST", `/api/admin/content/agent-authoring/tokens/${utstedt.json.id}/revoke`)).status).toBe(200);
-    const etter = await agent("POST", "/api/admin/content/courses/import", { payload: fil, mode: "updateExisting", targetId: courseId });
-    expect(etter.status).toBe(401);
+    await vent();
+    const etter = await sendCourseUpdate({ baseUrl: BASE, headers: agentHoder, envelope: fil });
+    expect(etter).toMatchObject({ outcome: "deliver_file", status: 401 });
   });
 });

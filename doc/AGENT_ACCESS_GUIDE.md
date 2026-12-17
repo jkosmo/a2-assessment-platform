@@ -10,9 +10,9 @@ opprette kurs, moduler og læringsseksjoner **som utkast** direkte i plattformen
 samtale du har med den. Agenten kan aldri publisere eller slette noe: tokenet er
 begrenset til å lage utkast, og alt den lager må du selv gjennomgå og publisere i admin-UI.
 
-**Fra 2.215.0** tillater plattformen at et token også sender en kursfil for å **oppdatere et
-kurs du eier** («juster kurset»). Skillet tar dette i bruk i en senere utgave; til da gir agenten
-deg fila, og du laster den opp selv i portalen som før. I et publisert kurs havner alt i **kursets utkast**: deltakerne ser ingenting
+**Fra 2.215.0** kan agenten også sende en kursfil for å **oppdatere et kurs du eier** («juster
+kurset»). Skillet gjør det selv fra utgave 2.216.0 når du har gitt det et token; uten token, eller
+med en eldre utgave, gir agenten deg fila, og du laster den opp i portalen som før. I et publisert kurs havner alt i **kursets utkast**: deltakerne ser ingenting
 før du selv trykker «Publiser» i kurset. Moduler og seksjoner du eier, får en ny, upublisert
 versjon; det andre eier, blir en kopi i utkastet, og originalen røres ikke. Vil du ikke ha
 endringene, trykker du «Forkast utkast». I et kurs som ikke er publisert, skrives endringene rett i

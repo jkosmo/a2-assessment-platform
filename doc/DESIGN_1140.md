@@ -93,6 +93,10 @@ kode, hovedversjonene kurset tar i bruk settes, og kursets versjon avgjøres **�
 
 ### 6. Innhold forfatteren ikke eier
 
+> **Erstattet 2026-12-12 (produkteier, `PLAN_1140_E4.md` avgjørelse 1; bygget i 2.214.0):** andres modul eller seksjon som kursfila
+> endrer, **klones**. Klonen eies av kursets eiere og går ut som 1.0 med kursets «Publiser»; originalen røres ikke, og det
+> deltakerne har gjort i originalen, følger ikke med. Teksten under er det opprinnelige forslaget, beholdt for historikken.
+
 Løsningen på spørsmål 3: den som eier et kurs, kan lage en **ny hovedversjon** av en modul som ligger i kurset, også når noen
 andre eier modulen. Den tas bare i bruk av dette kurset. Modulens eier og eierne av andre kurs med modulen får beskjed, og kan
 ta den i bruk. Ingen kopi, og beståtte følger modulen.
@@ -104,6 +108,9 @@ Mindre versjoner av andres moduler kan kurseieren ikke publisere: de ville endre
 `updateExisting` skriver til kursets utkast, fra portalen (avgjort) og fra skillet med agent-tokenet. Endret innhold blir
 utkast til ny versjon av modulen eller seksjonen; nye moduler legges inn i utkastet på riktig plass. Tokenet når aldri
 publisering.
+
+**Bygget** (`PLAN_1140_E4.md`): eksporten 2.213.0 (4a), importen til utkastet og klonene 2.214.0 (4b), tokenet 2.215.0 (4c), og
+skillet som sender fila selv 2.216.0 (4d, `scripts/send-course-update.mjs`).
 
 ### 8. Seksjoner
 

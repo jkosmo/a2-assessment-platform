@@ -81,6 +81,10 @@ etterpå, så får du tilbud om å fylle inn.
 - **Du laster opp en kursfil («Oppdater dette kurset»).** Fra 2.214.0 legges alt fra fila i kursets utkast: navn, beskrivelse,
   rekkefølge, nye elementer og det som er tatt ut. Deltakerne ser ingenting av det før du trykker «Publiser». Har kurset alt et
   utkast, går fila inn i det samme utkastet.
+- **KI-agenten sender fila selv (fra 2.216.0).** Har du gitt agenten et tilgangstoken (Profil → «Agent-tilgang»), sender den
+  fila når endringene er ferdige, og gir deg lenken til kurset. Resultatet er det samme som når du laster opp: alt ligger i
+  kursets utkast til du trykker «Publiser». Da skal du ikke laste opp fila i tillegg; den ville blitt avvist som utdatert.
+  Uten token gir agenten deg fila som før. Se `doc/AGENT_ACCESS_GUIDE.md`.
 - **«Kurset er endret etter at fila ble eksportert …».** Fila må være eksportert fra kurset slik det står nå (fra utkastet, når
   kurset har et). Har du eller andre lagret, publisert eller forkastet etter eksporten, avvises fila, og ingenting er endret.
   Eksporter kurset på nytt, og legg den nye fila inn i chatten du bruker til å oppdatere kurset.

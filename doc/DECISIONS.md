@@ -1676,7 +1676,7 @@ Valg i byggingen der et annet ville vært like forsvarlig (`doc/design/PLAN_1140
   publiseringen av utkastet måtte avgjøre hvem som vinner. Nå avvises den andre skriveren, og forfatteren publiserer eller
   forkaster først.
 - **Med bryteren på kan et publisert kurs ikke lagres direkte, heller ikke uten utkast.** Ellers kunne en fane fra før
-  utrullingen gå utenom utkastet. Kursimporten er unntatt til etappe 4, der den får skrive til utkastet.
+  utrullingen gå utenom utkastet. Kursimporten var unntatt til etappe 4; fra 2.214.0 skriver den til utkastet («Oppdater dette kurset»), og unntaket er borte.
 - **Utkastet lagrer det skjemaet sendte, ikke en kopi av hele kurset.** Et felt som ikke er sendt, betyr «som publisert»,
   slik `PUT …/content` tolker det. Følgen: endres det feltet i den publiserte utgaven mens utkastet finnes, følger utkastet
   med. Låsen stenger for skjemaet, API-et og importen. To veier går utenom den: sletting av et tema (kurset mister det) og

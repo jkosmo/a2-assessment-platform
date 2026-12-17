@@ -1461,7 +1461,7 @@ vei ingen har tenkt på. En fiks som legger varsling inn i en av handlingene, er
 | Nytt medlem i en klasse (UI, API, brukerfila fra klassesiden) | `classService.addMember` → `classRepository.addMember` |
 | Kurs tildelt en klasse | `assignCourseToClass` → `classRepository.assignCourseToClass` |
 | «Publiser kurs», uten og med elementene | `publishCourseChecked` / `publishCourseCascade` → `courseCommands.publishCourse` |
-| Import med `replaceExisting` av et kurs som er publisert i fila | `contentImportService.importCourseFromEnvelope` → `publishCourse` |
+| (Fjernet 2.214.0: import med `replaceExisting` av et kurs. `updateExisting` publiserer aldri) | — |
 | Arkivert klasse gjenopprettet (bare par uten rad: kurs publisert mens klassen var arkivert) | `classRepository.restoreClass` |
 | Person som hadde sluttet, blir aktiv igjen (Entra-synk, synk-delta, brukerfila) | `User.activeStatus`; følger av regelen |
 
@@ -1577,7 +1577,7 @@ sted, i `claimCourseRevision` (courseVersioning.ts), som alle disse går gjennom
 | `PUT /:courseId/content` | `updateCourse` med `items` |
 | `PUT /:courseId/items` | `setCourseItems` |
 | `PUT /:courseId/modules` | `setCourseModules` |
-| Kursimport (`replaceExisting`, `updateExisting`) | `setCourseItems` uten teller (en fil i gammelt format uten `items`: `setCourseModules`). Ingen egen sjekk: importens ene transaksjon rulles tilbake, og den fjerner bildene den lastet opp |
+| Kursimport (`updateExisting` på et UPUBLISERT kurs; et publisert kurs skrives til utkastet fra 2.214.0, og `replaceExisting` er fjernet) | `setCourseItems` uten teller (en fil i gammelt format uten `items`: `setCourseModules`). Ingen egen sjekk: importens ene transaksjon rulles tilbake, og den fjerner bildene den lastet opp |
 
 Uten utkast virker alle fem som før. Kursbyggeren bruker dem bare for et kurs som ikke er publisert; et publisert kurs
 lagrer den til utkastet. Fordi alt som øker kursets teller, går gjennom låsen, bygger utkastet alltid på den publiserte
@@ -2065,7 +2065,7 @@ er latt stå og gjelder bare rader opprettet utenom (testfiksturer).
 | «Nytt kurs» i kursbyggeren | `saveCourse` (admin-content-courses.js) → `POST /courses` | skjemaet står på «Begrenset» og sender det |
 | Agent-API-et (skillen, agent-token) | `POST /courses` (`agentTokenScope.ts`) | utelatt → `createCourse` → begrenset |
 | «Importer som nytt kurs» | `POST /courses/import` `createNew` → `importCourseFromEnvelope` → `createCourse` | eksporten bærer ingen synlighet → begrenset |
-| «Oppdater dette kurset» / `replaceExisting` | samme rute | eksisterende kurs, synligheten røres ikke |
+| «Oppdater dette kurset» (`updateExisting`; `replaceExisting` er fjernet for kurs fra 2.214.0) | samme rute | eksisterende kurs, synligheten røres ikke |
 | Kopi av (opphav) | `copiedFromId` (Module, CourseSection, Course), satt bare i `createModule`/`createSection`/`createCourse` via `resolveCopiedFrom` (#1153, 2.195.0) | Listene (kurs, modul, seksjon: `copiedFrom`, `copyCount`, `copyListNoteHtml`) og hodet (`copiedFrom`, `copies`, `copyHeaderNoteHtml` via `titleNote` i form-page.js). Guard: `test/copied-from-writer-guard.test.js`, `test/m2-content-copied-from-1153.test.ts`, `test/e2e/copied-from-1153.spec.ts` |
 | Døp om kurs | `PATCH /courses/:courseId/title` → `renameCourse` (courseDraft.ts; #1169 skive 4c, 2.192.0): publisert → utkastet, ellers kurset, under én lås | Bare kurslista («Mer» → Døp om, `omdopKursIRad`); i kursets hode endres navnet i skjemaet. Lista bærer `draftTitle`. Guard: `test/m2-course-rename-1169.test.ts`, `test/e2e/course-rename-1169.spec.ts` |
 | Dupliser kurs | `POST /courses/:courseId/duplicate` → `duplicateCourse` (courseCommands.ts): `createCourse` + `setCourseItems` i én transaksjon (#1169, 2.191.0) | Kurslista og kursets hode («Mer» → Dupliser, `duplicateCourseInAdmin`); de samme modulene og seksjonene, ikke kopier. Guard: `test/m2-course-duplicate-1169.test.ts`, `test/e2e/header-duplicate-archive-1169.spec.ts` |
@@ -2123,7 +2123,7 @@ tittelen deltakerne ser (fra den publiserte versjonen); `CourseSection.title` er
 | Redigererens lagring | `PUT /sections/:id` → `saveSection` → `writeSectionDraft` | `expectedVersionNo` + `expectedTitle`, påkrevd |
 | «Døp om» og «Oversett det som mangler» i lista | `PATCH /sections/:id/title` → `updateSectionTitle` → `writeSectionDraft` | `expectedVersionNo` påkrevd (2.168.0), `expectedTitle` valgfri |
 | Ny seksjon | `POST /sections` → `createSection` (v1; **publisert** uten `draft: true` — API-ets standard, fikstur og import) | — |
-| Import: ny versjon på en seksjon som finnes | `appendInactiveSectionVersion` (frittstående «Erstatt fra fil», «Oppdater dette kurset», kopiens v2) | kursimportens plan (`courseUpdateBasis`) |
+| Import: ny versjon på en seksjon som finnes | `appendInactiveSectionVersion` (frittstående «Erstatt fra fil», «Oppdater dette kurset»; «kopiens v2» er borte fra 2.214.0, en klon lages som nytt element) | kursimportens plan (`courseUpdateBasis`) |
 | Import som nytt kurs med `publishedVersion` | `persistStagedSection`: v1 = det publiserte, v2 = utkastet | — |
 
 **Det eneste som gjør en versjon synlig:** `publishSection` (seksjonens «Publiser», lista, kurskaskaden, «Publiser nye
