@@ -26,13 +26,12 @@ import { adminContentRepository, createAdminContentRepository, createAdminConten
 import type { DbTransactionClient } from "../../db/transaction.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import { prisma } from "../../db/prisma.js";
-import { courseRepository, createCourseRepository } from "../course/courseRepository.js";
-import { findSectionReadCredit } from "../course/sectionReadCredit.js";
-import { createCourse, setCourseModules, setCourseItems, publishCourse, type CourseItemInput } from "../course/courseCommands.js";
-import { findActiveUsesOfItems } from "../course/contentLifecycle.js";
-import { applyCourseVersionChange, NO_SECTION_SNAPSHOT, renameSectionInVersionSnapshots, sameLocalizedText, type CourseVersionChoice, type CourseVersionRequest } from "../course/courseVersioning.js";
+import { createCourseRepository } from "../course/courseRepository.js";
+import { createCourse, setCourseModules, setCourseItems, publishCourse, assertCourseItemsUsable, assertCourseItemMajorsAllowed, type CourseItemInput } from "../course/courseCommands.js";
+import { courseTextGateIssues } from "../course/courseTextGate.js";
+import { applyCourseVersionChange, NO_SECTION_SNAPSHOT, sameLocalizedText, type CourseVersionChoice, type CourseVersionRequest } from "../course/courseVersioning.js";
 import { randomUUID } from "node:crypto";
-import { createSection, evaluateSectionTranslationGate } from "../course/sectionCommands.js";
+import { createSection, nextSectionVersionNo } from "../course/sectionCommands.js";
 import { moduleExportPayloadSchema, sectionExportPayloadSchema } from "./adminContentSchemas.js";
 import { stageSectionAssets, reclaimAssetBlobs, type StagedSectionAsset } from "../course/assetCommands.js";
 import { AppError, ConflictError, DomainRuleError, ForbiddenError, ValidationError } from "../../errors/AppError.js";
@@ -43,6 +42,16 @@ import { recordAuditEvent } from "../../services/auditService.js";
 import type { AuditAction, AuditEntityType } from "../../observability/auditEvents.js";
 import { evaluateModulePublishGate } from "./modulePublishGate.js";
 import { planCourseUpdate, type CourseUpdatePlan } from "./courseUpdatePlan.js";
+import { findCourseModuleExportVersions } from "./courseModuleExportVersions.js";
+import {
+  courseDraftPayloadSchema,
+  courseHasLeftoverDraftError,
+  findCourseDraft,
+  readCourseDraftPayload,
+  saveCourseDraftLocked,
+  type CourseDraftPayload,
+} from "../course/courseDraft.js";
+import { addContentOwner, listContentOwnerUserIds } from "../content/contentOwnershipService.js";
 import {
   auditActions,
   auditEntityTypes,
@@ -66,19 +75,16 @@ export interface CourseUpdateSummary {
   createdModules: number;
   removedSections: number;
   removedModules: number;
-  /** #1095: nye moduler som ble opprettet som utkast men IKKE lagt inn, fordi kurset er publisert. */
-  unplacedModuleIds: string[];
   /**
-   * #1095 (produkteier 2026-10-12): elementer fila oppdaterte som forfatteren ikke eide, er BYTTET UT
-   * med forfatterens egne kopier. `oldArchived`: det gamle ble arkivert (ingen andre kurs brukte det).
+   * #1140 etappe 4b (produkteier 2026-12-12, avgjørelse 1): elementer fila endret som forfatteren ikke eier, er KLONET. Klonen har
+   * filas innhold, er upublisert, eies av kursets eiere, og står i lista der originalen sto. Originalen er urørt.
    */
-  replacedUnownedIds: Array<{ type: "SECTION" | "MODULE"; oldId: string; newId: string; oldArchived: boolean }>;
+  clonedIds: Array<{ type: "SECTION" | "MODULE"; originalId: string; cloneId: string }>;
   /**
-   * #1095: elementer forfatteren ikke eier som står som de er: fila endret dem ikke (`unchanged` —
-   * et bytte ville nullstilt deltakernes fullføring for ingenting), eller den levende versjonen
-   * passerer ikke dagens publiseringsport, så en kopi kunne ikke tatt plassen (`not_publishable`).
+   * #1095: elementer forfatteren ikke eier som står som de er fordi fila ikke endret dem (`unchanged`). En klon ville
+   * nullstilt deltakernes fullføring for ingenting.
    */
-  keptUnownedIds: Array<{ type: "SECTION" | "MODULE"; id: string; reason: "unchanged" | "not_publishable" }>;
+  keptUnownedIds: Array<{ type: "SECTION" | "MODULE"; id: string; reason: "unchanged" }>;
   /**
    * #1095 fase B: forfatterens egne elementer som fila ikke endret (samme innhold som plattformens
    * nyeste versjon). De får ingen ny versjon — skillet leverer hele kurset ordrett, og en liten
@@ -202,7 +208,8 @@ async function persistStagedSection(
   // it read towards their certificate.
   //
   // The gate state is returned now, exactly as `importModulePayload` already does for modules.
-  options?: { draft?: boolean; agent?: AgentAuthoringContext },
+  // #1153: seksjonen dette er en kopi av (bare der regelen sier det; se `resolveCopiedFrom`).
+  options?: { draft?: boolean; agent?: AgentAuthoringContext; copiedFromId?: string | null },
 ): Promise<{ sectionId: string; heldBackByTranslationGate: boolean }> {
   // #1163: bar fila et utkast over den publiserte versjonen, og seksjonen skal publiseres (kursimporten «nytt kurs»), blir den
   // publiserte versjonen v1 (aktiv, gjennom porten som før) og utkastet v2, upublisert over. Uten dette ville utkastet gått rett
@@ -216,6 +223,7 @@ async function persistStagedSection(
       actorId,
       draft: options?.draft,
       agent: options?.agent,
+      copiedFromId: options?.copiedFromId,
     },
     tx,
   );
@@ -230,6 +238,18 @@ async function persistStagedSection(
     await tx.sectionAsset.create({ data: { id: asset.id, sectionId: staged.sectionId, ...asset.rowData } });
   }
   return { sectionId: staged.sectionId, heldBackByTranslationGate: created.heldBackByTranslationGate };
+}
+
+/**
+ * #1177 skive 2: det «Oppdater kurs» sammenligner for forfatterens egen modul: versjonen og teksten i den. `file` avgjør om
+ * beskrivelsen er med: mangler den i fila, er den ikke en endring.
+ */
+function moduleUpdateComparable(payload: ModuleExportPayload, file: ModuleExportPayload) {
+  return {
+    activeVersion: payload.activeVersion,
+    title: payload.module.title,
+    ...(file.module.description === undefined ? {} : { description: payload.module.description ?? null }),
+  };
 }
 
 function serializeLocalized(value: LocalizedText | null | undefined): string | undefined {
@@ -311,6 +331,8 @@ async function importModulePayload(
     // satt. Brukes av in-app dupliseringen — kopien skal alltid være utkast inntil
     // forfatter eksplisitt publiserer. Default true bevarer fil-import-flytens atferd.
     autoPublish?: boolean;
+    // #1153: modulen dette er en kopi av. Brukes bare når en ny modul lages (`createNew`), aldri for `replaceExisting`.
+    copiedFromId?: string | null;
   },
   // #796: the whole module graph is built on this single transaction client, so a failure partway
   // through rolls back every row (no standalone module / partial versions / missing audit).
@@ -339,6 +361,7 @@ async function importModulePayload(
         ? serializeLocalized(payload.module.certificationLevel as LocalizedText)
         : undefined,
       actorId: options.actorId,
+      copiedFromId: options.copiedFromId,
     }, tx);
     moduleId = newModule.id;
   }
@@ -388,8 +411,18 @@ async function importModulePayload(
           }),
         }, tx);
 
+  // #1177: `module.title` i fila er tittelen i den eksporterte versjonen. `replaceExisting` tar den inn i den nye versjonen
+  // (modulens arbeidstittel endres ikke her). En fil uten beskrivelse lar den nyeste versjonens stå.
+  const fileDescription = serializeLocalized(payload.module.description);
+  const keptDescription = fileDescription === undefined && options.mode === "replaceExisting"
+    ? (await createAdminContentRepository(tx).findNewestModuleText(moduleId))?.description ?? null
+    : null;
   const moduleVersion = await createModuleVersion({
     moduleId,
+    text: {
+      title: serializeRequired(payload.module.title),
+      description: fileDescription ?? keptDescription,
+    },
     assessmentMode: payload.activeVersion.assessmentMode,
     taskText: isMcqOnly || !payload.activeVersion.taskText
       ? undefined
@@ -408,6 +441,14 @@ async function importModulePayload(
       ? JSON.stringify(payload.activeVersion.assessmentPolicy)
       : undefined,
   }, tx);
+  // #1177 skive 3 (gjennomgangen): `replaceExisting` («Oppdater kurs», «Erstatt fra fil») gir arbeidstittelen og -beskrivelsen
+  // fila sin tekst, som gjenopprettingen gjør. Ellers ville neste lagring uten tittelendring skrevet den gamle tittelen inn i et nytt
+  // utkast, og neste publisering gitt deltakerne det gamle navnet tilbake.
+  if (options.mode === "replaceExisting") {
+    const writer = createAdminContentWriter(tx);
+    await writer.updateModuleTitle(moduleId, serializeRequired(payload.module.title));
+    await writer.updateModuleDetails(moduleId, { description: fileDescription ?? keptDescription });
+  }
 
   // If the source had this module published (audit.publishedAt set), auto-
   // publish the imported version too. Matches the user's design choice for
@@ -465,6 +506,9 @@ export async function importModuleFromEnvelope(
     autoPublish?: boolean;
     // AA-5 (#653): agent-orchestrated imports carry a trace in the audit metadata.
     agent?: AgentAuthoringContext;
+    // #1153: kalleren er et agent-token (`request.context.agentToken`). Da kobles ingen kopi: agenten lager nytt innhold. Ikke
+    // `agent` over, som er revisjonsloggens spor og sendes for alle.
+    viaAgentToken?: boolean;
   },
 ): Promise<{ moduleId: string; moduleVersionId: string; heldBackByTranslationGate: boolean; published: boolean }> {
   // #995: returtypen strupte flagget som faktisk ble returnert i runtime (den eksisterende
@@ -481,7 +525,9 @@ export async function importModuleFromEnvelope(
   // #934 skive 4a: innholdslåsen er det første transaksjonen gjør.
   return runContentWrite(
     async (tx) => {
-      const result = await importModulePayload(moduleEnvelope, options, tx);
+      // #1153: «Dupliser» og en fil fra denne installasjonen kobler kopien til originalen. Ikke en agent (den lager nytt innhold).
+      const copiedFromId = options.mode === "createNew" && !options.viaAgentToken ? envelope.origin?.moduleId ?? null : null;
+      const result = await importModulePayload(moduleEnvelope, { ...options, copiedFromId }, tx);
       await recordAuditEvent(
         {
           entityType: auditEntityTypes.module,
@@ -531,11 +577,8 @@ async function appendInactiveSectionVersion(
 ): Promise<{ sectionVersionId: string; versionNo: number }> {
   // #1151: en arkivert seksjon får ingen ny versjon, verken fra seksjonsimporten eller fra kursets «Oppdater dette kurset».
   await assertNotArchived(tx, { type: "SECTION", id: targetSectionId });
-  const last = await tx.courseSectionVersion.findFirst({
-    where: { sectionId: targetSectionId },
-    orderBy: { versionNo: "desc" },
-    select: { versionNo: true },
-  });
+  // #1179: neste nummer fra den felles funksjonen, så et forkastet nummer aldri brukes på nytt.
+  const nextVersionNo = await nextSectionVersionNo(tx, targetSectionId);
   await tx.courseSection.update({
     where: { id: targetSectionId },
     data: { title: staged.title, updatedAt: new Date() },
@@ -543,7 +586,7 @@ async function appendInactiveSectionVersion(
   const created = await tx.courseSectionVersion.create({
     data: {
       sectionId: targetSectionId,
-      versionNo: (last?.versionNo ?? 0) + 1,
+      versionNo: nextVersionNo,
       title: staged.title,
       bodyMarkdown: staged.bodyMarkdown,
       publishedBy: null,
@@ -558,28 +601,93 @@ async function appendInactiveSectionVersion(
 }
 
 /**
- * #934 skive 4a: det en «Oppdater dette kurset»-plan bygger på, som én tekst: kursets elementer i rekkefølge, om
- * kurset er publisert, kursets teller (`contentRevision`), og for hvert element planen oppdaterer, den aktive og den nyeste versjonen. Planen regnes
+ * #1140 etappe 4b: det «Oppdater dette kurset» bygger på. Har et publisert kurs et utkast, er det utkastets liste og felt (fila er
+ * eksportert derfra, 4a); ellers kursets. `discussionsEnabled` og «Ta i bruk» (`shownMajor`) per element står her og ikke i fila,
+ * og hentes herfra etter id når den nye lista bygges.
+ */
+type CourseUpdateGround = {
+  course: { publishedAt: Date | null; contentRevision: number } | null;
+  draft: { id: string; revision: number; payload: CourseDraftPayload } | null;
+  items: CourseItemInput[];
+};
+
+async function readCourseUpdateGround(reader: DbTransactionClient | typeof prisma, courseId: string): Promise<CourseUpdateGround> {
+  // Kurset leses FØR utkastet og elementene: kommer en lagring mellom, er telleren den gamle, og importen avvises etter låsen.
+  const course = await reader.course.findUnique({ where: { id: courseId }, select: { publishedAt: true, contentRevision: true } });
+  const draftRow = await findCourseDraft(reader, courseId);
+  if (draftRow) {
+    const payload = readCourseDraftPayload(draftRow);
+    return { course, draft: { id: draftRow.id, revision: draftRow.revision, payload }, items: payload.items };
+  }
+  const rows = await createCourseRepository(reader).findAllCourseItems(courseId);
+  const items: CourseItemInput[] = [];
+  for (const row of rows) {
+    if (row.itemType === "SECTION" && row.section) {
+      items.push({ type: "SECTION", sectionId: row.section.id, discussionsEnabled: row.discussionsEnabled });
+    } else if (row.itemType === "MODULE") {
+      const moduleId = row.moduleId ?? row.module?.id;
+      if (moduleId) items.push({ type: "MODULE", moduleId, discussionsEnabled: row.discussionsEnabled });
+    }
+  }
+  return { course, draft: null, items };
+}
+
+/**
+ * #1140 etappe 4b (produkteier 2026-12-12, avgjørelse 2): fila må være laget fra kursets nåværende utkast, eller fra kurset når det
+ * ikke har utkast. Ellers avvises den, og ingenting skrives. Et upublisert kurs med en fil uten de nye feltene (fra før 4a, eller
+ * fra et eldre skill) går som før: der skriver importen rett i kurset, og planens grunnlag sjekkes under låsen.
+ */
+function assertFileMadeFromCurrentEdition(
+  courseId: string,
+  origin: { contentRevision?: number; draft?: { id: string; revision: number } | null } | undefined,
+  provenance: { producer: string } | undefined,
+  ground: CourseUpdateGround,
+): void {
+  const carriesEdition = origin?.contentRevision !== undefined && origin.draft !== undefined;
+  if (!carriesEdition) {
+    if (ground.course?.publishedAt == null) return;
+    if (provenance?.producer === "agent_authoring") {
+      throw new ConflictError(
+        "import_skill_outdated",
+        "The file was made with an older edition of the skill, which leaves out what the platform needs to update the course safely. Nothing was imported. Get the newest edition of the skill, export the course again and put the new file into the chat you are using to update the course.",
+        { courseId },
+      );
+    }
+    throw courseChangedSinceExportError(courseId);
+  }
+  const same = ground.draft
+    ? origin!.draft?.id === ground.draft.id && origin!.draft.revision === ground.draft.revision
+    : origin!.draft === null && origin!.contentRevision === ground.course?.contentRevision;
+  if (!same) throw courseChangedSinceExportError(courseId);
+}
+
+function courseChangedSinceExportError(courseId: string): ConflictError {
+  return new ConflictError(
+    "import_course_changed",
+    "The course has changed since this file was exported, so nothing was imported. Export the course again and put the new file into the chat you are using to update the course.",
+    { courseId },
+  );
+}
+
+/**
+ * #934 skive 4a: det en «Oppdater dette kurset»-plan bygger på, som én tekst: grunnlagets elementer i rekkefølge (med bryterne per
+ * element), om kurset er publisert, kursets teller (`contentRevision`), utkastet (id og teller, #1140 4b), og for hvert element
+ * planen oppdaterer, den aktive og den nyeste versjonen. Planen regnes
  * ut før innholdslåsen; inne i transaksjonen regnes dette ut på nytt, og er det endret, avvises importen (409).
  * Ellers kunne planen for eksempel lagt en ny versjon oppå en versjon noen publiserte i mellomtiden, eller tatt ut
  * et element som nettopp ble lagt inn.
  */
 async function courseUpdateBasis(
   reader: DbTransactionClient | typeof prisma,
-  courseId: string,
   plan: CourseUpdatePlan,
   // Det planen faktisk er regnet ut fra (QA-porten 2.131.0, runde 3). Leses grunnlaget på nytt etter planen, kan det
   // vise en lagring planen ikke så, og sammenligningen etter låsen slipper den utdaterte planen gjennom.
-  seen?: {
-    course: { publishedAt: Date | null; contentRevision: number } | null;
-    items: Array<{ itemType: string; moduleId: string | null; sectionId: string | null }>;
-  },
+  ground: CourseUpdateGround,
 ): Promise<string> {
   // Telleren er med (QA-porten 2.131.0, runde 2): en lagring fra kursskjemaet som bare endret navn, innstillinger
   // eller diskusjonsbryteren per element, endrer verken elementene eller versjonene — men importen ville skrevet
   // over den. Telleren øker ved hver lagring, så den fanger alle.
-  const course = seen ? seen.course : await reader.course.findUnique({ where: { id: courseId }, select: { publishedAt: true, contentRevision: true } });
-  const items = seen ? seen.items : await createCourseRepository(reader).findAllCourseItems(courseId);
+  const course = ground.course;
   const entries: string[] = [];
   for (const entry of plan.entries) {
     if (entry.action !== "update") continue;
@@ -596,7 +704,8 @@ async function courseUpdateBasis(
   return JSON.stringify({
     published: course?.publishedAt != null,
     revision: course?.contentRevision ?? null,
-    items: items.map((item) => `${item.itemType}:${item.moduleId ?? item.sectionId}`),
+    draft: ground.draft ? `${ground.draft.id}:${ground.draft.revision}` : null,
+    items: ground.items.map((item) => `${item.type}:${item.type === "MODULE" ? item.moduleId : item.sectionId}:${item.discussionsEnabled !== false}:${item.type === "MODULE" ? item.shownMajor ?? "-" : "-"}`),
     entries,
   });
 }
@@ -608,6 +717,8 @@ export async function importSectionFromEnvelope(
     mode: ImportMode;
     targetSectionId?: string;
     agent?: AgentAuthoringContext;
+    // #1153: kalleren er et agent-token; da kobles ingen kopi (som modulimporten).
+    viaAgentToken?: boolean;
     // #937: sann når konvolutten ble laget av OSS rundt et fragment forfatteren lastet opp, ikke av
     // eksportøren. Da er `exportedAt` importtidspunktet — ikke et eksporttidspunkt.
     envelopeSynthesized?: boolean;
@@ -658,6 +769,8 @@ export async function importSectionFromEnvelope(
           ({ sectionId } = await persistStagedSection(tx, staged, options.actorId, {
             draft: true,
             agent: options.agent,
+            // #1153: som modulimporten — `origin` fra fila, bare for en ny seksjon, ikke med agent-token.
+            copiedFromId: options.viaAgentToken ? null : envelope.origin?.sectionId ?? null,
           }));
         }
 
@@ -721,12 +834,16 @@ export async function importCourseFromEnvelope(
     // #934 skive 4b: tallet forfatteren bekreftet når en hovedversjon sender e-post til over 200 (se
     // `applyCourseVersionChange`).
     confirmEmailRecipients?: number;
+    // #1140 etappe 4c: sporet etter et agent-token (`tokenId` fra forespørselen, `agentRunId`/`clientRef` når de sendes). Føres i
+    // `course_imported`, i lagringen av utkastet og i raden for hvert element. Uten token: tomt, som før.
+    agent?: AgentAuthoringContext;
   },
   // #957: samme form som søsterfunksjonene — `importModulePayload` (:336) og `persistStagedSection`
   // (:169) rapporterer begge `heldBackByTranslationGate` oppover. Kursimporten regnet ut flagget,
   // brukte det til å holde kurset som utkast, og kastet det så. Kommentaren over `anyContentHeldBack`
   // lovet at flagget «is reported to the caller, not just acted on locally» — nå gjør det det.
-): Promise<{ courseId: string; moduleIds: string[]; heldBackByTranslationGate: boolean; summary?: CourseUpdateSummary }> {
+  // #1140 etappe 4b: `draft` er utkastet «Oppdater dette kurset» skrev til, når kurset er publisert.
+): Promise<{ courseId: string; moduleIds: string[]; heldBackByTranslationGate: boolean; summary?: CourseUpdateSummary; draft?: { id: string; revision: number } }> {
   if (envelope.scope !== "course" || !envelope.course) {
     throw new Error("Envelope is not a course export.");
   }
@@ -741,20 +858,22 @@ export async function importCourseFromEnvelope(
   // #1095: en oppdatering av kurset fila hører til. Planen regnes ut FØR noe skrives, mot kursets
   // nåværende elementer: hva blir ny versjon, hva opprettes, hva tas ut — og hva som er feil.
   let updatePlan: CourseUpdatePlan | null = null;
-  // `replace`: elementet er ikke forfatterens (#903) — det byttes ut med en egen kopi: `liveSection` /
-  // `liveModule` er det deltakerne ser i dag (kopiens v1, publisert), fila blir v2 lagt klar.
-  type Replacement =
-    | { type: "SECTION"; newId: string; liveSection: SectionExportPayload | null }
-    | { type: "MODULE"; liveModule: ModuleExportPayload | null };
-  const updateTargets = new Map<number, { targetId: string; replace?: Replacement; keep?: boolean }>();
-  const stagedCopies = new Map<number, StagedImportSection>();
+  // #1140 etappe 4b (produkteier 2026-12-12, avgjørelse 1): `clone`: elementet er ikke forfatterens (#903), og fila har endret det.
+  // Det klones: et nytt, upublisert element med filas innhold tar plassen i lista. Originalen røres ikke. En seksjon får id-en sin
+  // her, fordi bildene lastes opp under den før transaksjonen.
+  const updateTargets = new Map<number, { targetId: string; clone?: { newSectionId?: string }; keep?: boolean }>();
   const keptUnownedIds: CourseUpdateSummary["keptUnownedIds"] = [];
   const unchangedIds: string[] = [];
-  // Er kurset publisert, kan en NY modul ikke legges inn som utkast: deltakeren må da fullføre
-  // en modul som ikke kan åpnes (I1). Den opprettes, men legges ikke inn i kurset før forfatteren
-  // publiserer den og legger den inn selv — slik kursbyggeren krever (#440).
+  // #1140 etappe 4b: et PUBLISERT kurs får alt inn i utkastet (felt og liste), og ingenting deltakerne ser, endres før «Publiser».
+  // Et upublisert kurs skrives det rett i, som før.
   let targetCourseIsPublished = false;
+  let ground: CourseUpdateGround | null = null;
   let planBasis: string | null = null;
+  // #1140 etappe 4b: `replaceExisting` for kurs er fjernet (planen, punkt 2). Ingen side og ikke skillet brukte den, og den byttet
+  // ut alt innholdet i et kurs utenom utkastet. Ruta svarer det samme før fila leses; dette er for andre kallere.
+  if (options.mode === "replaceExisting") {
+    throw new DomainRuleError("import_mode_unsupported", "A course cannot be replaced from a file. Use updateExisting to update the course the file was exported from, or createNew.");
+  }
   if (options.mode === "updateExisting") {
     // #999: domeneregler bærer koder, så klienten kan si det på brukerens språk.
     if (!options.targetCourseId) throw new DomainRuleError("import_target_required", "targetCourseId is required when mode is updateExisting.");
@@ -763,46 +882,81 @@ export async function importCourseFromEnvelope(
     if (originCourseId && originCourseId !== options.targetCourseId) {
       throw new DomainRuleError("origin_mismatch", "The file was exported from a different course; it cannot update this one.", { originCourseId, targetCourseId: options.targetCourseId });
     }
-    const courseRepo = (await import("../course/courseRepository.js")).courseRepository;
-    // Kurset leses FØR elementene: kommer en lagring mellom de to, er telleren den gamle, og importen avvises etter låsen.
-    const targetCourse = await prisma.course.findUnique({ where: { id: options.targetCourseId }, select: { publishedAt: true, contentRevision: true } });
-    const existingItems = await courseRepo.findAllCourseItems(options.targetCourseId);
-    const existingSectionIds = existingItems.filter((i) => i.itemType === "SECTION" && i.section).map((i) => i.section!.id);
-    const existingModuleIds = existingItems.filter((i) => i.itemType === "MODULE").map((i) => (i.moduleId ?? i.module?.id) as string).filter(Boolean);
-    updatePlan = planCourseUpdate(orderedItems, { sectionIds: existingSectionIds, moduleIds: existingModuleIds });
+    ground = await readCourseUpdateGround(prisma, options.targetCourseId);
+    if (!ground.course) throw new DomainRuleError("import_target_not_found", "Target course not found for updateExisting.");
+    targetCourseIsPublished = ground.course.publishedAt != null;
+    // Et upublisert kurs med et utkast liggende igjen (avpublisert med utkast): som før, svaret låsen ville gitt.
+    if (!targetCourseIsPublished && ground.draft) throw courseHasLeftoverDraftError(options.targetCourseId);
+    // Avgjørelse 2: fila må være laget fra akkurat dette grunnlaget. Sjekkes FØR planen, så svaret er «eksporter på nytt» og ikke
+    // en følgefeil av at lista er en annen (`origin_mismatch`).
+    assertFileMadeFromCurrentEdition(options.targetCourseId, payload.course.origin, envelope.provenance, ground);
+    const existingSectionIds = ground.items.flatMap((item) => (item.type === "SECTION" ? [item.sectionId] : []));
+    const existingModuleItems = ground.items.flatMap((item) => (item.type === "MODULE" ? [{ moduleId: item.moduleId, shownMajor: item.shownMajor }] : []));
+    updatePlan = planCourseUpdate(orderedItems, { sectionIds: existingSectionIds, moduleIds: existingModuleItems.map((item) => item.moduleId) });
     if (updatePlan.problems.length > 0) {
       throw new DomainRuleError("origin_mismatch", `The file does not match this course: ${updatePlan.problems.join("; ")}.`, { problems: updatePlan.problems });
     }
-    if (!targetCourse) throw new DomainRuleError("import_target_not_found", "Target course not found for updateExisting.");
-    targetCourseIsPublished = targetCourse.publishedAt != null;
     // #934 skive 4a: planen over er regnet ut FØR innholdslåsen (fila må leses og bildene lastes opp utenfor
     // transaksjonen). Det den bygger på, sjekkes på nytt etter låsen; se `courseUpdateBasis`.
-    planBasis = await courseUpdateBasis(prisma, options.targetCourseId, updatePlan, { course: targetCourse, items: existingItems });
+    planBasis = await courseUpdateBasis(prisma, updatePlan, ground);
+    // #1140 etappe 4a: versjonen eksporten NÅ ville gitt av hver modul, for den som importerer (samme regel som eksporten:
+    // utkastets liste med «Ta i bruk» når kurset har et utkast).
+    const exportVersions = await findCourseModuleExportVersions(
+      options.targetCourseId,
+      existingModuleItems,
+      { userId: options.actorId, roles: options.actorRoles ?? [] },
+    );
     for (const entry of updatePlan.entries) {
       if (entry.action !== "update") continue;
       let currentVersionNo: number | null = null;
       let newestVersionId: string | null = null;
-      let activeVersionId: string | null = null;
+      let discardedUpTo: number | null = null;
       if (entry.type === "SECTION") {
-        const section = await prisma.courseSection.findUnique({ where: { id: entry.targetId }, select: { activeVersionId: true } });
-        activeVersionId = section?.activeVersionId ?? null;
+        const section = await prisma.courseSection.findUnique({ where: { id: entry.targetId }, select: { discardedUpToVersionNo: true } });
+        discardedUpTo = section?.discardedUpToVersionNo ?? null;
         const newest = await prisma.courseSectionVersion.findFirst({ where: { sectionId: entry.targetId }, orderBy: { versionNo: "desc" }, select: { id: true, versionNo: true } });
         currentVersionNo = newest?.versionNo ?? null;
         newestVersionId = newest?.id ?? null;
       } else {
-        const module = await prisma.module.findUnique({ where: { id: entry.targetId }, select: { activeVersionId: true } });
-        activeVersionId = module?.activeVersionId ?? null;
+        const module = await prisma.module.findUnique({ where: { id: entry.targetId }, select: { discardedUpToVersionNo: true } });
+        discardedUpTo = module?.discardedUpToVersionNo ?? null;
         const newest = await prisma.moduleVersion.findFirst({ where: { moduleId: entry.targetId }, orderBy: { versionNo: "desc" }, select: { id: true, versionNo: true } });
         currentVersionNo = newest?.versionNo ?? null;
         newestVersionId = newest?.id ?? null;
       }
-      // Utdatert fil: elementet har fått en nyere versjon etter eksporten (noen har justert det i
-      // plattformen, eller en annen fil kom først). Da ville denne fila skrive over den endringen
-      // uten at forfatteren vet det. Avvis; forfatteren eksporterer på nytt og justerer den fila.
+      // #1140 etappe 4a: versjonen eksporten nå ville gitt (moduler), og den «uendret» sammenlignes mot. Seksjoner: den nyeste, som før.
+      const exportVersion = entry.type === "MODULE" ? exportVersions.get(entry.targetId) ?? null : null;
+      const compareVersionId = exportVersion?.versionId ?? newestVersionId;
+      // #1179 (produkteier 29.11.2026, spørsmål 4): fila har med et utkast som er forkastet siden (nummeret er over det som finnes,
+      // men ikke over det forkastingen slettet). Avvis, så en forkasting ikke angres ved et uhell; forfatteren eksporterer på nytt.
+      const discarded = entry.exportedVersionNo !== undefined
+        && discardedUpTo !== null
+        && entry.exportedVersionNo > (currentVersionNo ?? 0)
+        && entry.exportedVersionNo <= discardedUpTo;
+      // Utdatert fil: elementet er endret etter eksporten (noen har justert det i plattformen, eller en
+      // annen fil kom først). Da ville denne fila skrive over den endringen uten at forfatteren vet det.
+      // Avvis; forfatteren eksporterer på nytt og justerer den fila.
       // Sjekkes FØR eierskapet: også et element forfatteren ikke eier, byttes ut fra fila — og
       // kopiens v2 ville da manglet eierens siste retting.
-      if (entry.exportedVersionNo !== undefined && currentVersionNo !== null && currentVersionNo > entry.exportedVersionNo) {
-        throw new DomainRuleError("origin_stale", `The file is out of date: ${entry.type.toLowerCase()} ${entry.targetId} has version ${currentVersionNo}, the file was exported at version ${entry.exportedVersionNo}.`, {
+      // #1140 etappe 4a: for en modul er regelen at eksporten NÅ ville gitt en annen versjon enn fila bærer
+      // (`findCourseModuleExportVersions`). Den gamle regelen, «nyere enn den nyeste», ville avvist hver modul kurset står på en
+      // eldre hovedversjon av, og godtatt en fil med andres utkast som eksporten ikke lenger gir.
+      const stale = entry.exportedVersionNo !== undefined && !discarded && (
+        entry.type === "MODULE"
+          ? exportVersion !== null && exportVersion.versionNo !== entry.exportedVersionNo
+          : currentVersionNo !== null && currentVersionNo > entry.exportedVersionNo
+      );
+      if (stale) {
+        const nowVersionNo = exportVersion?.versionNo ?? currentVersionNo;
+        throw new DomainRuleError("origin_stale", `The file is out of date: ${entry.type.toLowerCase()} ${entry.targetId} is at version ${nowVersionNo}, the file was exported at version ${entry.exportedVersionNo}.`, {
+          type: entry.type,
+          id: entry.targetId,
+          exportedVersionNo: entry.exportedVersionNo,
+          currentVersionNo: nowVersionNo,
+        });
+      }
+      if (discarded) {
+        throw new DomainRuleError("origin_discarded", `The file has a draft that was discarded: ${entry.type.toLowerCase()} ${entry.targetId} version ${entry.exportedVersionNo}. Export again.`, {
           type: entry.type,
           id: entry.targetId,
           exportedVersionNo: entry.exportedVersionNo,
@@ -812,14 +966,12 @@ export async function importCourseFromEnvelope(
       // Eierskap per element: kursets eier kan ha satt inn en annen forfatters modul eller seksjon
       // (#903). Den får ikke ny versjon herfra uten at forfatteren eier den (eller er administrator)
       // — samme vakt som `POST /sections/import` og `POST /modules/import` med `replaceExisting`.
-      // Produkteier 2026-10-12: et element forfatteren ikke eier, BYTTES UT med en egen kopi.
-      // Kopiens v1 er det deltakerne ser i dag (publisert — kurset endrer seg ikke før forfatteren
-      // publiserer), v2 er fila, lagt klar. Det gamle tas ut av kurset og arkiveres når ingen andre
-      // kurs bruker det. «Lest» følger med for seksjoner; innleveringer hører til den gamle modulen.
-      // Men bare når fila faktisk ENDRET elementet: skillet leverer hele kurset ordrett, og et bytte
-      // av et uendret element ville nullstilt deltakernes fullføring for ingenting. Og bare når den
-      // levende versjonen passerer dagens port — ellers kunne kopien ikke tatt plassen, og elementet
-      // står som det er (meldt), i stedet for at hele importen stopper.
+      // #1140 etappe 4b (produkteier 2026-12-12, avgjørelse 1 og 3): et element forfatteren ikke eier, KLONES når fila har endret
+      // det. Klonen er et nytt, upublisert element med filas innhold, og tar plassen i lista (i utkastet for et publisert kurs).
+      // Originalen røres ikke: ingen arkivering, ingen flytting av lesinger, og det deltakerne har gjort i originalen, teller ikke
+      // for klonen. Før 4b ble elementet byttet med en kopi rett i kurset, med den levende versjonen som publisert v1.
+      // Bare når fila faktisk ENDRET elementet: skillet leverer hele kurset ordrett, og en klon av et uendret element ville
+      // nullstilt deltakernes fullføring for ingenting.
       const fileItem = orderedItems[entry.index]!;
       try {
         await assertContentOwnership({
@@ -842,50 +994,53 @@ export async function importCourseFromEnvelope(
             updateTargets.set(entry.index, { targetId: entry.targetId, keep: true });
             continue;
           }
-          const liveSection = activeVersionId ? await queries.buildSectionExportPayload(entry.targetId, undefined, activeVersionId) : null;
-          if (liveSection && !evaluateSectionTranslationGate({ title: serializeRequired(liveSection.title), bodyMarkdown: serializeRequired(liveSection.bodyMarkdown) }).ok) {
-            keptUnownedIds.push({ type: "SECTION", id: entry.targetId, reason: "not_publishable" });
-            updateTargets.set(entry.index, { targetId: entry.targetId, keep: true });
-            continue;
-          }
-          updateTargets.set(entry.index, { targetId: entry.targetId, replace: { type: "SECTION", newId: randomUUID(), liveSection } });
+          updateTargets.set(entry.index, { targetId: entry.targetId, clone: { newSectionId: randomUUID() } });
         } else if (entry.type === "MODULE" && fileItem.type === "MODULE") {
-          const newest = newestVersionId ? (await queries.buildModuleExportEnvelope(entry.targetId, { userId: null, email: null }, newestVersionId)).module ?? null : null;
-          // Samme for moduler: byttet bruker versjonen (oppgave, rubrikk, prompt, flervalg), ikke
-          // tittel, beskrivelse eller nivå.
-          if (newest && samePayload(moduleExportPayloadSchema.parse(newest).activeVersion, fileItem.module.activeVersion)) {
+          // #1140 etappe 4a: mot versjonen eksporten gir (`compareVersionId`), ikke den nyeste: eierens utkast reiser ikke med fila.
+          const newest = compareVersionId ? (await queries.buildModuleExportEnvelope(entry.targetId, { userId: null, email: null }, compareVersionId)).module ?? null : null;
+          // Samme mål som for forfatterens egne moduler under (`moduleUpdateComparable`): versjonen, tittelen og beskrivelsen. Før
+          // 2.214.0 telte bare versjonen her, så en ren tittelendring på en annens modul forsvant stille (QA-porten, runde 2).
+          if (newest && samePayload(moduleUpdateComparable(moduleExportPayloadSchema.parse(newest), fileItem.module), moduleUpdateComparable(fileItem.module, fileItem.module))) {
             keptUnownedIds.push({ type: "MODULE", id: entry.targetId, reason: "unchanged" });
             updateTargets.set(entry.index, { targetId: entry.targetId, keep: true });
             continue;
           }
-          const liveModule = activeVersionId ? (await queries.buildModuleExportEnvelope(entry.targetId, { userId: null, email: null })).module ?? null : null;
-          if (liveModule && !moduleImportGate(liveModule).valid) {
-            keptUnownedIds.push({ type: "MODULE", id: entry.targetId, reason: "not_publishable" });
-            updateTargets.set(entry.index, { targetId: entry.targetId, keep: true });
-            continue;
-          }
-          updateTargets.set(entry.index, { targetId: entry.targetId, replace: { type: "MODULE", liveModule } });
+          updateTargets.set(entry.index, { targetId: entry.targetId, clone: {} });
         }
         continue;
       }
       // Forfatterens eget element, uendret i fila: ingen ny versjon. Samme mål som for fremmede
       // elementer — det byttet/oppdateringen faktisk bruker (brødtekst og bilder; modulversjonen).
-      if (newestVersionId) {
+      if (compareVersionId) {
         const queries = await import("./adminContentQueries.js");
         let same = false;
         if (entry.type === "SECTION" && fileItem.type === "SECTION") {
-          const newest = sectionExportPayloadSchema.parse(await queries.buildSectionExportPayload(entry.targetId, undefined, newestVersionId));
+          const newest = sectionExportPayloadSchema.parse(await queries.buildSectionExportPayload(entry.targetId, undefined, compareVersionId));
           // #1163: tittelen teller alltid — den er en del av versjonen oppdateringen ville lagt klar.
           same = samePayload(sectionUpdateComparable(newest), sectionUpdateComparable(fileItem.section));
         } else if (entry.type === "MODULE" && fileItem.type === "MODULE") {
-          const newest = (await queries.buildModuleExportEnvelope(entry.targetId, { userId: null, email: null }, newestVersionId)).module;
-          same = Boolean(newest) && samePayload(moduleExportPayloadSchema.parse(newest).activeVersion, fileItem.module.activeVersion);
+          // #1140 etappe 4a: mot versjonen eksporten gir, som over.
+          const newest = (await queries.buildModuleExportEnvelope(entry.targetId, { userId: null, email: null }, compareVersionId)).module;
+          // #1177 skive 2: tittelen og beskrivelsen er en del av versjonen oppdateringen ville lagt klar (`replaceExisting` tar
+          // fila sin tekst inn i den nye versjonen), som for seksjonene. En fil uten beskrivelse teller som uendret på den.
+          same = Boolean(newest) && samePayload(moduleUpdateComparable(moduleExportPayloadSchema.parse(newest), fileItem.module), moduleUpdateComparable(fileItem.module, fileItem.module));
         }
         if (same) {
           unchangedIds.push(entry.targetId);
           updateTargets.set(entry.index, { targetId: entry.targetId, keep: true });
           continue;
         }
+      }
+      // #1140 etappe 4a (planen, punkt 1): en egen modul fila har endret, som kurset står på en eldre hovedversjon av (kurset på 1,
+      // modulen på 2). Fila bærer den eldre linjas tekst, og en ny versjon ville lagt den oppå den nyeste: den ville gått ut som en
+      // versjon kurset aldri får, med den eldre teksten. Avvis; forfatteren tar i bruk den nyeste i kursbyggeren og eksporterer på nytt.
+      if (exportVersion?.olderLine) {
+        const title = (await prisma.module.findUnique({ where: { id: entry.targetId }, select: { title: true } }))?.title ?? null;
+        throw new DomainRuleError("import_module_older_line", `The course shows an older major version of module ${entry.targetId}. Adopt the newest in the course builder, export again and make the change there.`, {
+          type: "MODULE",
+          id: entry.targetId,
+          title,
+        });
       }
       updateTargets.set(entry.index, { targetId: entry.targetId });
     }
@@ -902,15 +1057,9 @@ export async function importCourseFromEnvelope(
       if (entry.type === "SECTION") {
         const target = updateTargets.get(i);
         if (target?.keep) continue;
-        if (target?.replace?.type === "SECTION") {
-          // #1095: byttes seksjonen ut, får kopien sin egen id; den levende teksten (med bildene)
-          // staged som v1, fila som v2 — begge under den nye id-en.
-          if (target.replace.liveSection) {
-            const copy = await stageSectionForImport(target.replace.liveSection, target.replace.newId);
-            stagedCopies.set(i, copy);
-            stagedBlobPaths.push(...copy.blobPaths);
-          }
-          const staged = await stageSectionForImport(entry.section, target.replace.newId);
+        if (target?.clone?.newSectionId) {
+          // #1140 etappe 4b: klonen får sin egen id, og filas bilder lastes opp under den.
+          const staged = await stageSectionForImport(entry.section, target.clone.newSectionId);
           stagedSections.set(i, staged);
           stagedBlobPaths.push(...staged.blobPaths);
           continue;
@@ -940,7 +1089,9 @@ export async function importCourseFromEnvelope(
           // #934 skive 4a: har kurset eller et av elementene endret seg siden planen ble laget (noen lagret
           // kurset, publiserte et element, eller la klar en ny versjon), bygger planen på noe som ikke finnes
           // lenger. Da skrives ingenting (409); forfatteren importerer på nytt.
-          const now = await courseUpdateBasis(tx, options.targetCourseId!, updatePlan);
+          // #1140 etappe 4b: grunnlaget (utkastet eller kurset) leses på nytt under låsen, så et utkast som er lagret, publisert
+          // eller forkastet i mellomtiden, også gir 409.
+          const now = await courseUpdateBasis(tx, updatePlan, await readCourseUpdateGround(tx, options.targetCourseId!));
           if (now !== planBasis) {
             throw new ConflictError(
               "import_target_changed",
@@ -952,36 +1103,29 @@ export async function importCourseFromEnvelope(
           const existing = await tx.course.findUnique({ where: { id: options.targetCourseId! }, select: { id: true, title: true, description: true } });
           if (!existing) throw new DomainRuleError("import_target_not_found", "Target course not found for updateExisting.");
           courseId = options.targetCourseId!;
-          // #934 skive 3: navn eller beskrivelse endret er en mindre versjon, som i kursskjemaet. Økningen
-          // gjøres etter innholdet under: endres også rekkefølgen, er det den som gir versjonen (én per import).
-          const newTitle = serializeRequired(payload.course.title);
-          const newDescription = serializeLocalized(payload.course.description);
-          // En fil uten beskrivelse lar beskrivelsen stå (Prisma hopper over `undefined`) — ingen endring.
-          courseTextChanged =
-            !sameLocalizedText(newTitle, existing.title) ||
-            (newDescription !== undefined && !sameLocalizedText(newDescription, existing.description));
-          // Kursets egne felt følger fila; publiseringstilstanden rører vi ikke.
-          await tx.course.update({
-            where: { id: courseId },
-            data: {
-              title: newTitle,
-              description: newDescription,
-              certificationLevel: payload.course.certificationLevel ? serializeLocalized(payload.course.certificationLevel as LocalizedText) : null,
-              ...(payload.course.sortOrder !== undefined ? { sortOrder: payload.course.sortOrder } : {}),
-            },
-          });
-        } else if (options.mode === "replaceExisting") {
-          if (!options.targetCourseId) {
-            throw new Error("targetCourseId is required when mode is replaceExisting.");
+          // #1140 etappe 4b: et PUBLISERT kurs får feltene inn i utkastet (under, sammen med lista). Kursraden røres ikke, og
+          // kurset får ingen versjon her: den avgjøres én gang, ved «Publiser».
+          if (!targetCourseIsPublished) {
+            // #934 skive 3: navn eller beskrivelse endret er en mindre versjon, som i kursskjemaet. Økningen
+            // gjøres etter innholdet under: endres også rekkefølgen, er det den som gir versjonen (én per import).
+            const newTitle = serializeRequired(payload.course.title);
+            const newDescription = serializeLocalized(payload.course.description);
+            // En fil uten beskrivelse lar beskrivelsen stå (Prisma hopper over `undefined`) — ingen endring.
+            courseTextChanged =
+              !sameLocalizedText(newTitle, existing.title) ||
+              (newDescription !== undefined && !sameLocalizedText(newDescription, existing.description));
+            // Kursets egne felt følger fila; publiseringstilstanden rører vi ikke.
+            await tx.course.update({
+              where: { id: courseId },
+              data: {
+                title: newTitle,
+                description: newDescription,
+                // 2.215.0: en fil uten nivå lar nivået stå, som for et publisert kurs (der utkastet arver det). Før ble det tømt.
+                ...(payload.course.certificationLevel ? { certificationLevel: serializeLocalized(payload.course.certificationLevel as LocalizedText) } : {}),
+                ...(payload.course.sortOrder !== undefined ? { sortOrder: payload.course.sortOrder } : {}),
+              },
+            });
           }
-          const existing = await tx.course.findUnique({ where: { id: options.targetCourseId }, select: { id: true } });
-          if (!existing) {
-            throw new Error("Target course not found for replaceExisting.");
-          }
-          // #934 skive 3 (produkteier 2026-11-02): å bytte ut alt innholdet i et kurs noen har kursbevis for,
-          // krever forfatterens svar. Regelen bor i `applyCourseVersionChange` (spørsmålet sendes med
-          // innholdet under); uten svar avvises importen, og transaksjonen ruller alt tilbake.
-          courseId = options.targetCourseId;
         } else {
           const newCourse = await createCourse(
             {
@@ -992,6 +1136,8 @@ export async function importCourseFromEnvelope(
                 : null,
               sortOrder: payload.course.sortOrder ?? undefined,
               actorId: options.actorId,
+              // #1153: et kurs eksportert fra denne installasjonen og importert som nytt, er en kopi av det.
+              copiedFromId: payload.course.origin?.courseId ?? null,
             },
             tx,
           );
@@ -1009,28 +1155,45 @@ export async function importCourseFromEnvelope(
         // publiseres. Et kurs som var utkast ved kilden (skillets filer har ingen publiseringsdato
         // på modulene), er utkast fordi kilden var det — ikke «holdt tilbake» (#957 skiller de to).
         const courseWantsPublish = Boolean(payload.course.audit?.publishedAt);
-        // Ved `replaceExisting` kan målkurset alt være publisert. Lander en modul upublisert (fila var et
-        // utkast), må kurset ned — ellers står et levende kurs med en modul deltakeren ikke kan åpne (I1).
-        // Holdes adskilt fra `anyContentHeldBack`, som er det som MELDES tilbake (#957): et utkast fra
-        // kilden er ikke «holdt tilbake».
-        let anyModuleUnpublished = false;
-        // #934 skive 3/4b: `replaceExisting` (og et nytt kurs, som aldri har vært ute) spør om versjonen, med
-        // forfatterens svar og — for en hovedversjon som sender e-post til mange — tallet hen bekreftet.
-        const replaceVersionRequest: CourseVersionRequest = {
+        // #934 skive 3/4b: et nytt kurs (som aldri har vært ute) spør om versjonen, med forfatterens svar og — for en
+        // hovedversjon som sender e-post til mange — tallet hen bekreftet.
+        const newCourseVersionRequest: CourseVersionRequest = {
           kind: "question",
           answer: options.version,
           confirmEmailRecipients: options.confirmEmailRecipients,
         };
 
-        const summary: CourseUpdateSummary = { updatedSections: 0, updatedModules: 0, createdSections: 0, createdModules: 0, removedSections: 0, removedModules: 0, unplacedModuleIds: [], replacedUnownedIds: [], keptUnownedIds, unchangedIds };
-        if (orderedItems && updatePlan) {
+        const summary: CourseUpdateSummary = { updatedSections: 0, updatedModules: 0, createdSections: 0, createdModules: 0, removedSections: 0, removedModules: 0, clonedIds: [], keptUnownedIds, unchangedIds };
+        let savedDraft: { id: string; revision: number } | null = null;
+        if (orderedItems && updatePlan && ground) {
           // #1095: oppdatering. Ny versjon på det fila kjenner igjen, utkast av det nye, og den nye
           // rekkefølgen. Ingenting publiseres her. Hvert element får sitt eget revisjonsspor, som når
           // det importeres alene — kursraden alene sier ikke HVILKE elementer som fikk ny versjon.
           const courseItemInputs: CourseItemInput[] = [];
+          // #1140 etappe 4b (planlesingen, MÅ 3): diskusjon av/på og «Ta i bruk» per element står i grunnlaget, ikke i fila. De
+          // hentes derfra etter id, så en import ikke nullstiller dem. En klon arver diskusjonsbryteren fra elementet den
+          // erstatter; «Ta i bruk» gjelder originalens hovedversjoner og følger ikke med. Et nytt element får standardene.
+          const groundItems = new Map(ground.items.map((item) => [`${item.type}:${item.type === "MODULE" ? item.moduleId : item.sectionId}`, item]));
+          const sectionItem = (sectionId: string, fromId = sectionId): CourseItemInput => {
+            const known = groundItems.get(`SECTION:${fromId}`);
+            return { type: "SECTION", sectionId, ...(known?.discussionsEnabled === false ? { discussionsEnabled: false } : {}) };
+          };
+          const moduleItem = (moduleId: string, fromId = moduleId): CourseItemInput => {
+            const known = groundItems.get(`MODULE:${fromId}`);
+            const shownMajor = fromId === moduleId && known?.type === "MODULE" ? known.shownMajor : undefined;
+            return { type: "MODULE", moduleId, ...(known?.discussionsEnabled === false ? { discussionsEnabled: false } : {}), ...(shownMajor !== undefined ? { shownMajor } : {}) };
+          };
+          // Avgjørelse 4: klonen eies av kursets eiere slik de er nå (den som importerer, er en av dem, og er alt eier som
+          // oppretter). Da gir en medeiers neste runde en ny versjon på klonen, ikke en klon av klonen.
+          const courseOwnerIds = await listContentOwnerUserIds("COURSE", courseId, tx);
+          const giveCloneToCourseOwners = async (contentType: "MODULE" | "SECTION", contentId: string) => {
+            for (const ownerUserId of courseOwnerIds) {
+              await addContentOwner({ contentType, contentId, ownerUserId, actorUserId: options.actorId }, tx);
+            }
+          };
           const elementAudit = async (entityType: AuditEntityType, entityId: string, action: AuditAction, metadata: Record<string, unknown>) => {
             await recordAuditEvent(
-              { entityType, entityId, action, actorId: options.actorId, metadata: { mode: "updateExisting", courseId, ...metadata } },
+              { entityType, entityId, action, actorId: options.actorId, metadata: { mode: "updateExisting", courseId, ...metadata, ...agentAuthoringAuditMetadata(options.agent) } },
               tx,
             );
           };
@@ -1038,70 +1201,40 @@ export async function importCourseFromEnvelope(
             const entry = orderedItems[i];
             const target = updateTargets.get(i);
             if (target?.keep) {
-              // Uendret i fila (eget eller fremmed), eller fremmed og ikke publiserbart på nytt: står som det er.
-              courseItemInputs.push(entry.type === "SECTION" ? { type: "SECTION", sectionId: target.targetId } : { type: "MODULE", moduleId: target.targetId });
+              // Uendret i fila (eget eller fremmed): står som det er.
+              courseItemInputs.push(entry.type === "SECTION" ? sectionItem(target.targetId) : moduleItem(target.targetId));
               if (entry.type === "SECTION") sectionCount += 1;
               continue;
             }
-            if (target?.replace?.type === "SECTION" && entry.type === "SECTION") {
-              // Ikke forfatterens: byttes ut med en egen kopi (se planen over).
+            if (target?.clone && entry.type === "SECTION") {
+              // Ikke forfatterens, og endret i fila: klonen (se planen over). Upublisert, med filas tittel, tekst og bilder.
+              // #1153 (avgjørelse 5): klonen kobles til originalen (`copiedFromId`).
               const staged = stagedSections.get(i);
-              if (!staged) throw new Error("Internal: section was not staged before the import transaction.");
-              const copy = stagedCopies.get(i);
-              const newId = target.replace.newId;
-              if (copy) {
-                const persisted = await persistStagedSection(tx, copy, options.actorId, { draft: false });
-                if (persisted.heldBackByTranslationGate) {
-                  throw new DomainRuleError("replacement_not_publishable", `The live version of section ${target.targetId} cannot be republished as your copy (publish gate).`, { type: "SECTION", id: target.targetId });
-                }
-                await appendInactiveSectionVersion(tx, staged, newId);
-              } else {
-                await persistStagedSection(tx, staged, options.actorId, { draft: true });
-              }
-              // «Lest» følger med til kopien, i dette kurset.
-              // #1156: den seneste lesingen per deltaker fra ALLE kurs, slik dette kurset teller den (`findSectionReadCredit`: en
-              // lesing gjort et annet sted bare for den som ser kurset). Kopien beholder kurset lesingen ble gjort i og tidspunktet:
-              // den er den samme lesingen, teller etter de samme reglene, og aktivitetsrapporten kjenner den igjen (`distinctReads`).
-              const reads = (await findSectionReadCredit(tx, { courseIds: [courseId], items: "all", onlySectionIds: [target.targetId] })).rows;
-              if (reads.length > 0) {
-                await tx.courseSectionRead.createMany({ data: reads.map((r) => ({ userId: r.userId, courseId: r.readInCourseId, sectionId: newId, readAt: r.readAt })), skipDuplicates: true });
-              }
-              // #934 skive 3: øyeblikksbildet følger med til kopien, så de kopierte lesingene teller som før.
-              await renameSectionInVersionSnapshots(tx, courseId, target.targetId, newId);
-              courseItemInputs.push({ type: "SECTION", sectionId: newId });
+              const cloneId = target.clone.newSectionId;
+              if (!staged || !cloneId) throw new Error("Internal: section was not staged before the import transaction.");
+              await persistStagedSection(tx, staged, options.actorId, { draft: true, copiedFromId: target.targetId });
+              await giveCloneToCourseOwners("SECTION", cloneId);
+              courseItemInputs.push(sectionItem(cloneId, target.targetId));
               sectionCount += 1;
-              summary.replacedUnownedIds.push({ type: "SECTION", oldId: target.targetId, newId, oldArchived: false });
-              await elementAudit(auditEntityTypes.courseSection, newId, auditActions.adminContent.sectionImported, {
-                sectionId: newId,
+              summary.clonedIds.push({ type: "SECTION", originalId: target.targetId, cloneId });
+              await elementAudit(auditEntityTypes.courseSection, cloneId, auditActions.adminContent.sectionImported, {
+                sectionId: cloneId,
                 created: true,
-                replacedUnowned: target.targetId,
-                liveCopied: Boolean(copy),
-                readsCopied: reads.length,
+                clonedFrom: target.targetId,
                 assetCount: staged.stagedAssets.length,
               });
               continue;
             }
-            if (target?.replace?.type === "MODULE" && entry.type === "MODULE") {
-              const live = target.replace.liveModule;
-              let newModuleId: string;
-              if (live) {
-                const copy = await importModulePayload(live, { actorId: options.actorId, mode: "createNew", autoPublish: true }, tx);
-                if (!copy.published) {
-                  throw new DomainRuleError("replacement_not_publishable", `The live version of module ${target.targetId} cannot be republished as your copy (publish gate).`, { type: "MODULE", id: target.targetId });
-                }
-                const next = await importModulePayload(entry.module, { actorId: options.actorId, mode: "replaceExisting", targetModuleId: copy.moduleId, autoPublish: false }, tx);
-                newModuleId = next.moduleId;
-              } else {
-                newModuleId = (await importModulePayload(entry.module, { actorId: options.actorId, mode: "createNew", autoPublish: false }, tx)).moduleId;
-              }
-              courseItemInputs.push({ type: "MODULE", moduleId: newModuleId });
-              importedModuleIds.push(newModuleId);
-              summary.replacedUnownedIds.push({ type: "MODULE", oldId: target.targetId, newId: newModuleId, oldArchived: false });
-              await elementAudit(auditEntityTypes.module, newModuleId, auditActions.adminContent.moduleImported, {
-                moduleId: newModuleId,
+            if (target?.clone && entry.type === "MODULE") {
+              const cloneId = (await importModulePayload(entry.module, { actorId: options.actorId, mode: "createNew", autoPublish: false, copiedFromId: target.targetId }, tx)).moduleId;
+              await giveCloneToCourseOwners("MODULE", cloneId);
+              courseItemInputs.push(moduleItem(cloneId, target.targetId));
+              importedModuleIds.push(cloneId);
+              summary.clonedIds.push({ type: "MODULE", originalId: target.targetId, cloneId });
+              await elementAudit(auditEntityTypes.module, cloneId, auditActions.adminContent.moduleImported, {
+                moduleId: cloneId,
                 created: true,
-                replacedUnowned: target.targetId,
-                liveCopied: Boolean(live),
+                clonedFrom: target.targetId,
               });
               continue;
             }
@@ -1110,7 +1243,7 @@ export async function importCourseFromEnvelope(
               if (!staged) throw new Error("Internal: section was not staged before the import transaction.");
               if (target) {
                 const version = await appendInactiveSectionVersion(tx, staged, target.targetId);
-                courseItemInputs.push({ type: "SECTION", sectionId: target.targetId });
+                courseItemInputs.push(sectionItem(target.targetId));
                 summary.updatedSections += 1;
                 await elementAudit(auditEntityTypes.courseSection, target.targetId, auditActions.adminContent.sectionImported, {
                   sectionId: target.targetId,
@@ -1131,7 +1264,7 @@ export async function importCourseFromEnvelope(
               sectionCount += 1;
             } else if (target) {
               const imported = await importModulePayload(entry.module, { actorId: options.actorId, mode: "replaceExisting", targetModuleId: target.targetId, autoPublish: false }, tx);
-              courseItemInputs.push({ type: "MODULE", moduleId: imported.moduleId });
+              courseItemInputs.push(moduleItem(imported.moduleId));
               importedModuleIds.push(imported.moduleId);
               summary.updatedModules += 1;
               await elementAudit(auditEntityTypes.module, imported.moduleId, auditActions.adminContent.moduleImported, { moduleId: imported.moduleId, moduleVersionId: imported.moduleVersionId });
@@ -1139,67 +1272,52 @@ export async function importCourseFromEnvelope(
               const imported = await importModulePayload(entry.module, { actorId: options.actorId, mode: "createNew", autoPublish: false }, tx);
               importedModuleIds.push(imported.moduleId);
               summary.createdModules += 1;
-              if (targetCourseIsPublished) {
-                // Utkastet ligger i Moduler; forfatteren publiserer det og legger det inn i kurset.
-                summary.unplacedModuleIds.push(imported.moduleId);
-              } else {
-                courseItemInputs.push({ type: "MODULE", moduleId: imported.moduleId });
-              }
+              // #1140 etappe 4b: en ny modul står i lista der fila har den, også for et publisert kurs: der er lista utkastets,
+              // og modulen går ut som 1.0 med kursets «Publiser» (2.209.0). Før 4b ble den liggende utenfor kurset.
+              courseItemInputs.push(moduleItem(imported.moduleId));
               await elementAudit(auditEntityTypes.module, imported.moduleId, auditActions.adminContent.moduleImported, {
                 moduleId: imported.moduleId,
                 moduleVersionId: imported.moduleVersionId,
                 created: true,
-                ...(targetCourseIsPublished ? { notPlacedInCourse: true } : {}),
               });
             }
           }
           summary.removedSections = updatePlan.removed.sectionIds.length;
           summary.removedModules = updatePlan.removed.moduleIds.length;
-          // #934 skive 3: en oppdatering legger aldri nytt innhold inn i et publisert kurs (nye moduler blir
-          // utkast utenfor kurset, nye versjoner legges klar). Den kan ta ut, flytte og bytte ut elementer
-          // med en kopi av den levende versjonen — ingenting deltakerne må ta på nytt. Derfor mindre versjon
-          // her; de nye versjonene får spørsmålet når de publiseres («Publiser nye versjoner»).
-          const itemsBump = await setCourseItems(courseId, courseItemInputs, { actorId: options.actorId, versionRequest: { kind: "minor" } }, tx);
-          if (courseTextChanged && !itemsBump) {
-            await applyCourseVersionChange(tx, courseId, { kind: "minor" }, NO_SECTION_SNAPSHOT, options.actorId);
-          }
-          // Det som ble byttet ut, er nå ute av dette kurset. Bruker ingen andre kurs det, arkiveres
-          // det (som «Arkiver» i biblioteket: avpublisert + arkivert, I3) — det er bevart, ikke slettet.
-          // Brukes det et annet sted, blir det liggende hos eieren sin.
-          // #1149: «andre kurs» er AKTIVE kurs, samme regel som «Arkiver» i biblioteket. Elementet arkiveres,
-          // det slettes ikke, så et arkivert kurs som også har det, stopper ikke.
-          // #1150: samme regel som «Arkiver» også for utkastene: står det i et lagret utkast til et annet aktivt kurs,
-          // blir det stående (`findActiveUsesOfItems`). Dette kurset har ikke noe utkast: låsen stopper importen da.
-          const now = new Date();
-          const usedElsewhere = await findActiveUsesOfItems(
-            {
-              moduleIds: summary.replacedUnownedIds.filter((r) => r.type === "MODULE").map((r) => r.oldId),
-              sectionIds: summary.replacedUnownedIds.filter((r) => r.type === "SECTION").map((r) => r.oldId),
-            },
-            {},
-            tx,
-          );
-          for (const replaced of summary.replacedUnownedIds) {
-            // #1151: et element som alt er arkivert (et gjenopprettet kurs kan ha et), røres ikke: en ny arkivering ville flyttet
-            // `archivedAt`, og dermed slettefristen (#1152).
-            const alreadyArchived = replaced.type === "SECTION"
-              ? (await tx.courseSection.findUnique({ where: { id: replaced.oldId }, select: { archivedAt: true } }))?.archivedAt
-              : (await tx.module.findUnique({ where: { id: replaced.oldId }, select: { archivedAt: true } }))?.archivedAt;
-            if (alreadyArchived) {
-              replaced.oldArchived = true;
-              continue;
+          if (targetCourseIsPublished) {
+            // #1140 etappe 4b: feltene og lista skrives til kursets UTKAST, med den samme skriveren og de samme sjekkene som
+            // kursskjemaet (`PUT …/draft`). Fila gir navn, beskrivelse, nivå, plassering og lista; synlighet, tema og diskusjon står
+            // som i grunnlaget (utkastets, eller utelatt = som publisert). Kurset får ingen versjon her. Skriveren sjekker på nytt
+            // at utkastet (id og teller) eller kursets teller er det planen ble laget fra.
+            const { items: _groundItems, ...groundFields } = ground.draft?.payload ?? { items: [] };
+            const draftPayload = courseDraftPayloadSchema.parse({
+              ...groundFields,
+              title: payload.course.title,
+              // En fil uten beskrivelse eller nivå lar dem stå som i grunnlaget.
+              ...(payload.course.description != null ? { description: payload.course.description } : {}),
+              ...(payload.course.certificationLevel ? { certificationLevel: payload.course.certificationLevel } : {}),
+              ...(payload.course.sortOrder !== undefined ? { sortOrder: payload.course.sortOrder } : {}),
+              items: courseItemInputs,
+            });
+            const saved = await saveCourseDraftLocked(tx, {
+              courseId,
+              payload: draftPayload,
+              loaded: ground.draft ? { draftId: ground.draft.id, revision: ground.draft.revision } : { expectedRevision: ground.course!.contentRevision },
+              actorId: options.actorId,
+              source: "import",
+              agent: options.agent,
+              checkUsable: async (client) => {
+                await assertCourseItemsUsable(client, draftPayload.items);
+                await assertCourseItemMajorsAllowed(client, courseId, draftPayload.items);
+              },
+            });
+            savedDraft = { id: saved.id, revision: saved.revision };
+          } else {
+            // Et upublisert kurs: rett i kurset, som før. Mindre versjon; de nye versjonene får spørsmålet når kurset publiseres.
+            const itemsBump = await setCourseItems(courseId, courseItemInputs, { actorId: options.actorId, agent: options.agent, versionRequest: { kind: "minor" } }, tx);
+            if (courseTextChanged && !itemsBump) {
+              await applyCourseVersionChange(tx, courseId, { kind: "minor" }, NO_SECTION_SNAPSHOT, options.actorId);
             }
-            if (replaced.type === "SECTION") {
-              if (usedElsewhere.sections.has(replaced.oldId)) continue;
-              // #1150 skive 2a-2: importens arkivering setter ikke merket fra kursarkiveringen (nullstiller et som er blitt stående).
-              await tx.courseSection.update({ where: { id: replaced.oldId }, data: { archivedAt: now, activeVersionId: null, archivedWithCourseId: null, activeVersionIdBeforeArchive: null } });
-              await recordAuditEvent({ entityType: auditEntityTypes.courseSection, entityId: replaced.oldId, action: auditActions.section.archived, actorId: options.actorId, metadata: { sectionId: replaced.oldId } }, tx);
-            } else {
-              if (usedElsewhere.modules.has(replaced.oldId)) continue;
-              await createAdminContentWriter(tx).archiveModule(replaced.oldId, now);
-              await recordAuditEvent({ entityType: auditEntityTypes.module, entityId: replaced.oldId, action: auditActions.adminContent.moduleArchived, actorId: options.actorId, metadata: { moduleId: replaced.oldId } }, tx);
-            }
-            replaced.oldArchived = true;
           }
         } else if (orderedItems) {
           const courseItemInputs: CourseItemInput[] = [];
@@ -1208,27 +1326,26 @@ export async function importCourseFromEnvelope(
             if (entry.type === "SECTION") {
               const staged = stagedSections.get(i);
               if (!staged) throw new Error("Internal: section was not staged before the import transaction.");
-              const persisted = await persistStagedSection(tx, staged, options.actorId);
+              // #1153: et nytt kurs fra fil kobler elementene til originalene (`origin` per element) når de finnes her.
+              const persisted = await persistStagedSection(tx, staged, options.actorId, { copiedFromId: entry.origin?.sectionId ?? null });
               // A held-back section has no active version, so publishing the course around it would
               // ship a blank page the participant can still mark as read. Same rule as modules.
               if (persisted.heldBackByTranslationGate) anyContentHeldBack = true;
               courseItemInputs.push({ type: "SECTION", sectionId: staged.sectionId });
               sectionCount += 1;
             } else {
-              const imported = await importModulePayload(entry.module, { actorId: options.actorId, mode: "createNew" }, tx);
+              const imported = await importModulePayload(entry.module, { actorId: options.actorId, mode: "createNew", copiedFromId: entry.origin?.moduleId ?? null }, tx);
               if (imported.heldBackByTranslationGate || (courseWantsPublish && !imported.published)) anyContentHeldBack = true;
-              if (!imported.published) anyModuleUnpublished = true;
               courseItemInputs.push({ type: "MODULE", moduleId: imported.moduleId });
               importedModuleIds.push(imported.moduleId);
             }
           }
-          await setCourseItems(courseId, courseItemInputs, { actorId: options.actorId, versionRequest: replaceVersionRequest }, tx);
+          await setCourseItems(courseId, courseItemInputs, { actorId: options.actorId, versionRequest: newCourseVersionRequest }, tx);
         } else {
           const importedModules: Array<{ moduleId: string; sortOrder: number }> = [];
           for (const item of payload.course.modules ?? []) {
             const imported = await importModulePayload(item.module, { actorId: options.actorId, mode: "createNew" }, tx);
             if (imported.heldBackByTranslationGate || (courseWantsPublish && !imported.published)) anyContentHeldBack = true;
-            if (!imported.published) anyModuleUnpublished = true;
             importedModules.push({ moduleId: imported.moduleId, sortOrder: item.sortOrder });
           }
           importedModules.sort((a, b) => a.sortOrder - b.sortOrder);
@@ -1238,7 +1355,7 @@ export async function importCourseFromEnvelope(
             importedModules.map((m) => ({ moduleId: m.moduleId, sortOrder: m.sortOrder })),
             tx,
             options.actorId,
-            replaceVersionRequest,
+            newCourseVersionRequest,
           );
         }
 
@@ -1250,23 +1367,23 @@ export async function importCourseFromEnvelope(
         // live course whose module has no active version — the participant hits "module not
         // available". The course waits with its modules; the author publishes both once the gaps
         // are filled.
+        // #1178 skive 2: kursets eget navn og beskrivelse gjennom samme port som «Publiser». Mangler et språk, holdes kurset
+        // tilbake som når en modul mangler et (#896 S4), og importen meldes som holdt tilbake. `publishCourse` ville avvist og
+        // stoppet hele importen. En oppdatering (`updatePlan`) rører ikke publiseringen og spørres ikke (kjent mangel, planen).
+        if (!updatePlan && payload.course.audit?.publishedAt && !anyContentHeldBack) {
+          const courseText = await tx.course.findUnique({ where: { id: courseId }, select: { title: true, description: true } });
+          if (courseTextGateIssues({ title: courseText?.title ?? null, description: courseText?.description ?? null }).length > 0) anyContentHeldBack = true;
+        }
+
         if (updatePlan) {
           // #1095: en oppdatering rører ikke publiseringstilstanden — verken kursets eller
           // elementenes. Produkteier: «det bør en bevisst handling til for å publisere dem».
         } else if (payload.course.audit?.publishedAt && !anyContentHeldBack) {
           await publishCourse(courseId, options.actorId, tx);
-        } else if (anyContentHeldBack || (options.mode === "replaceExisting" && anyModuleUnpublished)) {
+        } else if (anyContentHeldBack) {
           // ⚠️ #996: å HOPPE OVER publiseringen er ikke det samme som å sørge for at kurset er
-          // upublisert.
-          //
-          // Ved `mode: "replaceExisting"` finnes målkurset fra før, og kan allerede være publisert.
-          // Da lot vi det stå levende med en modul som mangler aktiv versjon — deltakeren møter
-          // «modul ikke tilgjengelig», og publiseringsinvarianten er brutt. Betingelsen over var
-          // skrevet med `createNew` i tankene, der et nytt kurs starter upublisert uansett.
-          //
-          // Vi avpubliserer i stedet for å nekte importen: forfatteren skal kunne oppdatere et kurs
-          // med ufullstendig oversettelse og fylle hullene etterpå. Det er samme valg som for
-          // moduler (#896 S4) — hold tilbake, ikke avvis.
+          // upublisert. Regelen ble skrevet for `replaceExisting`, der målkurset kunne være publisert fra før; den veien er
+          // fjernet for kurs (#1140 etappe 4b). Et nytt kurs starter upublisert, så dette er et sikkerhetsnett.
           // #1003: en livssyklusovergang skal ha sitt eget spor, i samme transaksjon (#961 for
           // seksjonssletting). Uten den kunne et kurs tas av lufta av en import og republiseres senere,
           // og revisjonshistorikken viste aldri at det var nede — og hvorfor. Bare når kurset faktisk
@@ -1282,7 +1399,7 @@ export async function importCourseFromEnvelope(
                 actorId: options.actorId,
                 metadata: {
                   courseId,
-                  reason: anyContentHeldBack ? "import_translation_gate_holdback" : "import_unpublished_module",
+                  reason: "import_translation_gate_holdback",
                   previousPublishedAt: before.publishedAt.toISOString(),
                   mode: options.mode,
                 },
@@ -1302,6 +1419,8 @@ export async function importCourseFromEnvelope(
               courseId,
               mode: options.mode,
               ...(updatePlan ? { summary } : {}),
+              // #1140 etappe 4b: utkastet importen skrev til (publisert kurs). Uten: skrevet rett i kurset.
+              ...(savedDraft ? { draftId: savedDraft.id, draftRevision: savedDraft.revision } : {}),
               moduleCount: importedModuleIds.length,
               // #1033: modulene i et kursimport har ingen egen importrad — uten id-ene her kunne
               // ingen måling knytte et spørsmål til pakken det kom med.
@@ -1309,6 +1428,8 @@ export async function importCourseFromEnvelope(
               sectionCount,
               sourcePublishedAt: payload.course.audit.publishedAt ?? null,
               ...envelopeProvenanceAuditMetadata(envelope.provenance),
+              // #1140 etappe 4c: et ekte token vinner over filas egen påstand (samme rekkefølge som modulimporten).
+              ...agentAuthoringAuditMetadata(options.agent),
             },
           },
           tx,
@@ -1318,7 +1439,7 @@ export async function importCourseFromEnvelope(
         // uten et ord om hvorfor. `anyContentHeldBack` er den ENESTE kilden til den forklaringen —
         // den utledes ikke av kursets tilstand alene (et kurs kan også være utkast fordi kilden
         // var det).
-        return { courseId, moduleIds: importedModuleIds, heldBackByTranslationGate: anyContentHeldBack, ...(updatePlan ? { summary } : {}) };
+        return { courseId, moduleIds: importedModuleIds, heldBackByTranslationGate: anyContentHeldBack, ...(updatePlan ? { summary } : {}), ...(savedDraft ? { draft: savedDraft } : {}) };
       },
       { timeout: IMPORT_TX_TIMEOUT_MS },
     );

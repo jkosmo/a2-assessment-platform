@@ -25,7 +25,8 @@
 // nås gjennom `onAction`, `onClick` og `afterRender`.
 
 import { escapeHtml } from "./html-escape.js";
-import { rowActionsHtml, installRowMoreMenus } from "./row-actions.js";
+import { intlLocale } from "./format-display.js";
+import { rowActionsHtml, slotActionsHtml, installRowMoreMenus } from "./row-actions.js";
 import { matchesLifecycleFilter } from "./content-status-badge.js";
 import { readViewState, writeViewState } from "./view-state.js";
 
@@ -175,7 +176,7 @@ export function createListPage(config) {
         if (va == null && vb == null) return 0;
         if (va == null) return 1;
         if (vb == null) return -1;
-        const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), locale());
+        const cmp = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), intlLocale(locale()));
         return cmp * dir;
       });
     }
@@ -189,7 +190,7 @@ export function createListPage(config) {
         if (c && c.id && !seen.has(c.id)) seen.set(c.id, c.title ?? c.id);
       }
     }
-    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1], locale()));
+    return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1], intlLocale(locale())));
   }
 
   function headerHtml() {
@@ -292,7 +293,11 @@ export function createListPage(config) {
     const rowHtml = (item) => {
       // #1080: kortvisningen på telefon skjuler tabellhodet og leser kolonnenavnet fra cellen.
       const tds = columns.map((col) => `<td${col.className ? ` class="${col.className}"` : ""} data-label="${escapeHtml(col.label || col.srLabel || "")}">${col.render(item, { view, filter: state.filter })}</td>`).join("");
-      const actions = rowActionsHtml(config.actions(item), { moreLabel: texts.more ?? "Mer" });
+      // #1169 skive 3: en side som sender plassene ({ primary, more, after }), får radens faste regel; en liste den gamle.
+      const acts = config.actions(item);
+      const actions = Array.isArray(acts)
+        ? rowActionsHtml(acts, { moreLabel: texts.more ?? "Mer" })
+        : slotActionsHtml(acts, { moreLabel: texts.more ?? "Mer" });
       return `<tr data-row-id="${escapeHtml(config.rowId(item))}"${config.rowAttrs ? ` ${config.rowAttrs(item)}` : ""}>${tds}<td class="col-actions"><div class="row-actions">${actions}</div></td></tr>`;
     };
     // Gruppenavnet er en overskrift i tabellen (h2 under sidas h1), så en skjermleser kan hoppe mellom
@@ -425,18 +430,23 @@ export function createListPage(config) {
   return {
     state,
     get items() { return state.items; },
-    /** Hent lista på nytt og tegn hele sida. */
+    /**
+     * Hent lista på nytt og tegn hele sida. #1155: med `stillShown` i oppsettet tegnes ingenting når svaret kommer etter at
+     * forfatteren har gått til et skjema (lista og skjemaet tegner i samme element).
+     */
     async reload() {
       try {
         state.items = await config.load();
         state.loaded = true;
         lazyState = "idle";
       } catch (err) {
+        if (config.stillShown && !config.stillShown()) throw err;
         // Serverens tekst vises aldri rått: sida oversetter den (describeApiError) gjennom `describeError`.
         const detalj = config.describeError ? config.describeError(err) : "";
         host.innerHTML = `<div class="empty-state"><p class="empty-state-title">${escapeHtml(texts.loadError)}</p>${detalj ? `<p class="empty-state-text">${escapeHtml(detalj)}</p>` : ""}</div>`;
         throw err;
       }
+      if (config.stillShown && !config.stillShown()) return state.items;
       renderAll();
       return state.items;
     },

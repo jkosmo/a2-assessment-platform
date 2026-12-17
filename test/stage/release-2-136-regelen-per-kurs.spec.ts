@@ -3,11 +3,11 @@ import { readAuth, stageBaseUrl } from "./stageAuth.js";
 import { vent } from "./pace.js";
 import { arkiverKurs } from "./arkiver.js";
 
-// 2.136.0 mot UTRULLET stage MED BRYTEREN PÅ: hele veien for regelen om beståtte per kurs, på ekte database og worker. Én modul i to kurs,
-// hovedversjon i A og mindre i B:
-//   - B beholder beståtten, og deltakeren er ferdig der;
-//   - A krever nytt forsøk, og deltakeren får kursbevis for versjon 2 først når hen har bestått på nytt;
-//   - en gammel avkrysning gir 409, og kravet i A står.
+// 2.136.0 mot UTRULLET stage MED BRYTEREN PÅ: regelen om beståtte per kurs, på ekte database og worker. Én modul i to kurs.
+// 2.211.0 (#1140 3d): skrevet om. Svar per kurs på modulsida finnes ikke etter vendingen (2.207.0): en hovedversjon av modulen endrer
+// ingen kurs. At kurs A tar den i bruk og krever nytt forsøk mens B ikke gjør det, måles i release-2-210-kursversjoner.spec.ts (punkt 1).
+//   - hovedversjon av modulen: begge kursene beholder beståtten;
+//   - en gammel avkrysning gir 409, og ingenting endres.
 // Hopper over hvis bryteren er av. Det testen skriver på stage: en modul, to kurs («Stage-test regel …») og kursbevis for testkontoen. Kursene og
 // modulen arkiveres etterpå. E-posten om hovedversjon er på på stage, så testkontoens adresse kan få en.
 // ⚠️ Tokenet skal ALDRI logges.
@@ -103,7 +103,7 @@ test.afterAll(async () => {
   if (t.moduleId) await api("POST", `/api/admin/content/modules/${t.moduleId}/archive`);
 });
 
-test("bestått i to kurs, så hovedversjon i A og mindre i B: B beholder, A må på nytt", async () => {
+test("bestått i to kurs, så hovedversjon av modulen: ingen kurs endres, og begge beholder beståtten", async () => {
   test.setTimeout(240_000);
   const modul = await api("POST", "/api/admin/content/modules", { title: L(`Stage-test regel modul ${stempel}`), certificationLevel: "basic" });
   expect(modul.status, modul.tekst.slice(0, 300)).toBe(201);
@@ -125,24 +125,15 @@ test("bestått i to kurs, så hovedversjon i A og mindre i B: B beholder, A må 
   const forhånd = await api("GET", `/api/admin/content/modules/${t.moduleId}/module-versions/${t.v2}/publish-preview-versioned`);
   expect(forhånd.status, forhånd.tekst.slice(0, 300)).toBe(200);
   expect(forhånd.json.anyonePassed).toBe(true);
-  const rader = forhånd.json.courses as Array<{ courseId: string; certificateHolders: number; majorEmailRecipients: number; canChooseVersion: boolean }>;
-  expect(rader.map((r) => r.courseId).sort()).toEqual([t.a, t.b].sort());
-  // 2.137.0: tjenestekontoen laget begge kursene, så den eier dem.
-  expect(rader.every((r) => r.canChooseVersion === true)).toBe(true);
-  expect(rader.find((r) => r.courseId === t.a)?.certificateHolders).toBe(1);
+  expect(forhånd.json).toMatchObject({ coursesWithModule: 2 });
 
-  const publisert = await api("POST", `/api/admin/content/modules/${t.moduleId}/module-versions/${t.v2}/publish-versioned`, {
-    moduleVersion: "major",
-    courseVersions: { [t.a!]: "major", [t.b!]: "minor" },
-    expectedCourseIds: [t.a, t.b],
-    confirmEmailRecipients: { [t.a!]: rader.find((r) => r.courseId === t.a)?.majorEmailRecipients },
-  });
+  const publisert = await api("POST", `/api/admin/content/modules/${t.moduleId}/module-versions/${t.v2}/publish-versioned`, { moduleVersion: "major" });
   expect(publisert.status, publisert.tekst.slice(0, 400)).toBe(200);
   expect(publisert.json.moduleVersion).toMatchObject({ versionMajor: 2, versionMinor: 0 });
   bryterenPå = true;
 
+  expect(await modulen(t.a)).toMatchObject({ moduleStatus: "PASSED" });
   expect(await modulen(t.b)).toMatchObject({ moduleStatus: "PASSED" });
-  expect(await modulen(t.a)).toMatchObject({ moduleStatus: "REVISED_RETAKE_REQUIRED", retakeRequired: true });
 });
 
 test("den gamle avkrysningen gir 409, og ingenting endres", async () => {
@@ -152,23 +143,11 @@ test("den gamle avkrysningen gir 409, og ingenting endres", async () => {
   const gammel = await api("POST", `/api/admin/content/modules/${t.moduleId}/module-versions/${v3}/publish`, { supersedesEarlierPasses: true });
   expect(gammel.status, gammel.tekst.slice(0, 300)).toBe(409);
   expect(gammel.json.error).toBe("client_outdated");
-  expect((await api("GET", `/api/modules/${t.moduleId}`)).json.module.activeVersion.id).toBe(t.v2);
+  // Deltakeren får det kursene viser (v1, begge står på hovedversjon 1), aldri den tredje.
+  expect((await api("GET", `/api/modules/${t.moduleId}`)).json.module.activeVersion.id).not.toBe(v3);
+  expect(await modulen(t.a!)).toMatchObject({ moduleStatus: "PASSED" });
   expect(await modulen(t.b!)).toMatchObject({ moduleStatus: "PASSED" });
 });
 
-test("består på nytt: A er ferdig, med kursbevis for versjon 2, og B står urørt", async () => {
-  test.skip(!bryterenPå, "bryteren er av");
-  test.setTimeout(240_000);
-  // Den tredje versjonen fra forrige test er ikke publisert, så deltakeren får v2.
-  await taModulen();
-  await ventPåStatus(t.a!, "PASSED");
-  expect((await modulen(t.a!))?.retakeRequired).toBeUndefined();
-  let iA: Array<{ versionMajor: number }> = [];
-  for (let forsøk = 0; forsøk < 20 && !iA.some((c) => c.versionMajor === 2); forsøk += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 3_000));
-    iA = await bevis(t.a!);
-  }
-  expect(iA.map((c) => c.versionMajor).sort()).toEqual([1, 2]);
-  expect(await bevis(t.b!)).toHaveLength(1);
-  expect(await modulen(t.b!)).toMatchObject({ moduleStatus: "PASSED" });
-});
+// 2.211.0 (#1140 3d): «består på nytt: A er ferdig, med kursbevis for versjon 2» er tatt ut. Kurs A krever ikke lenger nytt forsøk
+// av en hovedversjon på modulsida; veien dit («Ta i bruk» og kursets «Publiser» som hoved) står i release-2-210-kursversjoner.spec.ts.

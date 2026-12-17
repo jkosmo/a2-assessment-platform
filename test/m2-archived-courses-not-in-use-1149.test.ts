@@ -368,6 +368,43 @@ describe("#1149: listene viser bare aktive kurs som bruk", () => {
     // Koblingen til det arkiverte kurset finnes fortsatt: bare tallet er endret.
     expect(await prisma.courseThemeAssignment.count({ where: { themeId: onlyArchived.id } })).toBe(1);
   });
+
+  // #1168: slettedialogen viste lista sitt tall (bare aktive), mens slettingen kobler fra alle. Forhåndsvisningen teller som
+  // slettingen, og sier hvor mange av dem som er arkivert.
+  it("#1168: temaets slette-forhåndsvisning teller alle kurs som slettingen, og de arkiverte for seg", async () => {
+    const archived = await createCourse("arkivert kurs", "archived", {});
+    const draft = await createCourse("utkast", "draft", {});
+    const published = await createCourse("publisert", "published", {});
+    const mixed = await prisma.courseTheme.create({ data: { name: JSON.stringify(L(tag("tema slett alle tre"))) }, select: { id: true } });
+    const unused = await prisma.courseTheme.create({ data: { name: JSON.stringify(L(tag("tema ubrukt"))) }, select: { id: true } });
+    await prisma.courseThemeAssignment.createMany({
+      data: [
+        { themeId: mixed.id, courseId: archived.id },
+        { themeId: mixed.id, courseId: draft.id },
+        { themeId: mixed.id, courseId: published.id },
+      ],
+    });
+
+    const preview = await request(app).get(`/api/admin/content/themes/${mixed.id}/delete-preview`).set(ADMIN);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(preview.body).toEqual({ themeId: mixed.id, courseCount: 3, archivedCourseCount: 1 });
+    // KONTROLL: et tema uten kurs.
+    expect((await request(app).get(`/api/admin/content/themes/${unused.id}/delete-preview`).set(ADMIN)).body)
+      .toEqual({ themeId: unused.id, courseCount: 0, archivedCourseCount: 0 });
+
+    // Slettingen kobler fra det samme tallet.
+    const deleted = await request(app).delete(`/api/admin/content/themes/${mixed.id}`).set(ADMIN);
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.detachedCourseCount).toBe(preview.body.courseCount);
+    expect((await request(app).get(`/api/admin/content/themes/${mixed.id}/delete-preview`).set(ADMIN)).status).toBe(404);
+  });
+
+  it("#1168: bare administratoren får forhåndsvisningen, som slettingen", async () => {
+    const theme = await prisma.courseTheme.create({ data: { name: JSON.stringify(L(tag("tema vakt"))) }, select: { id: true } });
+    const smo = { ...ADMIN, "x-user-id": `smo-1168-${Date.now()}`, "x-user-email": `smo.1168.${Date.now()}@x.test`, "x-user-roles": "SUBJECT_MATTER_OWNER" };
+    expect((await request(app).get(`/api/admin/content/themes/${theme.id}/delete-preview`).set(smo)).status).toBe(403);
+    expect((await request(app).delete(`/api/admin/content/themes/${theme.id}`).set(smo)).status).toBe(403);
+  });
 });
 
 describe("#1149: et arkivert kurs gjenopprettes med et element som er arkivert i mellomtiden", () => {
@@ -448,7 +485,12 @@ describe("#1149: et arkivert kurs gjenopprettes med et element som er arkivert i
   });
 });
 
-describe("#1149: importens «oppdater kurs» arkiverer et utbyttet element som bare et arkivert kurs bruker", () => {
+// #1140 etappe 4b: importen bytter ikke lenger ut det forfatteren ikke eier, og arkiverer derfor ingenting. Regelen fra #1149 («det
+// gamle arkiveres når bare et arkivert kurs ellers bruker det») er borte sammen med byttet. Det fremmede elementet KLONES inn i
+// kursets utkast, og originalen står urørt, uansett hvem andre som bruker den. Testen under er skrevet om til å måle det: ingen av
+// originalene arkiveres, heller ikke den som bare et arkivert kurs ellers bruker. Kloningen selv er målt i
+// test/m2-course-update-import-1095.test.ts.
+describe("#1149 / #1140 4b: importens «oppdater kurs» arkiverer ikke det den kloner, uansett hvem andre som bruker det", () => {
   const smo = () => ({
     "x-user-id": `archived-1149-smo-${RUN}`,
     "x-user-email": `archived.1149.smo.${RUN}@x.test`,
@@ -488,9 +530,9 @@ describe("#1149: importens «oppdater kurs» arkiverer et utbyttet element som b
     return id;
   }
 
-  it("arkivert kurs ellers: arkiveres. KONTROLL, aktivt kurs ellers: blir stående", async () => {
+  it("arkivert kurs ellers: blir stående. Aktivt kurs ellers: blir stående", async () => {
     // Administratoren eier fire elementer. Fagansvarlig legger dem i sitt kurs og oppdaterer kurset fra fil:
-    // det hen ikke eier, byttes ut med egne kopier, og det gamle arkiveres når ingen andre AKTIVE kurs bruker det.
+    // det hen ikke eier, klones inn i utkastet, og originalene røres ikke.
     const sectionInArchived = await apiSection(tag("seksjon, ellers i arkivert kurs"));
     const sectionInActive = await apiSection(tag("seksjon, ellers i aktivt kurs"));
     const moduleInArchived = await apiModule(tag("modul, ellers i arkivert kurs"));
@@ -518,18 +560,27 @@ describe("#1149: importens «oppdater kurs» arkiverer et utbyttet element som b
 
     const imported = await request(app).post("/api/admin/content/courses/import").set(smo()).send({ payload: file, mode: "updateExisting", targetId: courseId });
     expect(imported.status, JSON.stringify(imported.body).slice(0, 400)).toBe(201);
-    const replaced = imported.body.summary.replacedUnownedIds as Array<{ type: string; oldId: string; oldArchived: boolean }>;
-    expect(replaced.map((r) => [r.type, r.oldId, r.oldArchived])).toEqual([
-      ["SECTION", sectionInArchived, true],
-      ["SECTION", sectionInActive, false],
-      ["MODULE", moduleInArchived, true],
-      ["MODULE", moduleInActive, false],
+    const cloned = imported.body.summary.clonedIds as Array<{ type: string; originalId: string; cloneId: string }>;
+    expect(cloned.map((c) => [c.type, c.originalId])).toEqual([
+      ["SECTION", sectionInArchived],
+      ["SECTION", sectionInActive],
+      ["MODULE", moduleInArchived],
+      ["MODULE", moduleInActive],
     ]);
+    // Klonene er nye elementer, ikke arkivert.
+    for (const c of cloned) {
+      expect(c.cloneId).not.toBe(c.originalId);
+      expect((c.type === "SECTION" ? await sectionRow(c.cloneId) : await moduleRow(c.cloneId))?.archivedAt, `klon av ${c.originalId}`).toBeNull();
+    }
 
-    // Arkivert, ikke slettet, og det arkiverte kurset har fortsatt raden sin.
-    expect((await sectionRow(sectionInArchived))?.archivedAt).not.toBeNull();
-    expect((await moduleRow(moduleInArchived))?.archivedAt).not.toBeNull();
+    // Det bare et arkivert kurs ellers bruker: IKKE arkivert av importen (før 4b ble det arkivert), og det arkiverte kurset har
+    // fortsatt radene sine.
+    expect((await sectionRow(sectionInArchived))?.archivedAt).toBeNull();
+    expect((await moduleRow(moduleInArchived))?.archivedAt).toBeNull();
     expect(await prisma.courseItem.count({ where: { courseId: otherArchived.id } })).toBe(2);
+    // Fagansvarligs kurs, slik deltakerne ser det, har de fire originalene som før.
+    expect((await prisma.courseItem.findMany({ where: { courseId }, orderBy: { sortOrder: "asc" }, select: { sectionId: true, moduleId: true } })).map((i) => i.sectionId ?? i.moduleId))
+      .toEqual([sectionInArchived, sectionInActive, moduleInArchived, moduleInActive]);
     // Det aktive kurset bruker sine fortsatt: de står urørt.
     expect((await sectionRow(sectionInActive))?.archivedAt).toBeNull();
     expect((await moduleRow(moduleInActive))?.archivedAt).toBeNull();

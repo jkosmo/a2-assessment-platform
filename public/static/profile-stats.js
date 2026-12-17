@@ -9,6 +9,7 @@
 // gang, også om ny henting av statistikken feiler. Bildet er pynt (alt=""): linja ved siden av sier det samme med ord.
 
 import { escapeHtml } from "/static/html-escape.js";
+import { intlLocale } from "/static/format-display.js";
 
 export const MASCOT_MOODS_URL = "/static/mascot/moods.json";
 
@@ -59,7 +60,7 @@ function formatWeekRange(week, locale) {
   const from = new Date(`${week.from}T12:00:00Z`);
   const to = new Date(`${week.to}T12:00:00Z`);
   try {
-    const format = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone: "UTC" });
+    const format = new Intl.DateTimeFormat(intlLocale(locale), { day: "numeric", month: "short", timeZone: "UTC" });
     return typeof format.formatRange === "function" ? format.formatRange(from, to) : `${format.format(from)} – ${format.format(to)}`;
   } catch {
     return `${week.from} – ${week.to}`;
@@ -68,7 +69,7 @@ function formatWeekRange(week, locale) {
 
 function formatCount(value, locale) {
   try {
-    return new Intl.NumberFormat(locale).format(Number(value) || 0);
+    return new Intl.NumberFormat(intlLocale(locale)).format(Number(value) || 0);
   } catch {
     return String(Number(value) || 0);
   }

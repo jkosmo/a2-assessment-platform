@@ -2,7 +2,7 @@ import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
-import { resolveShownMajorForScope, ShownMajorScopeOutdatedError } from "../src/modules/module/participantModuleVersion.js";
+import { resolveShownMajorForScope } from "../src/modules/module/participantModuleVersion.js";
 
 // #1140 etappe 1 (doc/design/PLAN_1140_E1.md): hvilken versjon av en modul en deltaker får.
 //
@@ -78,7 +78,10 @@ async function moduleWithVersions(name: string, numbers: Array<[number, number]>
   return { moduleId: module.id, title, v: (number: string) => versions.get(number) as string };
 }
 
-/** Et kurs med modulen. `shown` er hovedversjonen kurset har låst (utelatt = følger modulens nyeste). */
+/**
+ * Et kurs med modulen. `shown` er hovedversjonen kurset har låst. Utelatt: kurset får ingen kravrad for modulen, og følger modulens
+ * nyeste. (Til 2.212.0, #1140 3e, var dette en rad med tomt felt; feltet er nå påkrevd, og «uten lås» er bare «uten rad».)
+ */
 async function courseWith(
   moduleId: string,
   options: { shown?: number; published?: boolean; archived?: boolean; policy?: "OPEN" | "RESTRICTED" } = {},
@@ -90,7 +93,7 @@ async function courseWith(
       publishedAt: options.published === false ? null : new Date(),
       archivedAt: options.archived ? new Date() : null,
       items: { create: [{ itemType: "MODULE", moduleId, sortOrder: 0 }] },
-      moduleRequirements: { create: [{ moduleId, minModuleMajor: 1, shownModuleMajor: options.shown ?? null }] },
+      ...(options.shown === undefined ? {} : { moduleRequirements: { create: [{ moduleId, minModuleMajor: 1, shownModuleMajor: options.shown }] } }),
     },
     select: { id: true },
   });
@@ -195,7 +198,7 @@ describe("#1140 etappe 1: kurset modulen åpnes fra, bestemmer", () => {
     const closed = await courseWith(module.moduleId, { shown: 1, policy: "RESTRICTED" });
     await courseWith(module.moduleId, { shown: 2 });
     const other = await moduleWithVersions("annen modul", [[1, 0]]);
-    const unrelated = await courseWith(other.moduleId);
+    const unrelated = await courseWith(other.moduleId, { shown: 1 });
 
     for (const courseId of [closed, unrelated, "finnes-ikke", "x".repeat(200)]) {
       await expectShown(headers, module.moduleId, module.v("2.0"), courseId);
@@ -381,12 +384,15 @@ describe("#1140 etappe 1: grensetilfeller som er notert, ikke løst", () => {
   });
 });
 
-describe("#1140 etappe 1: en lås som dukker opp mens innleveringen er på vei", () => {
-  it("kursene ble regnet ut uten låser, og nå finnes en: avbrytes, så kalleren kan be deltakeren laste på nytt", async () => {
+// 2.211.0 (#1140 3d): tilfellet «kursene ble regnet ut uten låser, og nå finnes en» er borte med hurtigveien. Forberedelsen gir
+// alltid kursene, og låsene i dem leses på nytt under innholdslåsen.
+describe("#1140 etappe 1: kursene endres mens innleveringen er på vei", () => {
+  it("en lås som dukker opp i et kurs fra forberedelsen, leses under låsen", async () => {
     const module = await moduleWithVersions("kappløp", [[1, 0], [2, 0]]);
-    expect(await resolveShownMajorForScope(prisma, module.moduleId, null)).toBeNull();
-    await courseWith(module.moduleId, { shown: 1 });
-    await expect(resolveShownMajorForScope(prisma, module.moduleId, null)).rejects.toBeInstanceOf(ShownMajorScopeOutdatedError);
+    const courseId = await courseWith(module.moduleId);
+    expect(await resolveShownMajorForScope(prisma, module.moduleId, [courseId])).toBeNull();
+    await prisma.courseModuleRequirement.create({ data: { courseId, moduleId: module.moduleId, minModuleMajor: 1, shownModuleMajor: 1 } });
+    expect(await resolveShownMajorForScope(prisma, module.moduleId, [courseId])).toBe(1);
   });
 
   it("et kurs fra forberedelsen er avpublisert eller har mistet modulen før låsen: det teller ikke lenger", async () => {

@@ -32,9 +32,11 @@ type SectionRow = { id: string; title: string; archivedAt: Date | null; activeVe
 type ModuleRow = {
   id: string;
   title: string;
+  description?: string | null;
+  versions?: Array<{ title: string | null; description: string | null }>;
   archivedAt: Date | null;
   activeVersionId: string | null;
-  activeVersion: { publishedAt: Date | null } | null;
+  activeVersion: { publishedAt: Date | null; title?: string | null; description?: string | null } | null;
 };
 type ItemRow = {
   id: string;
@@ -151,9 +153,13 @@ function moduleItem(id: string, sortOrder: number, module: Partial<ModuleRow>): 
     module: {
       id: `mod-${id}`,
       title: id,
+      // #1177 skive 3: oppslaget henter versjonens tekst og den nyeste publiserte (`publishedModuleTextSelect`). Versjonen fra gammel
+      // kode (`title: null`) gir modulens tittel, som fiksturen forventer.
+      description: null,
+      versions: [],
       archivedAt: null,
       activeVersionId: "v1",
-      activeVersion: { publishedAt: new Date("2026-01-01") },
+      activeVersion: { publishedAt: new Date("2026-01-01"), title: null, description: null },
       ...module,
     },
     section: null,
@@ -300,7 +306,8 @@ describe("#958 bevisporten og deltakersekvensen får radene fra samme dør", () 
   async function issue(items: ItemRow[], reads: string[]) {
     const created: Array<{ courseId: string }> = [];
     // #934: versjonen er påkrevd i utstedelsen; uten den sto `undefined` i oppslaget og testen ble grønn.
-    const courseRow = { id: COURSE_ID, publishedAt: new Date("2026-01-01"), archivedAt: null, versionMajor: 1, versionMinor: 0, items: [] };
+    // 28.11.2026: åpent kurs (et bestått teller bare i kurs deltakeren ser; her ser alle det).
+    const courseRow = { id: COURSE_ID, publishedAt: new Date("2026-01-01"), archivedAt: null, enrollmentPolicy: "OPEN", versionMajor: 1, versionMinor: 0, items: [] };
     const client = createClient(items, {
       $transaction: (cb: (tx: unknown) => unknown) => cb(client),
       course: {

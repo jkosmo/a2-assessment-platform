@@ -112,8 +112,14 @@ describe("#896 S6 workspace export/import", () => {
       select: { activeVersionId: true, title: true },
     });
     expect(targetModule?.activeVersionId).toBeNull();
-    // And the module keeps its own identity — the package's title does not overwrite it.
-    expect(targetModule?.title).toContain("Target");
+    // #1177 skive 3: the package's title lands in the new, unpublished version AND as the working title, as for sections
+    // (`appendInactiveSectionVersion`). Before drafts existed (#896), a title from the file would have reached participants at
+    // once, so the module kept its own; now participants read the published version's title, and the working title has to match
+    // the draft or the next save would put the old name back (the slice 3 review).
+    expect(targetModule?.title).toContain("Source");
+    const draft = await prisma.moduleVersion.findFirstOrThrow({ where: { moduleId: target }, orderBy: { versionNo: "desc" }, select: { title: true, publishedAt: true } });
+    expect(draft.publishedAt).toBeNull();
+    expect(draft.title).toBe(targetModule?.title);
 
     await request(app).delete(`/api/admin/content/modules/${target}`).set(adminHeaders);
     await request(app).post(`/api/admin/content/modules/${source}/unpublish`).set(adminHeaders);

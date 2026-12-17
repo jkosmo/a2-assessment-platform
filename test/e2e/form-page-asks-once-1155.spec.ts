@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
+import { revealRowAction } from "./admin-content-helpers.js";
 
 // #1155 (QA-porten 2.157.2): når spør skjemasida før ulagret arbeid går tapt?
 //
@@ -352,7 +353,19 @@ test.describe("#1155 — klasser", () => {
     await expect(page.locator("#className")).toBeVisible();
     await expect(page.locator("#className")).toHaveValue("Kull 2027");
 
-    // Samme regel når klassen åpnes av nettleserens tilbake-knapp (ruta), ikke av «Åpne» i lista.
+  });
+
+  // Samme regel når klassen åpnes av nettleserens tilbake-knapp (ruta), ikke av «Åpne» i lista. #1170: adressen avgjør fanen, og
+  // en oppføring uten `?tab=` åpner første fane. (Med lista rett under går «← Tilbake» ett steg tilbake, så historikken under
+  // bygges med en klasse åpnet rett fra adressen.)
+  test("en klasse åpnet av nettleserens tilbake-knapp, uten fane i adressen, åpner på første fane", async ({ page }) => {
+    await mockKlasser(page);
+    await page.goto("/deltakere/klasser?id=cls-1");
+    await expect(page.locator("#className")).toHaveValue("Kull 2026");
+    await page.locator("#formBackLink").click();
+    await expect(page.locator("#classesTableBody")).toContainText("Kull 2027");
+    await page.locator('[data-action="open"][data-id="cls-2"]').click();
+    await expect(page.locator("#className")).toHaveValue("Kull 2027");
     await page.locator("#formTab-innstillinger").click();
     await expect(page.locator("#className")).toBeHidden();
     await page.goBack();
@@ -391,10 +404,11 @@ test.describe("#1155 — klasser", () => {
       await svar.port;
       await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
     });
-    page.on("dialog", (dialog) => void dialog.accept());
     await page.goto("/deltakere/klasser");
     await expect(page.locator("#classesTableBody")).toContainText("Kull 2026");
-    await page.locator('[data-action="archive"][data-id="cls-1"]').click();
+    await (await revealRowAction(page, page.locator('[data-action="archive"][data-id="cls-1"]'))).click();
+    // #1168: bekreftes i sidas dialog, ikke nettleserens spørreboks.
+    await page.locator("#moduleLifecycleDialogConfirmBtn").click();
     await expect.poll(() => svar.kall).toBe(1);
     await aapneKlasse(page, "cls-2");
     await page.locator("#className").fill("Ulagret navn");
@@ -405,3 +419,236 @@ test.describe("#1155 — klasser", () => {
     await expect(page.locator("#formPageDirty")).toHaveText("Ulagrede endringer");
   });
 });
+
+// ───────────────── #1155, de kjente manglene fra 2.158.1 (bygget 28.11.2026) ─────────────────
+
+test.describe("#1155 — jobber som blir ferdige etter at forfatteren har gått videre", () => {
+  test("klasser: et kurs som tildeles, fulgt av «← Tilbake»: klassen tegnes ikke over lista når svaret kommer", async ({ page }) => {
+    await mockKlasser(page);
+    const svar = tilbakeholdt();
+    await page.route("**/api/admin/content/classes/cls-1/courses", async (route: Route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      svar.kall += 1;
+      await svar.port;
+      await route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+    });
+    await page.goto("/deltakere/klasser");
+    await aapneKlasse(page, "cls-1");
+    await page.locator("#courseSelect").selectOption("course-1");
+    await page.locator("#assignCourseBtn").click();
+    await expect.poll(() => svar.kall).toBe(1);
+    await page.locator("#formBackLink").click();
+    await expect(page.locator("#classesTableBody")).toContainText("Kull 2026");
+
+    svar.slipp();
+    await page.waitForTimeout(800);
+    await expect(page.locator("#className")).toHaveCount(0);
+    await expect(page.locator("#classesTableBody")).toContainText("Kull 2026");
+  });
+
+  test("klasser: en lagring av én klasse som blir ferdig mens forfatteren skriver i en annen, merker ikke den andre «Alt lagret»", async ({ page }) => {
+    await mockKlasser(page);
+    // Sidas spørsmål ved «← Tilbake» mens lagringen går (skjemaet er fortsatt ulagret): OK.
+    samleDialoger(page, () => "ok");
+    const svar = tilbakeholdt();
+    await page.route("**/api/admin/content/classes/cls-1", async (route: Route) => {
+      if (route.request().method() !== "PATCH") return route.fallback();
+      svar.kall += 1;
+      await svar.port;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ class: { ...KLASSER[0], name: "Nytt navn A" } }) });
+    });
+    await page.goto("/deltakere/klasser");
+    await aapneKlasse(page, "cls-1");
+    await page.locator("#className").fill("Nytt navn A");
+    await page.locator("#formSaveBtn, [data-form-save]").first().click();
+    await expect.poll(() => svar.kall).toBe(1);
+    await page.locator("#formBackLink").click();
+    await aapneKlasse(page, "cls-2");
+    await page.locator("#className").fill("Ulagret B");
+    await expect(page.locator("#formPageDirty")).toHaveText("Ulagrede endringer");
+
+    svar.slipp();
+    await page.waitForTimeout(800);
+    await expect(page.locator("#className")).toHaveValue("Ulagret B");
+    await expect(page.locator("#formPageDirty")).toHaveText("Ulagrede endringer");
+  });
+
+  test("klasser: kurset er tildelt, men klassen hentes fortsatt på nytt når forfatteren går «← Tilbake»: den tegnes ikke over lista", async ({ page }) => {
+    await mockKlasser(page);
+    const svar = tilbakeholdt();
+    let hentinger = 0;
+    await page.route("**/api/admin/content/classes/cls-1", async (route: Route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      hentinger += 1;
+      // Den første hentingen åpner klassen; den andre er hentingen etter tildelingen, og den holdes tilbake.
+      if (hentinger >= 2) { svar.kall += 1; await svar.port; }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ class: KLASSER[0] }) });
+    });
+    await page.goto("/deltakere/klasser");
+    await aapneKlasse(page, "cls-1");
+    await page.locator("#courseSelect").selectOption("course-1");
+    await page.locator("#assignCourseBtn").click();
+    await expect.poll(() => svar.kall).toBe(1);
+    // Skjemaet står mens hentingen går (`openClass` tegner «laster»); «← Tilbake» er lenka i hodet om den står, ellers lista via ruta.
+    await page.evaluate(() => { history.pushState({}, "", "/deltakere/klasser"); window.dispatchEvent(new PopStateEvent("popstate")); });
+    await expect(page.locator("#classesTableBody")).toContainText("Kull 2026");
+
+    svar.slipp();
+    await page.waitForTimeout(800);
+    await expect(page.locator("#className")).toHaveCount(0);
+    await expect(page.locator("#classesTableBody")).toContainText("Kull 2026");
+  });
+
+  test("klasser: «Arkiver» i hodet, så tilbake-knappen mens arkiveringen går: klassen tegnes ikke over lista", async ({ page }) => {
+    await mockKlasser(page);
+    const svar = tilbakeholdt();
+    await page.route("**/api/admin/content/classes/cls-1/archive", async (route: Route) => {
+      svar.kall += 1;
+      await svar.port;
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+    });
+    await page.goto("/deltakere/klasser");
+    await aapneKlasse(page, "cls-1");
+    const hode = page.locator(".form-page-actions").first();
+    await hode.locator("details.row-more > summary").click();
+    await hode.locator('[data-action="archive"]').click();
+    await page.locator("#moduleLifecycleDialogConfirmBtn").click();
+    await expect.poll(() => svar.kall).toBe(1);
+    await page.goBack();
+    await expect(page.locator("#classesTableBody")).toContainText("Kull 2026");
+
+    svar.slipp();
+    await page.waitForTimeout(800);
+    await expect(page.locator("#className")).toHaveCount(0);
+  });
+
+  test("klasser: «Slett» på en arkivert klasse, og en annen klasse åpnet mens slettingen går: den andre står, med ulagret navn", async ({ page }) => {
+    await mockKlasser(page);
+    const svar = tilbakeholdt();
+    await page.route("**/api/admin/content/classes/cls-1", async (route: Route) => {
+      const metode = route.request().method();
+      if (metode === "DELETE") {
+        svar.kall += 1;
+        await svar.port;
+        return route.fulfill({ status: 204, body: "" });
+      }
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ class: { ...KLASSER[0], archivedAt: "2026-11-01T08:00:00.000Z", lifecycle: "archived" } }) });
+    });
+    await page.goto("/deltakere/klasser");
+    await aapneKlasse(page, "cls-1");
+    const hode = page.locator(".form-page-actions").first();
+    await hode.locator("details.row-more > summary").click();
+    await hode.locator('[data-action="delete"]').click();
+    await page.locator("#moduleLifecycleDialogConfirmBtn").click();
+    await expect.poll(() => svar.kall).toBe(1);
+    // Inne i sida (ingen ny lasting, så slettingen som venter, lever): tilbake til lista, så den andre klassen.
+    await page.goBack();
+    await expect(page.locator("#classesTableBody")).toContainText("Kull 2027");
+    await aapneKlasse(page, "cls-2");
+    await page.locator("#className").fill("Ulagret navn");
+
+    svar.slipp();
+    await page.waitForTimeout(800);
+    await expect(page.locator("#className")).toHaveValue("Ulagret navn");
+  });
+
+  test("klasser: to deltakere fjernet rett etter hverandre i samme klasse: begge er borte fra skjermen når svarene kommer", async ({ page }) => {
+    await mockKlasser(page);
+    const medlemmer = [
+      { userId: "u-a", name: "Anne A", email: "anne@x.test" },
+      { userId: "u-b", name: "Bjørn B", email: "bjorn@x.test" },
+    ];
+    const lagret = new Set(medlemmer.map((m) => m.userId));
+    const svarA = tilbakeholdt();
+    const svarB = tilbakeholdt();
+    await page.route("**/api/admin/content/classes/cls-1/members", (route: Route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ members: medlemmer.filter((m) => lagret.has(m.userId)) }) }),
+    );
+    await page.route("**/api/admin/content/classes/cls-1/members/*", async (route: Route) => {
+      const userId = new URL(route.request().url()).pathname.split("/").pop() ?? "";
+      const svar = userId === "u-a" ? svarA : svarB;
+      svar.kall += 1;
+      await svar.port;
+      lagret.delete(userId);
+      await route.fulfill({ status: 204, body: "" });
+    });
+    await page.goto("/deltakere/klasser");
+    await aapneKlasse(page, "cls-1");
+    await expect(page.locator("#memberChips")).toContainText("Anne A");
+    await page.locator('#memberChips [data-remove-member="u-a"]').click();
+    await page.locator('#memberChips [data-remove-member="u-b"]').click();
+    await expect.poll(() => svarA.kall + svarB.kall).toBe(2);
+
+    // A først: klassen hentes på nytt mens B fortsatt står lagret. Så B: den hentes på nytt igjen, og B er borte.
+    svarA.slipp();
+    await expect(page.locator("#memberChips")).not.toContainText("Anne A");
+    svarB.slipp();
+    await expect(page.locator("#memberChips")).not.toContainText("Bjørn B");
+  });
+
+  test("klasser: «Hopp til hovedinnhold» i et skjema med ulagret navn spør ikke og henter ikke klassen på nytt", async ({ page }) => {
+    await mockKlasser(page);
+    const dialoger = samleDialoger(page, () => "avbryt");
+    let hentet = 0;
+    await page.route("**/api/admin/content/classes/cls-1", async (route: Route) => {
+      if (route.request().method() === "GET") hentet += 1;
+      return route.fallback();
+    });
+    await page.goto("/deltakere/klasser");
+    await aapneKlasse(page, "cls-1");
+    const før = hentet;
+    await page.locator("#className").fill("Ulagret navn");
+    await page.locator(".skip-nav").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(500);
+    expect(dialoger).toEqual([]);
+    expect(hentet).toBe(før);
+    await expect(page.locator("#className")).toHaveValue("Ulagret navn");
+    await expect(page.locator("#formPageDirty")).toHaveText("Ulagrede endringer");
+  });
+
+  test("seksjoner: tilbake og fram mens en treg liste laster: lista tegnes ikke over seksjonen, og ulagret tekst står", async ({ page }) => {
+    await mockSeksjoner(page);
+    await page.goto("/admin-content/sections");
+    await expect(page.locator("#sectionsTableBody")).toContainText("Tittel A");
+    // Fra nå holdes lista tilbake.
+    const svar = tilbakeholdt();
+    await page.route("**/api/admin/content/sections", async (route: Route) => {
+      svar.kall += 1;
+      await svar.port;
+      await route.fallback();
+    });
+    await aapneSeksjon(page, "sec-a");
+    await page.goBack();
+    await expect.poll(() => svar.kall).toBeGreaterThan(0);
+    await page.goForward();
+    await expect(page.locator("#titleInput")).toHaveValue("Tittel A bokmål");
+    await page.locator("#titleInput").fill("Ulagret tittel");
+
+    svar.slipp();
+    await page.waitForTimeout(800);
+    await expect(page.locator("#titleInput")).toHaveValue("Ulagret tittel");
+    await expect(page.locator("#sectionsTableBody")).toHaveCount(0);
+  });
+
+  test("seksjoner: «Hopp til hovedinnhold» i et skjema med ulagret tekst spør ikke og henter ikke seksjonen på nytt", async ({ page }) => {
+    await mockSeksjoner(page);
+    const dialoger = samleDialoger(page, () => "avbryt");
+    let hentet = 0;
+    await page.route("**/api/admin/content/sections/sec-a", async (route: Route) => {
+      if (route.request().method() === "GET") hentet += 1;
+      return route.fallback();
+    });
+    await page.goto("/admin-content/sections");
+    await aapneSeksjon(page, "sec-a");
+    const før = hentet;
+    await page.locator("#titleInput").fill("Ulagret tittel");
+    await page.locator(".skip-nav").focus();
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(500);
+    expect(dialoger).toEqual([]);
+    expect(hentet).toBe(før);
+    await expect(page.locator("#titleInput")).toHaveValue("Ulagret tittel");
+  });
+});
+

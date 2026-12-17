@@ -1,5 +1,6 @@
 import type { AssessmentJobStatus as AssessmentJobStatusType, SubmissionStatus as SubmissionStatusType } from "@prisma/client";
 import { prisma } from "../../db/prisma.js";
+import { publishedModuleTextSelect } from "../content/moduleTitle.js";
 
 type CreateAssessmentJobInput = {
   submissionId: string;
@@ -212,7 +213,7 @@ export function createAssessmentJobRepository(client: AssessmentJobRepositoryCli
           submissionStatus: true,
           submittedAt: true,
           user: { select: { name: true, email: true } },
-          module: { select: { id: true, title: true } },
+          module: { select: { id: true, ...publishedModuleTextSelect } },
           assessmentJobs: {
             where: { status: "FAILED" },
             orderBy: { updatedAt: "desc" },

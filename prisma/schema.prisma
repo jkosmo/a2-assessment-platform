@@ -122,6 +122,8 @@ model User {
   agentAuthoringTokens          AgentAuthoringToken[]    @relation("AgentAuthoringTokens")
   contentOwnerships             ContentOwner[]           @relation("ContentOwnerships")
   courseVersionNotices          CourseVersionNotice[]
+  // #1140 etappe 3c: e-posten til kurseierne om en ny hovedversjon av en modul.
+  moduleMajorNotices            ModuleMajorNotice[]
   // #1142: e-posten om nye kurs, én rad per person og kurs.
   courseAssignmentNotices       CourseAssignmentNotice[]
   // #934 skive 5a-2: beståtte per innlevering.
@@ -244,6 +246,8 @@ model Module {
   id                     String                  @id @default(cuid())
   title                  String
   description            String?
+  // #1179: det høyeste versjonsnummeret «Forkast utkast» har slettet. Neste nummer er max(versionNo, dette) + 1.
+  discardedUpToVersionNo Int?
   certificationLevel     String?
   // #1049: forfatterens forventede svarlengde. NULL = nivåets standard (LEVEL_SCOPE).
   //
@@ -276,10 +280,19 @@ model Module {
   // #934 skive 5a-2: beståtte per innlevering, og den laveste hovedversjonen som teller per kurs.
   modulePasses           ModulePass[]
   courseRequirements     CourseModuleRequirement[]
+  // #1140 etappe 3c: e-posten til eierne av kursene som har modulen, om en ny hovedversjon.
+  majorNotices           ModuleMajorNotice[]
+  // #1153 (doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md): elementet denne er en kopi av. Settes bare når raden lages, og endres
+  // aldri. SetNull: originalen kan slettes (også av slettejobben, #1152) uten å røre kopien, og kopien holder ikke originalen igjen.
+  // I motsetning til `archivedWithCourseId` med fremmednøkkel, så en slettet original aldri står som en død id.
+  copiedFromId                  String?
+  copiedFrom                    Module?                 @relation("ModuleCopies", fields: [copiedFromId], references: [id], onDelete: SetNull)
+  copies                        Module[]                @relation("ModuleCopies")
 
   @@index([archivedWithCourseId])
   // #1152 skive 4b: listene over arkiverte og slettejobben spør etter det som er arkivert.
   @@index([archivedAt])
+  @@index([copiedFromId])
 }
 
 // Whether a module bundles a free-text submission (LLM-graded) plus MCQ, or is MCQ-only
@@ -299,6 +312,11 @@ model ModuleVersion {
   // publiseres, under den eksklusive innholdslåsen, og endres aldri etterpå. `versionNo` står som løpenummer.
   versionMajor             Int?
   versionMinor             Int?
+  // #1177: tittelen og beskrivelsen i denne versjonen (det deltakerne ser når versjonen er den de leser). `Module.title` er
+  // forfatterens arbeidstittel. `title = NULL` bare på en rad gammel kode laget under utrullingen: da gjelder modulens
+  // (`moduleVersionText`, src/modules/content/moduleTitle.ts).
+  title                    String?
+  description              String?
   // taskText / rubricVersionId / promptTemplateVersionId are free-text-assessment specific and
   // are null for MCQ_ONLY modules (#525). They remain set for FREETEXT_PLUS_MCQ and FREETEXT_ONLY.
   taskText                 String?
@@ -659,11 +677,13 @@ model CourseModuleRequirement {
   courseId       String
   moduleId       String
   minModuleMajor Int
-  // #1140 etappe 1 (doc/DESIGN_1140.md): hovedversjonen av modulen dette kurset VISER. Tomt = kurset følger modulens nyeste, som
-  // før #1140. `minModuleMajor` over er hvilke beståtte som teller; dette er hva en deltaker får når hen åpner modulen. Leses
-  // bare gjennom `findShownModuleMajors` (moduleVersioning.ts), og INGEN skriver feltet før etappe 3 gir det sin ene skriver.
-  // DB-CHECK i migreringen: tomt, eller minst `minModuleMajor` (ellers kunne kravet aldri oppfylles av det deltakeren får).
-  shownModuleMajor Int?
+  // #1140 etappe 1 (doc/DESIGN_1140.md): hovedversjonen av modulen dette kurset VISER. `minModuleMajor` over er hvilke beståtte
+  // som teller; dette er hva en deltaker får når hen åpner modulen. Leses bare gjennom `findShownModuleMajors` og skrives bare i
+  // moduleVersioning.ts: i innsettingen (`syncModuleRequirements`, `raiseModuleRequirementInCourse`) og av `setShownModuleMajor`
+  // for rader som finnes. Påkrevd fra 2.212.0 (#1140 3e, migreringen `20261211120000_course_module_shown_major_required`). Et
+  // kurs UTEN rad for modulen (en modul som bare ligger i kursets utkast) følger fortsatt modulens nyeste.
+  // DB-CHECK i migreringen: minst `minModuleMajor` (ellers kunne kravet aldri oppfylles av det deltakeren får).
+  shownModuleMajor Int
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
   course         Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -766,6 +786,8 @@ model Course {
   versions           CourseVersion[]
   // #934 skive 4b: e-posten om ny hovedversjon, én rad per person og versjon.
   versionNotices     CourseVersionNotice[]
+  // #1140 etappe 3c: e-posten til kursets eiere om en ny hovedversjon av en modul i kurset.
+  moduleMajorNotices ModuleMajorNotice[]
   // #1142: e-posten om nye kurs, én rad per person og kurs.
   assignmentNotices  CourseAssignmentNotice[]
   sectionReads       CourseSectionRead[]
@@ -780,9 +802,16 @@ model Course {
   // (test/course-draft-guard.test.js) finner enhver bruk av ordet `courseDraft` utenfor fila som eier tabellen, også
   // `include: { courseDraft: true }`. `draft` brukes til annet i koden og kunne ikke vært søkt etter.
   courseDraft        CourseDraft?
+  // #1153 (doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md): elementet denne er en kopi av. Settes bare når raden lages, og endres
+  // aldri. SetNull: originalen kan slettes (også av slettejobben, #1152) uten å røre kopien, og kopien holder ikke originalen igjen.
+  // I motsetning til `archivedWithCourseId` med fremmednøkkel, så en slettet original aldri står som en død id.
+  copiedFromId                  String?
+  copiedFrom                    Course?                 @relation("CourseCopies", fields: [copiedFromId], references: [id], onDelete: SetNull)
+  copies                        Course[]                @relation("CourseCopies")
 
   // #1152 skive 4b: listene over arkiverte og slettejobben spør etter det som er arkivert.
   @@index([archivedAt])
+  @@index([copiedFromId])
 }
 
 // #1140 etappe 2 (doc/design/PLAN_1140_E2.md): utkastet til et PUBLISERT kurs. «Lagre» i kursbyggeren skriver hit, og ingenting
@@ -919,6 +948,38 @@ model CourseVersionNotice {
   @@index([status, createdAt])
 }
 
+// #1140 etappe 3c (doc/design/PLAN_1140_E3.md, punkt 5): e-posten til et kurs' eiere når en modul i kurset har fått en ny
+// hovedversjon som kurset ikke står på. Én rad per kurs, modul, hovedversjon og eier (ikke den som publiserte). Radene lages i
+// samme transaksjon som publiseringen (`createModuleMajorNotices`, moduleMajorNotice.ts), og workeren sender dem én og én, med
+// god avstand (sendekvoten). Alt som skriver tabellen, bor i moduleMajorNotice.ts (vakt: test/module-major-notice-write-guard.test.js).
+//
+// status: "waiting" | "queued" | "sending" | "sent" | "skipped" | "uncertain" | "failed", som `CourseVersionNotice`.
+model ModuleMajorNotice {
+  id           String    @id @default(cuid())
+  courseId     String
+  moduleId     String
+  versionMajor Int
+  userId       String
+  status       String    @default("waiting")
+  // Hvorfor raden ble `skipped`, `uncertain` eller `failed`.
+  reason       String?
+  queuedAt     DateTime?
+  sentAt       DateTime?
+  // Raden e-posten ble slått sammen med (`skipped`, grunn `bundled`): én e-post per kurs og eier. Settes tilbake til `waiting`
+  // hvis den sammenslåtte e-posten ikke gikk.
+  bundledIntoId String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  course       Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  module       Module    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseId, moduleId, versionMajor, userId])
+  @@index([status, createdAt])
+  @@index([moduleId])
+  @@index([userId])
+}
+
 // #1142: én rad per person og kurs — e-posten om nye kurs fra en klasse (doc/design/PLAN_1142.md). Raden betyr
 // «denne personen er varslet, eller skal varsles, om dette kurset». Finnes raden, kommer det aldri en ny e-post om
 // samme kurs. Radene lages av en jobb i workeren fra regelen `eligibleAssignmentPairs`
@@ -974,6 +1035,8 @@ model CourseEnrollment {
   assignedById String? // SMO/admin who assigned; null for self-enrollment (source=SELF)
   source       CourseEnrollmentSource
   dueAt        DateTime? // optional due date
+  // #1192 punkt 2: når `dueAt` sist ble satt eller endret (null = før feltet fantes, regnes som gammelt).
+  dueSetAt     DateTime?
   assignedAt   DateTime               @default(now())
   revokedAt    DateTime? // soft revoke: keep history/audit
   user         User                   @relation("EnrolledUser", fields: [userId], references: [id], onDelete: Cascade)
@@ -1032,6 +1095,8 @@ model CourseGroupAssignment {
   courseId     String
   classId      String
   dueAt        DateTime?
+  // #1192 punkt 2: når `dueAt` sist ble satt eller endret (null = før feltet fantes, regnes som gammelt).
+  dueSetAt     DateTime?
   assignedById String?
   createdAt    DateTime  @default(now())
   course       Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
@@ -1050,6 +1115,8 @@ model CourseGroupAssignment {
 model CourseSection {
   id              String                 @id @default(cuid())
   title           String // lokalisert JSON: {"en-GB":"...","nb":"...","nn":"..."}
+  // #1179: det høyeste versjonsnummeret «Forkast utkast» har slettet. Neste nummer er max(versionNo, dette) + 1.
+  discardedUpToVersionNo Int?
   activeVersionId String?
   archivedAt      DateTime?
   // #1150 skive 2a-2: som på `Module`. Satt bare når seksjonen fulgte et kurs inn i arkivet; nullstilt ved all gjenoppretting.
@@ -1062,10 +1129,17 @@ model CourseSection {
   courseItems     CourseItem[]
   reads           CourseSectionRead[]
   assets          SectionAsset[]
+  // #1153 (doc/design/PLAN_1153_KOPIER_HUSKER_OPPHAVET.md): elementet denne er en kopi av. Settes bare når raden lages, og endres
+  // aldri. SetNull: originalen kan slettes (også av slettejobben, #1152) uten å røre kopien, og kopien holder ikke originalen igjen.
+  // I motsetning til `archivedWithCourseId` med fremmednøkkel, så en slettet original aldri står som en død id.
+  copiedFromId                  String?
+  copiedFrom                    CourseSection?                 @relation("SectionCopies", fields: [copiedFromId], references: [id], onDelete: SetNull)
+  copies                        CourseSection[]                @relation("SectionCopies")
 
   @@index([archivedWithCourseId])
   // #1152 skive 4b: listene over arkiverte og slettejobben spør etter det som er arkivert.
   @@index([archivedAt])
+  @@index([copiedFromId])
 }
 
 // Media-asset (bilde) for en læringsseksjon (#483/F4). Binæren ligger i Azure Blob

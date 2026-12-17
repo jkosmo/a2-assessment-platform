@@ -1151,7 +1151,7 @@ test.describe("admin content browser coverage", () => {
     await page.goto("/admin-content/module/module-1/conversation");
 
     const chooser = page.waitForEvent("filechooser");
-    await clickEnabledButton(page, /^Importer$|^Import$/);
+    await clickEnabledButton(page, /^Erstatt fra fil$|^Replace from file$/);
     await (await chooser).setFiles({
       name: "module.json",
       mimeType: "application/json",
@@ -1195,7 +1195,7 @@ test.describe("admin content browser coverage", () => {
     await page.goto("/admin-content/module/module-1/conversation");
 
     const chooser = page.waitForEvent("filechooser");
-    await clickEnabledButton(page, /^Importer$|^Import$/);
+    await clickEnabledButton(page, /^Erstatt fra fil$|^Replace from file$/);
     await (await chooser).setFiles({
       name: "course.json",
       mimeType: "application/json",
@@ -1623,6 +1623,10 @@ test.describe("admin content browser coverage", () => {
     });
 
     await page.route("**/generate/module-draft/localize", async (route: Route) => {
+      await route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
+    });
+    // #1177 skive 4: bare tittelen er endret, så bare tittelen oversettes — ett felt om gangen, av seksjons-oversetteren.
+    await page.route("**/api/admin/content/sections/localize", async (route: Route) => {
       await route.fulfill({ status: 500, contentType: "application/json", body: "{}" });
     });
 
@@ -2900,7 +2904,7 @@ test.describe("admin content browser coverage", () => {
     await expect(page.getByText(/ikke ferdig oversatt|not fully translated/).first()).toBeVisible();
     await expect(page.getByText(/Oppgavetekst|Task text/).first()).toBeVisible();
 
-    await clickEnabledButton(page, /Oversett det som mangler|Translate what is missing/);
+    await clickEnabledButton(page, /Fyll inn det som mangler|Fill in what is missing/);
 
     // Only the missing locale is requested — "translate what is missing" must not quietly
     // re-translate (and overwrite) the languages the author already wrote.
@@ -2967,7 +2971,7 @@ test.describe("admin content browser coverage", () => {
 
     await page.goto("/admin-content/module/module-1/conversation");
     await clickEnabledButton(page, /Publish|Publiser/);
-    await clickEnabledButton(page, /Oversett det som mangler|Translate what is missing/);
+    await clickEnabledButton(page, /Fyll inn det som mangler|Fill in what is missing/);
 
     // The save has to know the module is FREETEXT_ONLY. Reading the mode from `sessionDraft`
     // alone — which is null here, since nothing was edited — made the save demand an MCQ set,
@@ -3032,7 +3036,7 @@ test.describe("admin content browser coverage", () => {
 
     await page.goto("/admin-content/module/module-1/conversation");
     await clickEnabledButton(page, /Publish|Publiser/);
-    await clickEnabledButton(page, /Oversett det som mangler|Translate what is missing/);
+    await clickEnabledButton(page, /Fyll inn det som mangler|Fill in what is missing/);
 
     // Requiring task text AND assessor guidance to pick a source locale made this unreachable:
     // an MCQ-only module has neither, so the action reported "no source language" even though
@@ -3106,7 +3110,7 @@ test.describe("admin content browser coverage", () => {
     // The message names the field in the author's language, not as the raw key `description`.
     await expect(page.getByText(/Beskrivelse|Description/).first()).toBeVisible();
 
-    await clickEnabledButton(page, /Oversett det som mangler|Translate what is missing/);
+    await clickEnabledButton(page, /Fyll inn det som mangler|Fill in what is missing/);
 
     // The description was translated by the PER-FIELD localizer. The module-draft one never
     // returns a description, so a description-only gap used to survive the "successful" fill and
@@ -3171,7 +3175,7 @@ test.describe("admin content browser coverage", () => {
 
     await page.goto("/admin-content/module/module-1/conversation");
     await clickEnabledButton(page, /Publish|Publiser/);
-    await clickEnabledButton(page, /Oversett det som mangler|Translate what is missing/);
+    await clickEnabledButton(page, /Fyll inn det som mangler|Fill in what is missing/);
 
     await expect.poll(() => state.lastModuleVersionBody?.taskText?.nn).toBeTruthy();
     // This module has no description. Writing "" for it would make the save send an empty string,
@@ -3284,7 +3288,7 @@ test.describe("admin content browser coverage", () => {
 
     await page.goto("/admin-content/module/module-1/conversation");
     await clickEnabledButton(page, /Publish|Publiser/);
-    await clickEnabledButton(page, /Oversett det som mangler|Translate what is missing/);
+    await clickEnabledButton(page, /Fyll inn det som mangler|Fill in what is missing/);
 
     // The gap really was filled — by the fallback.
     await expect.poll(() => state.lastModuleVersionBody?.taskText?.nn).toBeTruthy();
@@ -3367,7 +3371,7 @@ test.describe("admin content browser coverage", () => {
 
     await page.goto("/admin-content/module/module-1/conversation");
     await clickEnabledButton(page, /Publish|Publiser/);
-    await clickEnabledButton(page, /Oversett det som mangler|Translate what is missing/);
+    await clickEnabledButton(page, /Fyll inn det som mangler|Fill in what is missing/);
 
     await expect.poll(() => state.lastModuleVersionBody?.mcqSet?.questions?.[0]?.stem?.["en-GB"]).toBeTruthy();
     const saved = state.lastModuleVersionBody.mcqSet.questions[0];
@@ -3690,10 +3694,11 @@ test.describe("admin content browser coverage", () => {
     await page.goto("/admin-content/courses");
     const row = page.locator("#coursesTableBody tr").filter({ hasText: "Labour rights" });
     await expect(row).toBeVisible();
-    await expect(row.locator('[data-action="archive"]')).toBeVisible();
+    // #1169 skive 3: Arkiver står under «Mer».
+    await expect(row.locator('[data-action="archive"]')).toHaveCount(1);
 
     page.once("dialog", (dialog) => dialog.accept());
-    await row.locator('[data-action="archive"]').click();
+    await (await revealRowAction(page, row.locator('[data-action="archive"]'))).click();
 
     // #673/#705-UX(A): after archiving the course is hidden from the default "Aktive" filter; the
     // "Arkiverte" filter pill reveals it.
@@ -3881,7 +3886,9 @@ test.describe("admin content browser coverage", () => {
       courses: [
         {
           id: "course-1",
-          title: { "en-GB": "Trade unions" },
+          // #1178: navnet på alle tre språk, som alle kurs på stage (67 av 67, 25.11.2026). Med bare engelsk oversatte den gamle
+          // lagringen navnet til bokmål av seg selv; nå oversettes bare det som er endret, og bokmålsnavnet kreves ved lagring.
+          title: { "en-GB": "Trade unions", nb: "Fagforeninger", nn: "Fagforeiningar" },
           description: { "en-GB": "Original description" },
           certificationLevel: "basic",
           moduleCount: 0,
@@ -3967,6 +3974,8 @@ test.describe("admin content browser coverage", () => {
 
     await expect(page.locator("#deleteDialog")).toHaveAttribute("open", "");
     await expect(page.locator("#deleteDialogText")).toContainText("Trade unions");
+    // #1168: teksten sier hva som skjer med både modulene og seksjonene, ikke bare modulene.
+    await expect(page.locator("#deleteDialogText")).toContainText("The modules and sections stay in the library as they are.");
   });
 
   // #705: enhetlig livssyklus — kurslista har nå Avpubliser (motstykke til Publiser) + status-merkelapp.
@@ -3997,10 +4006,12 @@ test.describe("admin content browser coverage", () => {
     const row = page.locator("#coursesTableBody tr").filter({ hasText: "Trade unions" });
     // #705: course badge is now shared-i18n; e2e boots on en-GB → English labels.
     await expect(row.locator(".status-badge")).toHaveText("Published");
-    await expect(row.locator('[data-action="unpublish"]')).toBeVisible();
+    await expect(row.locator('[data-action="unpublish"]')).toHaveCount(1);
 
-    page.once("dialog", (dialog) => dialog.accept());
-    await row.locator('[data-action="unpublish"]').click();
+    // #1168: sidas dialog (som «Publiser»), ikke nettleserens spørreboks.
+    await (await revealRowAction(page, row.locator('[data-action="unpublish"]'))).click();
+    await expect(page.locator("#cascadePublishTitle")).toHaveText("Unpublish «Trade unions»?");
+    await page.locator("#cascadePublishConfirmBtn").click();
 
     await expect.poll(() => state.mutableCourses[0]?.publishedAt ?? null).toBeNull();
     // Etter avpublisering: status → Utkast, og Publiser-knappen kommer tilbake.
@@ -4202,19 +4213,22 @@ test.describe("admin content browser coverage", () => {
 
     await page.goto("/admin-content/module/module-1/conversation");
     await page.locator("#previewEditTitle").waitFor();
-    await page.locator("#previewEditTitle").fill("Fagforeninger");
+    // #1177 skive 4: oppgaveteksten, så modul-oversetteren kalles (en tittel alene går ikke dit lenger).
+    await page.locator("#previewEditTaskText").fill("Nytt scenario");
     await page.locator("#formSaveBtn").click();
 
     await expect.poll(() => versionBody !== null).toBe(true);
 
     // The save goes through at all — this is the 400 the author hit on stage.
     expect(versionBody).not.toBeNull();
-    // The blank locales are GONE, not sent as "", which the schema rejects outright.
-    expect(versionBody.candidateTaskConstraints?.nb).toBeUndefined();
-    expect(versionBody.candidateTaskConstraints?.["en-GB"]).toBeUndefined();
-    // ...and the one locale that DID get text survives. Dropping the whole field would have been
-    // the other way to make the 400 go away, and it would have thrown that text away.
-    expect(versionBody.candidateTaskConstraints?.nn).toBe("Maks 500 ord");
+    // No blank locale anywhere, not sent as "", which the schema rejects outright.
+    for (const field of ["title", "taskText", "assessorExpectedContent", "candidateTaskConstraints"]) {
+      expect(Object.values(versionBody[field] ?? {}).every((text) => typeof text === "string" && text.trim() !== ""), field).toBe(true);
+    }
+    // #1177 skive 4: bare de endrede feltene tas fra svaret. Rammene for kandidaten fantes ikke og er ikke skrevet, så nynorsk-
+    // teksten oversetteren fant på, lagres ikke (før ble den tatt med, fordi hver lagring oversatte alt).
+    expect(versionBody.candidateTaskConstraints).toBeUndefined();
+    expect(versionBody.taskText).toEqual({ "en-GB": "Nytt scenario", nb: "Scenario [nb]", nn: "Scenario [nn]" });
   });
 
   // Rapportert fra stage: bytt språk mens du står i Direkte redigering, og du havner i lesemodus

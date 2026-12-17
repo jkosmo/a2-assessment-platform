@@ -3,7 +3,7 @@ import { showToast } from "/static/toast.js";
 import { describeApiError } from "/static/api-error.js";
 import { resolveInitialLocale } from "/static/i18n-locale.js";
 import { escapeHtml } from "/static/html-escape.js";
-import { createDateTimeFormatter } from "/static/format-display.js";
+import { createDateTimeFormatter, intlLocale } from "/static/format-display.js";
 import { localeLabels, supportedLocales, translations } from "/static/i18n/participant-activity-translations.js";
 import { apiFetch, buildConsoleHeaders, getConsoleConfig } from "/static/api-client.js";
 import { initConsentGuard } from "/static/consent-guard.js";
@@ -192,7 +192,7 @@ function isoWeekOfKey(key) {
 
 function weekdayLabel(key) {
   try {
-    return new Intl.DateTimeFormat(currentLocale, { weekday: "short", timeZone: "UTC" }).format(keyToUtc(key));
+    return new Intl.DateTimeFormat(intlLocale(currentLocale), { weekday: "short", timeZone: "UTC" }).format(keyToUtc(key));
   } catch {
     return "";
   }
@@ -400,8 +400,8 @@ function renderTable() {
         return (p[ui.sort] ?? "").toString();
       };
       const va = value(a), vb = value(b);
-      let c = typeof va === "string" ? va.localeCompare(vb, currentLocale) : va - vb;
-      if (c === 0) c = a.name.localeCompare(b.name, currentLocale) * (ui.dir === "asc" ? 1 : -1);
+      let c = typeof va === "string" ? va.localeCompare(vb, intlLocale(currentLocale)) : va - vb;
+      if (c === 0) c = a.name.localeCompare(b.name, intlLocale(currentLocale)) * (ui.dir === "asc" ? 1 : -1);
       return ui.dir === "asc" ? c : -c;
     });
 

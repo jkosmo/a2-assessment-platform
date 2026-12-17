@@ -4,8 +4,7 @@ import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
 import { runContentRead, runContentWrite } from "../src/db/contentLock.js";
 import { archiveModule } from "../src/modules/adminContent/adminContentCommands.js";
-import { courseRepository } from "../src/modules/course/courseRepository.js";
-import { getCoursePendingVersions } from "../src/modules/course/coursePublishService.js";
+import { findCourseEditionVersions } from "../src/modules/course/coursePublishService.js";
 import { readSection } from "./support/participantFlow.js";
 
 // #934 skive 4a (doc/DESIGN_934.md, «4a — innholdslåsen, kursskjemaet og overgangen»):
@@ -560,18 +559,41 @@ describe("#934 skive 4a: innholdslåsen — samtidige endringer venter på hvera
     const exported = await request(app).get(`/api/admin/content/courses/${course.id}/export-package`).set(ADMIN);
     expect(exported.status, JSON.stringify(exported.body).slice(0, 300)).toBe(200);
     const envelope = exported.body.envelope ?? exported.body;
-    // Akkurat i åpningen: planen har lest elementene (bare s1), og så legger noen inn s2.
-    const original = courseRepository.findAllCourseItems.bind(courseRepository);
-    const spy = vi.spyOn(courseRepository, "findAllCourseItems").mockImplementationOnce((async (courseId: string) => {
-      const seen = await original(courseId);
-      await prisma.courseItem.create({ data: { courseId: course.id, itemType: "SECTION", sectionId: s2, sortOrder: 1 } });
-      return seen;
+    // #1140 etappe 4b: importen leser nå grunnlaget (kursets liste, eller utkastets) med et eget oppslag, ikke gjennom
+    // `courseRepository`-objektet testen før hektet seg på, så åpningen lages på selve databaseoppslaget. Og «noen lagrer» er for
+    // et publisert kurs en lagring av UTKASTET: den andre forfatteren legger s2 inn i et utkast. Det testen vokter, er det samme:
+    // planen bygger på det den selv leste, grunnlaget leses på nytt under låsen, og er det endret, skrives ingenting.
+    const revision = (await detail(course.id)).contentRevision;
+    // Akkurat i åpningen: planen har lest elementene (bare s1), og så lagrer noen et utkast med s2.
+    const passThrough = prisma.courseItem.findMany.bind(prisma.courseItem) as (args: unknown) => Promise<unknown>;
+    let armed = true;
+    let savedInTheGap: request.Response | null = null;
+    // Ingen `mockRestore`: på en Prisma-modell fjerner den funksjonen. Etter åpningen går spionen rett gjennom.
+    vi.spyOn(prisma.courseItem, "findMany").mockImplementation(((args: { where?: { courseId?: unknown }; include?: unknown }) => {
+      const rows = passThrough(args);
+      // Bare oppslaget som leser hele kurslista med elementene (grunnlaget for planen), og bare første gang.
+      if (!armed || args?.where?.courseId !== course.id || !args.include) return rows;
+      armed = false;
+      return (async () => {
+        const seen = await rows;
+        savedInTheGap = await request(app).put(`/api/admin/content/courses/${course.id}/draft`).set(ADMIN)
+          .send({ items: [{ type: "SECTION", sectionId: s1 }, { type: "SECTION", sectionId: s2 }], loaded: { expectedRevision: revision } });
+        return seen;
+      })();
     }) as never);
     const answer = await request(app).post("/api/admin/content/courses/import").set(ADMIN).send({ payload: envelope, mode: "updateExisting", targetId: course.id });
-    spy.mockRestore();
+    armed = false;
+    expect(savedInTheGap, "lagringen i åpningen ble gjort").not.toBeNull();
+    expect(savedInTheGap!.status, JSON.stringify(savedInTheGap!.body).slice(0, 300)).toBe(200);
     expect(answer.status, JSON.stringify(answer.body).slice(0, 300)).toBe(409);
     expect(answer.body.error).toBe("import_target_changed");
-    expect(await itemIds(course.id)).toEqual([s1, s2]);
+    // Ingenting tas ut: utkastet er den andre forfatterens, med s2, lagret én gang fra skjemaet. Kurset er som før.
+    const draft = await prisma.courseDraft.findUniqueOrThrow({ where: { courseId: course.id }, select: { revision: true, source: true, payloadText: true } });
+    expect({ revision: draft.revision, source: draft.source }).toEqual({ revision: 1, source: "form" });
+    expect((JSON.parse(draft.payloadText) as { items: Array<{ sectionId?: string }> }).items.map((item) => item.sectionId)).toEqual([s1, s2]);
+    expect(await itemIds(course.id)).toEqual([s1]);
+    expect((await detail(course.id)).contentRevision).toBe(revision);
+    expect(await prisma.courseSectionVersion.count({ where: { sectionId: { in: [s1, s2] } } })).toBe(2);
   });
 
   it("«nye versjoner» inne i låsen slår opp eierskapet på transaksjonen, ikke på en egen tilkobling (QA-porten runde 3)", async () => {
@@ -589,7 +611,10 @@ describe("#934 skive 4a: innholdslåsen — samtidige endringer venter på hvera
     // Ingen `mockRestore`: på en Prisma-modell fjerner den funksjonen. Spionen går rett gjennom.
     const spy = vi.spyOn(prisma.contentOwner, "findMany");
     const before = spy.mock.calls.length;
-    await runContentRead((tx) => getCoursePendingVersions(course.id, { userId: "lock-4a-forfatter", roles: ["SUBJECT_MATTER_OWNER"] }, tx));
+    // 2.211.0 (#1140 3d): `getCoursePendingVersions` er fjernet. Settet av nye versjoner regnes nå ut av `findCourseEditionVersions`,
+    // som publiseringen kaller under låsen med transaksjonen; samme spørsmål om eierskapet.
+    await runContentRead((tx) =>
+      findCourseEditionVersions(tx, course.id, [{ type: "SECTION", sectionId: s1 }], { userId: "lock-4a-forfatter", roles: ["SUBJECT_MATTER_OWNER"] }));
     expect(spy.mock.calls.length - before).toBe(0);
   });
 

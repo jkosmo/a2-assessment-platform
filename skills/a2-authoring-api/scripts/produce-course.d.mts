@@ -8,6 +8,10 @@ export function produceCourse(options: {
   deckDir?: string;
   packageOut?: string;
   changesFile?: string;
+  /** Only when the author says the course file delivered earlier from this folder was NOT imported. */
+  notImported?: boolean;
   now?: Date;
 }): Promise<ProductionResult>;
 export function formatProduction(result: ProductionResult): string;
+/** The record of a new course delivered from a working folder, written beside the import file. */
+export const DELIVERED_MARKER: string;

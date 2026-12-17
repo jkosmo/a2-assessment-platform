@@ -47,11 +47,7 @@
       .preview-edit-mcq-add { margin: 6px 0 var(--space-2); }
       #dialogGenerate .chat-form-col { gap: 8px; }
       #dialogGeneratePlan .chat-textarea { padding: 6px 10px; font-size: 13px; }
-      /* #1062: avkryssing i Innstillinger — etikett og boks på én linje, ikke shared.css sin fulle bredde. */
-      /* #1173: etiketten ER klikkflaten for avkrysningsboksen (den omslutter den). Med 13–18 px boks og 18–19 px
-         linjehøyde var flaten under 24 px (WCAG 2.5.8); min-height gir 24 px uten å endre boksen. */
-      .settings-check { display: inline-flex; align-items: center; gap: 8px; min-height: 24px; font-size: 14px; color: var(--color-text); }
-      .settings-check input[type="checkbox"] { width: auto; min-height: 0; margin: 0; }
+      /* .settings-check (#1062, #1173) står i shared.css fra 2.203.0, så kursets Innstillinger bruker samme. */
       /* #934 skive 5b: bredden fra shared.css kommer i tillegg til utfyllingen, og det flyter over på en telefon. */
       #modulePublishDialog { box-sizing: border-box; width: min(620px, calc(100vw - 24px)); max-width: none; }
       .dialog-choice-body { font-size: 14px; line-height: 1.5; }
@@ -151,11 +147,7 @@
       .privacy-notice[open] summary { margin-bottom: 4px; }
       .privacy-notice p { margin: 0; padding: 6px 10px; border-left: 3px solid #f0d9b5; background: #fffdf7; }
 
-      /* Module status badges (shared with advanced editor) */
-      .module-status-badge { display: inline-flex; align-items: center; border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 700; white-space: nowrap; }
-      .module-status-badge.live { background: #e6f4ea; color: #12613a; }
-      .module-status-badge.draft { background: #fff3db; color: #7a4b00; }
-      .module-status-badge.shell { background: #edf1f7; color: #42526b; }
+      /* #1171: forhåndsvisningens merke har samme form som de andre (.status-badge--* i shared.css); den lokale pillen er borte. */
 
       /* #1046 (13.09): handlingene står i hodet som .row-actions/.row-action-btn (shared.css). */
       .workspace-action-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
@@ -566,16 +558,13 @@
         <div id="dialogChoiceActions" class="dialog-actions"></div>
       </dialog>
 
-      <!-- #934 skive 5b: hoved eller mindre for modulen, og ved hoved ett valg per kurs med kursbevis. Vises bare når
-           bryteren er på; ellers spør siden som før. Lytterne står på dialogen, tekstene settes når den åpnes. -->
+      <!-- #934 skive 5b, #1140 etappe 3a: hoved eller mindre for modulen, og én setning om følgen (hvor mange kurs en mindre
+           versjon går til; at en hovedversjon ikke endrer noe kurs). Ingen valg per kurs. Lytterne står på dialogen, tekstene
+           settes når den åpnes. -->
       <dialog id="modulePublishDialog" aria-labelledby="modulePublishTitle">
         <h2 id="modulePublishTitle" class="dialog-title"></h2>
-        <div id="modulePublishNoticeHost"></div>
         <div id="modulePublishKind"></div>
-        <div id="modulePublishCoursesBlock" hidden>
-          <p id="modulePublishCoursesIntro" class="small"></p>
-          <div id="modulePublishCourses"></div>
-        </div>
+        <p id="modulePublishConsequence" class="small" aria-live="polite"></p>
         <div class="dialog-actions">
           <button type="button" id="modulePublishCancel" class="btn-secondary"></button>
           <button type="button" id="modulePublishConfirm" class="btn-primary"></button>

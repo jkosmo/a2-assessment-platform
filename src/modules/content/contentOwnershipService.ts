@@ -31,8 +31,10 @@ export function decideOwnershipAccess(input: {
 export function listContentOwnerUserIds(
   contentType: ContentOwnerType,
   contentId: string,
+  // #1140 etappe 4b: transaksjonen når kalleren holder innholdslåsen (kursimporten gir klonene kursets eiere).
+  reader: Pick<DbTransactionClient, "contentOwner"> | typeof prisma = prisma,
 ): Promise<string[]> {
-  return prisma.contentOwner
+  return reader.contentOwner
     .findMany({ where: { contentType, contentId }, select: { userId: true } })
     .then((rows) => rows.map((row) => row.userId));
 }

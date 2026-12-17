@@ -114,7 +114,9 @@ function itemList(items: Items) {
 async function apiCourse(name: string, items: Items, options: { headers?: Record<string, string>; publish?: boolean } = {}) {
   const headers = options.headers ?? ADMIN;
   const title = tag(name);
-  const created = await post("/api/admin/content/courses", { title: L(title) }, headers);
+  // 2.192.0: et bestått teller bare i kurs deltakeren ser. Deltakerne i denne fila er ikke tildelt, så kurset er åpent; et nytt
+  // kurs er ellers begrenset (`NEW_COURSE_ENROLLMENT_POLICY`).
+  const created = await post("/api/admin/content/courses", { title: L(title), enrollmentPolicy: "OPEN" }, headers);
   expect(created.status, show(created)).toBe(201);
   const courseId = created.body.course.id as string;
   const put = await request(app).put(coursePath(courseId, "/items")).set(headers).send(await withRevision(courseId, { items: itemList(items) }));
@@ -638,8 +640,8 @@ describe("#1150 2a-2: et gjenopprettet kurs publiseres uten ny hovedversjon, og 
     expect(await moduleRow(module.id)).toMatchObject({ activeVersionId: moduleVersion, archivedAt: null });
     expect(await sectionRow(section)).toMatchObject({ activeVersionId: sectionVersion, archivedAt: null });
 
-    // «Publiser kurs» uten noe svar om versjon: ingenting er upublisert, så ingen kaskade og ingen
-    // `course_publish_has_republished_modules`.
+    // «Publiser kurs» uten noe svar om versjon: ingenting er upublisert og ingen nye versjoner ligger klar, så ingen kaskade.
+    // (Stoppen `course_publish_has_republished_modules` er borte fra #1140 etappe 3b.)
     const preview = await get(coursePath(course.id, "/publish-preview"));
     expect(preview.body.unpublishedItems, show(preview)).toEqual([]);
     const published = await post(coursePath(course.id, "/publish"));

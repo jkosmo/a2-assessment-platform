@@ -71,6 +71,11 @@ export interface AdminCourseListItem {
   id: string;
   // Lagringsformatet (språkkart som JSON) — forfatterkonsollet redigerer det og trenger hele kartet.
   title: string;
+  // #1169 skive 4c: utkastets tittel (lagret tekst), bare når et utkast har en. «Døp om» i lista starter fra den.
+  draftTitle?: string;
+  // #1153: kurset dette er en kopi av (navnet på visningsspråket), og antallet kopier som ikke er arkivert.
+  copiedFrom: { id: string; title: string; archived: boolean } | null;
+  copyCount: number;
   // #1038: samme tittel valgt for leserens språk, av serveren. For flater som bare VISER kurset
   // (klasseskjermen) og ikke skal ha sin egen mening om hvilket språk som gjelder når ett mangler.
   displayTitle: string;
@@ -94,6 +99,11 @@ export interface AdminCourseListItem {
   /** #934 skive 3: kursets versjon, vist som «v3.2» i lista. */
   versionMajor: number;
   versionMinor: number;
+  /**
+   * #1140 etappe 3c: hvor mange moduler i kurset som har en nyere hovedversjon enn kurset står på (merket «Ny hovedversjon»). 0 for
+   * kurs forfatteren ikke forvalter og for arkiverte.
+   */
+  newerModuleMajors: number;
   /** #1152 skive 4b: bare på arkiverte kurs. «Slettes <dato>», «beholdes» med koden, eller ukjent (content/archivedRetention.ts). */
   retention?: ArchivedRetention;
 }

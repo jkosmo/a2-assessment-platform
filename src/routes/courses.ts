@@ -8,18 +8,17 @@ import { pairKey } from "../modules/course/learnerVisibility.js";
 import { runContentReadForLearner } from "../db/contentLock.js";
 import { renderSectionMarkdown } from "../modules/course/sectionContent.js";
 import { localizeContentText } from "../i18n/content.js";
-import { normalizeLocale } from "../i18n/locale.js";
+import { requestLocale } from "../i18n/requestLocale.js";
 import { ConflictError, NotFoundError } from "../errors/AppError.js";
 import { sortCoursesForParticipant } from "../modules/course/courseOrdering.js";
 import {
-  listUserEnrollments,
   selfEnroll,
   // #959: deltakerrutene henter kurs GJENNOM denne. `findCourseById` er ufiltrert og hører til
   // forfatter-/systemflatene; `course-visibility-guard` nekter den i denne fila.
   findCourseForParticipant,
   getUserClassIds,
-  getClassAssignedCourseDueDates,
-  deriveStatuses,
+  getClassAssignedCourseDeadlines,
+  listParticipantEnrollments,
   sortThemesByName,
   getMyCoursesProgress,
 } from "../modules/course/index.js";
@@ -27,6 +26,7 @@ import type { CourseDetail, CourseSequenceItem } from "../modules/course/index.j
 import { queryLatestSubmissionsForModules } from "../modules/submission/submissionRepository.js";
 import { hasCertificateBackground } from "../modules/platformConfig/certificateBackgroundService.js";
 import { discussionsRouter } from "./discussions.js";
+import { findCourseShownModuleTexts } from "../modules/module/participantModuleVersion.js";
 
 const coursesRouter = Router();
 
@@ -46,7 +46,7 @@ coursesRouter.get("/", async (request, response, next) => {
     return;
   }
 
-  const locale = normalizeLocale(request.context?.locale) ?? "en-GB";
+  const locale = requestLocale(request);
 
   try {
     // #1139 skive 0: framdriften er flyttet uendret til `getMyCoursesProgress`, som den ukentlige e-posten også bruker.
@@ -78,29 +78,16 @@ coursesRouter.get("/enrollments", async (request, response, next) => {
   }
   try {
     const now = new Date();
-    const individual = await listUserEnrollments(userId, now);
-    const seen = new Set(individual.map((e) => e.courseId));
-
     // #645/CL-2: also surface courses assigned via a class the user belongs to (dynamic, not stored).
-    // Individual enrolments win on overlap (they carry the explicit assignedAt/source).
+    // #1192 punkt 2: fristen per kurs etter `effectiveDeadline` (en tildeling vinner; en SELF-påmelding skjuler ikke klassens
+    // frist), og statusene i ett kall (#1156).
     const classIds = await getUserClassIds({
       userId,
       roles: request.context?.roles ?? [],
       groupIds: request.context?.principal?.groupIds,
     });
-    const classCourseDue = await getClassAssignedCourseDueDates(classIds, userId);
-    // #1156: statusene i ett kall (`deriveStatuses`), ikke ett per kurs.
-    const fromClasses = [...classCourseDue.entries()].filter(([courseId]) => !seen.has(courseId));
-    const statuses = await deriveStatuses(fromClasses.map(([courseId, dueAt]) => ({ userId, courseId, dueAt })), now);
-    const classEntries = fromClasses.map(([courseId, dueAt]) => ({
-      courseId,
-      source: "CLASS" as const,
-      dueAt: dueAt ? dueAt.toISOString() : null,
-      assignedAt: null,
-      status: statuses.get(pairKey(userId, courseId))!,
-    }));
-
-    response.json({ enrollments: [...individual, ...classEntries] });
+    const classDeadlines = await getClassAssignedCourseDeadlines(classIds, userId);
+    response.json({ enrollments: await listParticipantEnrollments(userId, classDeadlines, now) });
   } catch (error) {
     next(error);
   }
@@ -113,7 +100,7 @@ coursesRouter.get("/completions", async (request, response, next) => {
     return;
   }
 
-  const locale = normalizeLocale(request.context?.locale) ?? "en-GB";
+  const locale = requestLocale(request);
 
   try {
     // #580 follow-up: backfill any completion whose gates are met but whose certificate was never
@@ -153,7 +140,7 @@ coursesRouter.get("/completions/:certificateId", async (request, response, next)
     return;
   }
 
-  const locale = normalizeLocale(request.context?.locale) ?? "en-GB";
+  const locale = requestLocale(request);
 
   try {
     const completion = await courseRepository.findCourseCompletionByCertificateId(
@@ -202,7 +189,7 @@ coursesRouter.get("/:courseId", async (request, response, next) => {
     return;
   }
 
-  const locale = normalizeLocale(request.context?.locale) ?? "en-GB";
+  const locale = requestLocale(request);
 
   try {
     // #959: ÉN dør. Signaturen krever hvem som spør, så synligheten kan ikke bli glemt her —
@@ -225,7 +212,8 @@ coursesRouter.get("/:courseId", async (request, response, next) => {
     const moduleIds = course.modules.filter((cm) => cm.module?.archivedAt == null).map((cm) => cm.moduleId);
     const [moduleProgress, latestSubmissions] = await Promise.all([
       // #934 skive 5a-3: den ene veien til fremdrift i kurs, som porten for kursbevis. Teller og modulstatus leser det samme.
-      courseRepository.findModuleProgress({ userIds: [userId], courses: [{ courseId: course.id, moduleIds }] }),
+      // Ruta har slått fast at deltakeren ser kurset (med innloggingen), som for lesingene under.
+      courseRepository.findModuleProgress({ userIds: [userId], courses: [{ courseId: course.id, moduleIds }], knownVisibleCourseIds: [course.id] }),
       moduleIds.length > 0
         ? queryLatestSubmissionsForModules(userId, moduleIds)
         : Promise.resolve([]),
@@ -252,6 +240,20 @@ coursesRouter.get("/:courseId", async (request, response, next) => {
     // #958: deltakerdøra. Seksjoner deltakeren ikke kan åpne er allerede filtrert bort, og hvert
     // element bærer et ferdig avgjort `available` — ruta har ikke lenger noen egen regel å glemme.
     const courseItems = await courseRepository.findCourseItemsForParticipant(course.id);
+    // #1177 skive 2: modulens tittel slik DETTE kurset viser den (den låste versjonen), for `items` og `modules` under.
+    const shownModuleText = await findCourseShownModuleTexts(course.id, [
+      ...new Set([
+        ...courseItems.flatMap((item) => {
+          const id = item.moduleId ?? item.module?.id;
+          return id ? [id] : [];
+        }),
+        ...course.modules.map((cm) => cm.moduleId),
+      ]),
+    ]);
+    const moduleTitleFor = (moduleId: string, fallback: string | undefined) => {
+      const raw = shownModuleText.get(moduleId)?.title ?? fallback ?? moduleId;
+      return localizeContentText(locale, raw) ?? raw;
+    };
     // #1156: lesinger fra alle kurs med seksjonen, etter samme regel som porten for kursbevis. Kurset er synlig for deltakeren
     // (døra over), så en lesing gjort et annet sted teller her.
     const credit = await findSectionReadCredit(prisma, {
@@ -320,7 +322,7 @@ coursesRouter.get("/:courseId", async (request, response, next) => {
         sortOrder: item.sortOrder,
         moduleId,
         courseItemId: item.id,
-        title: localizeContentText(locale, item.module?.title ?? "") ?? item.module?.title ?? moduleId,
+        title: moduleTitleFor(moduleId, item.module?.title),
         moduleStatus,
         // #934 skive 5a-3: «ta den på nytt» fra kurset, så modulsiden ikke leser siste vedtak og tror den er ferdig.
         ...(moduleStatus === "REVISED_RETAKE_REQUIRED" ? { retakeRequired: true as const } : {}),
@@ -378,7 +380,7 @@ coursesRouter.get("/:courseId", async (request, response, next) => {
         .map((cm) => ({
           moduleId: cm.moduleId,
           sortOrder: cm.sortOrder,
-          title: localizeContentText(locale, cm.module.title) ?? cm.module.title,
+          title: moduleTitleFor(cm.moduleId, cm.module.title),
           // #997: samme tre-deling som i `items` over — én regel, to steder som viser den.
           moduleStatus: moduleStatusOf(cm.moduleId),
         })),
@@ -400,7 +402,7 @@ coursesRouter.get("/:courseId/sections/:sectionId", async (request, response, ne
     response.status(401).json({ error: "unauthorized" });
     return;
   }
-  const locale = normalizeLocale(request.context?.locale) ?? "en-GB";
+  const locale = requestLocale(request);
   try {
     // #959: ÉN dør. Signaturen krever hvem som spør, så synligheten kan ikke bli glemt her —
     // og `null` dekker alle tre årsakene (finnes ikke / ikke publisert / ikke synlig for deg)

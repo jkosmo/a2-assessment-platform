@@ -9,8 +9,8 @@ import { arkiverKurs } from "./arkiver.js";
 // 2.136.0 mot UTRULLET stage: #934 skive 5b (doc/DESIGN_934.md, «5b — bygget»). Bare API, med tjenestekontoen. Dialogene selv er testet i
 // test/e2e/admin-content-module-publish-934-5b.spec.ts og admin-content-course-pending-934-5b.spec.ts, mot falske API-er. Her måles det
 // de lener seg på, mot en ekte server:
-//   - forhåndsvisningen gir enten `409 module_versioning_not_active` (da brukes den gamle dialogen) eller kursene. Noe annet ville stoppet
-//     publisering, for siden kan ikke vite hva den skal spørre om;
+//   - forhåndsvisningen gir enten `409 module_versioning_not_active` (da brukes den gamle dialogen) eller tallet på kurs (fra 2.211.0;
+//     før lista per kurs). Noe annet ville stoppet publisering, for siden kan ikke vite hva den skal spørre om;
 //   - en publisering går gjennom med den veien bryteren sier, og modulen får nummer;
 //   - modullistene har nummeret, og `versionNo` står som før;
 //   - kurseksporten har kursets versjon, og importen leser den ikke.
@@ -75,7 +75,8 @@ async function publiserSomDialogen(versjonId: string) {
     return api("POST", `${modulsti()}/${versjonId}/publish`, { supersedesEarlierPasses: false });
   }
   expect(forhånd.status, forhånd.tekst.slice(0, 300)).toBe(200);
-  expect(Array.isArray(forhånd.json.courses)).toBe(true);
+  // 2.211.0 (#1140 3d): sida slipper gjennom et svar med tallet på kurs, ikke lista per kurs. 2.212.0 (#1140 3e): lista er ute av svaret.
+  expect(Number.isInteger(forhånd.json.coursesWithModule)).toBe(true);
   tilstand.bryterPå = true;
   return api("POST", `${modulsti()}/${versjonId}/publish-versioned`, { moduleVersion: "minor" });
 }
@@ -104,7 +105,8 @@ test("forhåndsvisningen sier hvilken vei dialogen skal gå, og publiseringen vi
   expect(`${svar.json.moduleVersion.versionMajor}.${svar.json.moduleVersion.versionMinor}`).toBe("1.0");
 });
 
-test("kurset er ute, og forhåndsvisningen eller `pending-versions` stemmer med bryteren", async () => {
+// 2.211.0 (#1140 3d): målte før `pending-versions` (fjernet). Kursdetaljen er stedet som viser de nye versjonene og tallene nå.
+test("kurset er ute, kursdetaljen viser den nye versjonen og tallene, og modulsida publiserer den", async () => {
   test.setTimeout(120_000);
   const kurs = await api("POST", "/api/admin/content/courses", { enrollmentPolicy: "OPEN", title: L(`Stage-test 2.136 kurs ${stempel}`), certificationLevel: "basic" });
   expect(kurs.status, kurs.tekst.slice(0, 300)).toBe(201);
@@ -113,15 +115,10 @@ test("kurset er ute, og forhåndsvisningen eller `pending-versions` stemmer med 
   expect((await api("POST", `/api/admin/content/courses/${tilstand.kursId}/publish`)).status).toBe(200);
 
   tilstand.utkast = await nyVersjon("andre");
-  const ventende = await api("GET", `/api/admin/content/courses/${tilstand.kursId}/pending-versions`);
-  expect(ventende.status, ventende.tekst.slice(0, 300)).toBe(200);
-  if (tilstand.bryterPå) {
-    const rad = (ventende.json.affectedCourses as Array<Record<string, unknown>>).find((one) => one.courseId === tilstand.kursId);
-    expect(rad).toMatchObject({ published: true, certificateHolders: 0, majorEmailRecipients: 0 });
-  } else {
-    // Dialogen velger den gamle veien fordi feltet mangler.
-    expect(ventende.json).not.toHaveProperty("affectedCourses");
-  }
+  const detalj = await api("GET", `/api/admin/content/courses/${tilstand.kursId}`);
+  expect(detalj.status, detalj.tekst.slice(0, 300)).toBe(200);
+  expect(detalj.json.course).toMatchObject({ certificateHolders: 0, majorEmailRecipients: 0 });
+  expect((detalj.json.course.newVersions?.items ?? []).map((item: { versionId: string }) => item.versionId)).toContain(tilstand.utkast);
   const sendt = await publiserSomDialogen(tilstand.utkast);
   expect(sendt.status, sendt.tekst.slice(0, 300)).toBe(200);
   expect(`${sendt.json.moduleVersion.versionMajor}.${sendt.json.moduleVersion.versionMinor}`).toBe("1.1");

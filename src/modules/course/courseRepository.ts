@@ -3,6 +3,7 @@ import type { ReportFilters } from "../reporting/types.js";
 import { findModuleProgress, type ModuleProgressInput } from "./moduleCredit.js";
 import { sectionAvailableWhere } from "./sectionAvailability.js";
 import { publishedSectionTitle, publishedSectionTitleSelect } from "./sectionTitle.js";
+import { moduleVersionText, publishedModuleTextSelect } from "../content/moduleTitle.js";
 import { countCertificateHolders, loadSectionReadRules, readCountsForCurrentVersion, type SectionSnapshot } from "./courseVersioning.js";
 import type { LearnerContentTx } from "../../db/contentLock.js";
 
@@ -54,6 +55,15 @@ type CourseRepositoryClient = Pick<
   | "platformConfig"
   | "submission"
   | "$queryRaw"
+  // Planen «bestått modul teller bare i kurs deltakeren ser» (28.11.2026): `findModuleProgress` slår opp synligheten på
+  // denne klienten.
+  | "courseEnrollment"
+  | "courseGroupAssignment"
+  | "classMember"
+  | "roleAssignment"
+  | "discussionThread"
+  | "discussionReply"
+  | "discussionSubscription"
 >;
 
 // #934 skive 3: seksjon → aktiv seksjonsversjon for seksjonene kurset inneholder nå. Øyeblikksbildet en
@@ -329,10 +339,11 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
             module: {
               select: {
                 id: true,
-                title: true,
+                // #1177 skive 3: tittelen deltakeren ser, fra versjonen (den aktive, ellers den nyeste publiserte).
+                ...publishedModuleTextSelect,
                 archivedAt: true,
                 activeVersionId: true,
-                activeVersion: { select: { publishedAt: true } },
+                activeVersion: { select: { publishedAt: true, title: true, description: true } },
               },
             },
             // #1163: tittelen deltakeren ser, er den publiserte versjonens — ikke arbeidstittelen.
@@ -370,7 +381,11 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
             // klienten gjetter det ene ut fra det andre. Seksjoner som er med er påkrevd ved
             // konstruksjon; de utilgjengelige er allerede filtrert bort.
             required: item.itemType === "SECTION" ? true : item.module?.archivedAt == null,
-            module: item.module ? { id: item.module.id, title: item.module.title } : null,
+            // #1177 skive 3: `title` er versjonens (den aktive, ellers den nyeste publiserte), ikke arbeidstittelen. Kursdetaljen bytter
+            // den med den kurset har låst (`findCourseShownModuleTexts`).
+            module: item.module
+              ? { id: item.module.id, title: moduleVersionText(item.module.activeVersion ?? item.module.versions[0] ?? null, item.module).title }
+              : null,
             // #1163: `title` er allerede den publiserte. Arbeidstittelen kommer ikke ut av deltakerdøra.
             section: item.section ? { id: item.section.id, title: publishedSectionTitle(item.section) } : null,
           })),
@@ -495,7 +510,8 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
             // bevisporten. Uten feltet kunne den ikke filtrere arkiverte moduler, og en arkivert
             // modul i et publisert kurs gjorde kravet uoppfyllelig — nøyaktig feilen #945
             // rettet i porten, som sto igjen her.
-            include: { module: { select: { id: true, title: true, archivedAt: true } } },
+            // #1177 skive 2: rapporten viser den nyeste publiserte versjonens tittel.
+            include: { module: { select: { id: true, ...publishedModuleTextSelect, archivedAt: true } } },
           },
         },
       });

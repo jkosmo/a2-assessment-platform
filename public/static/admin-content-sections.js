@@ -4,6 +4,9 @@ import {
   translations as adminContentTranslations,
 } from "/static/i18n/admin-content-translations.js";
 import { pickLocalizedText, resolveInitialLocale, createTranslator } from "/static/i18n-locale.js";
+import { copyHeaderNoteHtml, copyListNoteHtml } from "/static/copy-origin.js";
+/** #1153: adressen til en seksjon, for «Kopi av». */
+const sectionHref = (id) => `/admin-content/sections?id=${encodeURIComponent(id)}`;
 import { apiFetch, buildConsoleHeaders, getConsoleConfig, hydrateContentAssetImages } from "/static/api-client.js";
 import { initConsentGuard } from "/static/consent-guard.js";
 // #1046 C5: samme datohjelper som Moduler og Kurs («28. aug. 2026»), ikke «28.8.2026».
@@ -19,11 +22,13 @@ import { showToast } from "/static/toast.js";
 import { runWithBusyButton } from "/static/busy-button.js";
 import { describeAltWarnings } from "/static/mcq-cue-warnings.js";
 import { runWithWorkDialog } from "/static/work-dialog.js";
-import { lifecycleStatusBadge, lifecycleBadge, lifecycleOf, retentionLineHtml } from "/static/content-status-badge.js";
+import { lifecycleStatusBadge, lifecycleBadge, lifecycleOf, retentionLineHtml, versionChipHtml } from "/static/content-status-badge.js";
 import { renderOwnerPanel } from "/static/owner-panel.js";
 import { sanitizeSectionHtml } from "/static/sanitize.js";
 import { createListPage } from "/static/list-page.js";
 import { setHidden } from "/static/dom-visibility.js";
+import { confirmSectionArchive, confirmSectionDelete } from "/static/module-lifecycle-dialogs.js";
+import { duplicateSectionCopy } from "/static/content-duplicate.js";
 import {
   lagretTittelkart,
   manglendeSpraak,
@@ -35,6 +40,7 @@ import {
   startOmdoping,
 } from "/static/list-rename.js";
 import { createFormPage, formPageTexts } from "/static/form-page.js";
+import { OVER_LIST_KEY, goBackToCourse, isOverList, markIfOverCourse } from "/static/return-to.js";
 import { changedFieldTranslations, parseLocalizedMap } from "/static/admin-content-localized-copy.js";
 import {
   SECTION_EDITOR_LOCALES,
@@ -150,11 +156,13 @@ function detectRoute() {
   return detectSectionRoute(window.location.search);
 }
 
-function goTo(view, sectionId) {
+function goTo(view, sectionId, { returnTo } = {}) {
   // ⚠️ #1052: `returnTo` må BÆRES VIDERE. Lagring og intern navigasjon kaller goTo, og uten dette
   // ville opphavet forsvunnet ved første lagring — forfatteren kom inn fra et kurs, lagret, og
   // hadde plutselig bare lista igjen.
-  const opphav = detectRoute().returnTo;
+  // #1170: «Dupliser» sender `returnTo: null` — kopien står ikke i kurset.
+  const route = detectRoute();
+  const opphav = returnTo === undefined ? route.returnTo : returnTo;
   const hale = opphav ? `returnTo=${encodeURIComponent(opphav)}` : "";
   const base = view === "list"
     ? "/admin-content/sections"
@@ -162,7 +170,10 @@ function goTo(view, sectionId) {
       ? `/admin-content/sections?id=${encodeURIComponent(sectionId)}`
       : "/admin-content/sections?new";
   const url = hale ? `${base}${base.includes("?") ? "&" : "?"}${hale}` : base;
-  history.pushState({}, "", url);
+  // #1170: et element åpnet fra lista ligger rett over den. Da gjør appens tilbake `history.back()` (goBackFromEditor). En ny
+  // oppføring får ellers ingen merker: kurset (return-to.js) ligger ikke rett under den.
+  const fromList = route.view === "list" && view === "editor";
+  history.pushState(fromList ? { [OVER_LIST_KEY]: true } : {}, "", url);
   renderRoute();
 }
 
@@ -209,6 +220,8 @@ function getListPage() {
   if (listPage) return listPage;
   listPage = createListPage({
     host: pageContent,
+    // #1155: en treg liste tegnes ikke over en seksjon som er åpnet i mellomtiden (tilbake og fram mens lista laster).
+    stillShown: () => detectRoute().view !== "editor",
     ids: { tbody: "sectionsTableBody", search: "sectionsSearch", courseFilter: "sectionCourseFilter" },
     // Tekstene som funksjon: sida har språkvelger, og neste tegning skal bruke det nye språket.
     texts: () => ({
@@ -238,12 +251,14 @@ function getListPage() {
     search: { matches: (s, q) => Object.values(parseLocalized(s.title)).some((v) => String(v ?? "").toLowerCase().includes(q)) || String(s.id).toLowerCase().includes(q) },
     sort: { key: "title", dir: "asc", locale: () => currentLocale },
     columns: () => [
-      { key: "title", label: L("colTitle"), className: "col-title", sortValue: (s) => displayTitle(s.title), render: (s) => escapeHtml(displayTitle(s.title)) },
+      // #1153: «Kopi av «…»» og antallet kopier under navnet.
+      { key: "title", label: L("colTitle"), className: "col-title", sortValue: (s) => displayTitle(s.title), render: (s) => escapeHtml(displayTitle(s.title)) + copyListNoteHtml(s, { hrefFor: sectionHref, t, tf }) },
       // #894: hvilke språk tittelen MANGLER. Ved siden av navnet, fordi det er navnet det gjelder.
       { key: "lang", label: t("ui.lang.col"), className: "col-lang", sortValue: (s) => manglendeSpraak(s).length, render: (s) => spraakMerkeHtml(s, tf) },
       // #1046 steg B/C8: «Nyere utkast»-brikken følger med når tjeneren sier published_with_draft.
-      { key: "status", label: L("colStatus"), className: "col-status", render: (s, ctx) => lifecycleBadge(s, tNav) + (ctx.filter === "archived" ? retentionLineHtml(s, "section", tNav, currentLocale) : "") },
-      { key: "version", label: L("colVersion"), className: "col-version", render: (s) => `v${escapeHtml(s.versionNo ?? "1")}` },
+      // #1171: versjonen som brikke ved merket, som for kurs og modul (før egen kolonne, og «v1» også for et utkast som aldri er
+      // publisert). `versionNo` er den publiserte versjonen fra tjeneren; uten den er det ingen brikke.
+      { key: "status", label: L("colStatus"), className: "col-status", render: (s, ctx) => lifecycleBadge(s, tNav, { versionChip: sectionVersionChipHtml(s.versionNo) }) + (ctx.filter === "archived" ? retentionLineHtml(s, "section", tNav, currentLocale) : "") },
       { key: "courses", label: L("colCourses"), className: "col-courses", sortValue: (s) => Number(s.courseCount ?? 0), render: (s) => {
         const courseCount = Number(s.courseCount ?? 0);
         return courseCount > 0
@@ -279,20 +294,30 @@ function getListPage() {
       // #1151 skive 3c: en arkivert seksjon kan ikke endres (`section_archived`), og «Dupliser» er ikke lov på et arkivert
       // element (produkteier 13.11). «Åpne» (`sections.edit`) står: redigereren viser den skrivebeskyttet.
       const archived = lifecycle === "archived";
-      return [
-        // Først, så den står synlig og ikke under «Mer»: det er det forfatteren kom for.
-        canManage ? publishNew : "",
-        // #1180: «Åpne» også for den som ikke eier seksjonen, som for kurs og moduler (#1165). Redigereren viser den
-        // skrivebeskyttet; skriverutene er vaktet på tjeneren.
-        `<button class="row-action-btn" data-action="edit" data-id="${id}">${escapeHtml(L("edit"))}</button>`,
-        // #894: å døpe om er ikke å redigere innholdet, og skal ikke koste en tur gjennom editoren.
-        canManage && !archived ? `<button class="row-action-btn" data-action="rename" data-id="${id}">${escapeHtml(t("ui.action.rename"))}</button>` : "",
-        archived ? "" : `<button class="row-action-btn" data-action="duplicate" data-id="${id}">${escapeHtml(L("duplicate"))}</button>`,
-        `<button class="row-action-btn" data-action="export" data-id="${id}">${escapeHtml(L("exportSection"))}</button>`,
-        canManage ? publishToggle : "",
-        canManage ? archiveToggle : "",
-        canManage ? "" : `<span class="row-readonly-note" title="${escapeHtml(L("readonlyHint"))}">${escapeHtml(L("readonly"))}</span>`,
-      ];
+      // #1169 skive 3 (doc/DECISIONS.md 28.11.2026): Åpne · hovedhandlingen (Publiser, Publiser utkastet, Gjenopprett) · «Mer» i fast
+      // rekkefølge (Døp om · Dupliser · Eksporter · Avpubliser · Arkiver / Slett). «Slett» står nå også i lista for en arkivert
+      // seksjon, som for kurs, moduler og klasser (før bare i den åpnede seksjonen, #1046 D3).
+      const primaryAction = !canManage ? "" : archived ? archiveToggle : isLive ? publishNew : publishToggle;
+      return {
+        primary: [
+          // #1180: «Åpne» også for den som ikke eier seksjonen, som for kurs og moduler (#1165). Redigereren viser den
+          // skrivebeskyttet; skriverutene er vaktet på tjeneren.
+          `<button class="row-action-btn" data-action="edit" data-id="${id}">${escapeHtml(L("edit"))}</button>`,
+          primaryAction,
+        ],
+        more: [
+          // #894: å døpe om er ikke å redigere innholdet, og skal ikke koste en tur gjennom editoren.
+          canManage && !archived ? `<button class="row-action-btn" data-action="rename" data-id="${id}">${escapeHtml(t("ui.action.rename"))}</button>` : "",
+          archived ? "" : `<button class="row-action-btn" data-action="duplicate" data-id="${id}">${escapeHtml(L("duplicate"))}</button>`,
+          `<button class="row-action-btn" data-action="export" data-id="${id}">${escapeHtml(L("exportSection"))}</button>`,
+          // #1179: bare når tjeneren sier at noe kan forkastes (publisert, med et upublisert utkast over).
+          canManage && !archived && s.discardable ? `<button class="row-action-btn" data-action="discard-draft" data-id="${id}">${escapeHtml(t("ui.action.discardDraft"))}</button>` : "",
+          canManage && isLive ? publishToggle : "",
+          canManage && !archived ? archiveToggle : "",
+          canManage && archived ? `<button class="row-action-btn destructive" data-action="delete" data-id="${id}">${escapeHtml(L("del"))}</button>` : "",
+        ],
+        after: [canManage ? "" : `<span class="row-readonly-note" title="${escapeHtml(L("readonlyHint"))}">${escapeHtml(L("readonly"))}</span>`],
+      };
     },
     load: async () => {
       const data = await apiFetch("/api/admin/content/sections", getHeaders);
@@ -316,8 +341,10 @@ function getListPage() {
       else if (action === "publish") publishFromList(item, "published");
       else if (action === "publish-new") publishFromList(item, "newVersionPublished");
       else if (action === "unpublish") sectionLifecycle(id, "unpublish", "unpublished");
-      else if (action === "archive") { if (window.confirm(L("confirmArchive"))) sectionLifecycle(id, "archive", "archived"); }
-      else if (action === "restore") sectionLifecycle(id, "restore", "restored");
+      else if (action === "archive") archiveSectionFromList(id, btn, item);
+      else if (action === "restore") sectionLifecycle(id, "restore", "restoredAsDraft", displayTitle(item?.title));
+      else if (action === "delete") deleteSection(id, btn, displayTitle(item?.title));
+      else if (action === "discard-draft") discardSectionDraftFromList(item, btn);
     },
     afterRender: () => {
       document.getElementById("newSectionBtn")?.addEventListener("click", () => goTo("editor", null));
@@ -596,11 +623,43 @@ async function publishFromList(item, toastKey) {
   }
 }
 
-// #705: én felles handler for de fire livssyklus-overgangene (POST .../{action}).
-async function sectionLifecycle(sectionId, action, toastKey) {
+/**
+ * #1179: «Forkast utkast» fra raden, med det raden så (`listRevision`). Har noen lagret siden, eller er det ingenting å forkaste
+ * lenger, svarer tjeneren 409 `section_changed`, og lista hentes på nytt.
+ */
+async function discardSectionDraftFromList(item, btn) {
+  const discardable = item?.discardable ?? null;
+  if (!item || !discardable) return;
+  if (!window.confirm(tf("sections.discardDraft.confirm", { version: discardable.keepsVersionNo }))) return;
+  if (btn) btn.disabled = true;
+  try {
+    await apiFetch(`/api/admin/content/sections/${encodeURIComponent(item.id)}/discard-draft`, getHeaders, {
+      method: "POST",
+      body: JSON.stringify(listRevision(item)),
+    });
+    showToast(L("discardDraft.done"), "success");
+    renderListView();
+  } catch (err) {
+    apiErrorToast(err);
+    if (apiErrorCode(err) === "section_changed") renderListView();
+    else if (btn) btn.disabled = false;
+  }
+}
+
+// #1168: «Arkiver» spør tjeneren først (module-lifecycle-dialogs.js), som modulen og kurset. Før: spørreboks, og så et avslag
+// etterpå hvis et kurs holdt seksjonen igjen.
+async function archiveSectionFromList(sectionId, btn, item) {
+  const result = await confirmSectionArchive({ sectionId, title: displayTitle(item?.title), t, tf, apiFetch, getHeaders, returnFocusTo: btn });
+  if (result.error) { apiErrorToast(result.error); return; }
+  if (result.confirmed) await sectionLifecycle(sectionId, "archive", "archived");
+}
+
+// #705: én felles handler for de fire livssyklus-overgangene (POST .../{action}). `title` fyller `{title}` i meldingen
+// (#1168: «… er gjenopprettet som utkast»).
+async function sectionLifecycle(sectionId, action, toastKey, title = "") {
   try {
     await apiFetch(`/api/admin/content/sections/${encodeURIComponent(sectionId)}/${action}`, getHeaders, { method: "POST" });
-    showToast(L(toastKey));
+    showToast(tf(`sections.${toastKey}`, { title }));
     renderListView();
   } catch (err) {
     // #916: a publish blocked by the translation gate gets the field × language message, not the
@@ -829,25 +888,15 @@ async function importSectionPackage(input) {
 // #1046 D3: Dupliser på seksjoner, på samme måte som på moduler (#348): eksportpakke → import som
 // ny. Kopien får « (kopi)» på tittelen i alle språk og lander alltid som utkast — importen
 // publiserer aldri ved ankomst (#916), så forfatteren må publisere selv etter gjennomgang.
-async function duplicateSection(sectionId, btn) {
+// #1169 skive 4: fra lista tegnes lista på nytt; fra redigereren (`openCopy`) åpnes kopien. Samme kopi begge steder
+// (content-duplicate.js).
+async function duplicateSection(sectionId, btn, { openCopy = false } = {}) {
   if (btn) btn.disabled = true;
   try {
-    const body = await apiFetch(`/api/admin/content/sections/${encodeURIComponent(sectionId)}/export-package`, getHeaders);
-    const envelope = body?.envelope ?? null;
-    if (!envelope?.section) throw new Error("Eksport returnerte tom envelope.");
-    const srcTitle = envelope.section.title;
-    if (srcTitle && typeof srcTitle === "object") {
-      envelope.section.title = Object.fromEntries(Object.entries(srcTitle).map(([l, v]) => [l, v ? `${v} (kopi)` : v]));
-    } else if (typeof srcTitle === "string" && srcTitle) {
-      envelope.section.title = `${srcTitle} (kopi)`;
-    }
-    const result = await runWithWorkDialog(t("adminContent.work.copying"), () => apiFetch("/api/admin/content/sections/import", getHeaders, {
-      method: "POST",
-      body: JSON.stringify({ payload: envelope, mode: "createNew" }),
-    }));
-    if (!result?.sectionId) throw new Error("Import-respons mangler sectionId.");
+    const copyId = await duplicateSectionCopy({ sectionId, apiFetch, getHeaders, t });
     showToast(L("duplicated"));
-    await renderListView();
+    if (openCopy) goTo("editor", copyId, { returnTo: null });
+    else await renderListView();
   } catch (err) {
     apiErrorToast(err);
   } finally {
@@ -855,12 +904,18 @@ async function duplicateSection(sectionId, btn) {
   }
 }
 
-async function deleteSection(sectionId) {
-  if (!window.confirm(L("confirmDelete"))) return;
+// #1168: sidas egen dialog, ikke nettleserens spørreboks. Den gamle teksten sa at seksjonen «forsvinner fra alle kurs som
+// bruker den»; tjeneren nekter å slette en seksjon som står i et kurs, så den gjør ikke det.
+// #1169 skive 3: også fra lista; da kommer navnet fra raden (`title`), ellers fra redigereren.
+async function deleteSection(sectionId, btn = null, title = null) {
+  if (!await confirmSectionDelete({ title: title ?? editorTitle(), t, tf, returnFocusTo: btn })) return;
   try {
     await apiFetch(`/api/admin/content/sections/${encodeURIComponent(sectionId)}`, getHeaders, { method: "DELETE" });
     showToast(L("deleted"));
-    goTo("list");
+    // QA-porten 2.189.0: fra lista står vi alt på lista — tegn den på nytt uten å legge adressen i historikken en gang til
+    // (ellers gjorde første «Tilbake» ingenting).
+    if (detectRoute().view === "list") renderRoute();
+    else goTo("list");
   } catch (err) {
     apiErrorToast(err);
   }
@@ -903,12 +958,21 @@ function sectionFormTexts() {
   };
 }
 
+// #1170: appens tilbake har alt spurt om det ulagrede (form-page.js) når den går ett steg tilbake til lista; `popstate` som
+// følger, skal ikke spørre en gang til.
+let backAlreadyAnswered = false;
+
 function goBackFromEditor() {
   const opphav = detectRoute().returnTo;
-  // ⚠️ IKKE `history.back()`. Kursets elementliste åpner med `target="_blank"`, og i en fersk fane
-  // finnes ingen historikk å gå tilbake i — da ville knappen ikke gjort noe i det hele tatt.
-  if (opphav) location.href = opphav;
-  else goTo("list");
+  // #1170: appens tilbake og nettleserens tilbake fører til samme sted. Ligger kurset rett under (merket i return-to.js), går
+  // knappen ett steg tilbake; ellers (ny fane, bokmerke, en ny oppføring inne i sida) til kurset med en ny oppføring.
+  if (opphav) { goBackToCourse(opphav); return; }
+  if (isOverList()) {
+    backAlreadyAnswered = true;
+    history.back();
+    return;
+  }
+  goTo("list");
 }
 
 function getFormPage() {
@@ -917,12 +981,15 @@ function getFormPage() {
     host: pageContent,
     texts: sectionFormTexts,
     onBack: goBackFromEditor,
+    // #1153: «Kopi av «…»» og «Kopiert til» under navnet.
+    titleNote: () => copyHeaderNoteHtml(editing, { hrefFor: sectionHref, t }),
     title: () => (editing?.title?.[editing.editLocale] ?? "").trim() || pickLocalizedText(editing?.title ?? {}, currentLocale),
     item: () => sectionHeaderItem(),
+    isNew: () => !editing?.id,
     // #1151 skive 3c: merket som før, og for en arkivert seksjon linja om hvorfor den ikke kan endres (som kurset og modulen).
     statusHtml: () => {
       const item = sectionHeaderItem();
-      return item ? lifecycleBadge(item, tNav) + sectionArchivedNoticeHtml() + sectionDraftLineHtml() : "";
+      return item ? lifecycleBadge(item, tNav, { versionChip: sectionVersionChipHtml(editing?.activeVersionId ? editing.publishedVersionNo : null) }) + sectionArchivedNoticeHtml() + sectionDraftLineHtml() : "";
     },
     t: tNav,
     actions: () => sectionActions(),
@@ -937,9 +1004,10 @@ function getFormPage() {
         { id: "forhandsvisning", label: L("preview") },
         { id: "innstillinger", label: L("tabSettings") },
       ],
-      initial: "rediger",
       // Forhåndsvisningen tegnes når fanen åpnes — ikke ved hvert tastetrykk i en fane man ikke ser.
-      onChange: (id) => { if (id === "forhandsvisning") refreshPreview(); },
+      // #1170: fanen står i adressen (form-page.js), og adressen som vises, følger med; ellers regnes «Hopp til hovedinnhold»
+      // etter et fanebytte som navigering (onPopState).
+      onChange: (id) => { shownUrl = window.location.href; if (id === "forhandsvisning") refreshPreview(); },
     },
     body: () => sectionEditorBodyHtml(),
     // Lagring krever eierskap: skjul knappen for den som ikke kan styre seksjonen (den ga 403).
@@ -965,6 +1033,11 @@ function sectionCanManage() {
 
 function sectionCanEdit() {
   return sectionCanManage() && !editing?.archivedAt;
+}
+
+/** #1171: «v5» ved merket, bare for en publisert versjon. */
+function sectionVersionChipHtml(versionNo) {
+  return Number.isInteger(versionNo) ? versionChipHtml(`v${versionNo}`, { className: "section-version-chip" }) : "";
 }
 
 function sectionHeaderItem() {
@@ -995,6 +1068,25 @@ function sectionArchivedNoticeHtml() {
 /** #1163: legg det fanen nå har sett (versjon, tittel) og det deltakerne ser, inn i seksjonen. */
 function applySectionRevision(session, detail) {
   Object.assign(session, sectionRevisionFields(detail, session));
+  // #1179: hva tjeneren sier kan forkastes. Et svar uten feltet (eldre tjener) lar det stå.
+  if (detail && Object.prototype.hasOwnProperty.call(detail, "discardable")) session.discardable = detail.discardable ?? null;
+}
+
+/**
+ * Seksjonens innhold og tilstand fra en detalj (GET, og #1179 forkastingens svar): teksten, det som er lagret, publisert/utkast og
+ * revisjonen. Kursene, eierskapet og kopiene står for seg (forkastingens svar har dem ikke).
+ */
+function applySectionContent(session, section) {
+  session.title = parseLocalized(section.title);
+  session.body = parseLocalized(section.bodyMarkdown);
+  // #1163 skive 2: det som er lagret. Lagringen oversetter bare feltene som er endret siden (`changedFieldTranslations`).
+  session.savedTitle = { ...session.title };
+  session.savedBody = { ...session.body };
+  session.activeVersionId = section.activeVersionId ?? null;
+  session.hasUnpublishedChanges = Boolean(section.hasUnpublishedChanges);
+  // #1163: det fanen så — sendes med ved lagring og publisering — og det deltakerne ser (stripen, dialogen).
+  applySectionRevision(session, section);
+  session.archivedAt = section.archivedAt ?? null;
 }
 
 /**
@@ -1015,29 +1107,35 @@ function sectionActions() {
   const edit = sectionCanEdit();
   const status = editorSectionStatus();
   const id = editing.id ? escapeHtml(editing.id) : "";
-  // Rekkefølge som i lista (D2): det man gjør ofte først, det farlige sist — tre vises, resten under «Mer».
-  return [
-    // #1163 skive 2 (prinsipp 3): ingen «Oversett»-knapp. Tittelen, teksten og figurene oversettes når seksjonen lagres.
-    id ? `<button type="button" class="row-action-btn" data-editor-action="export">${escapeHtml(L("exportSection"))}</button>` : "",
-    // #1095: den nye versjonen redigereren viser, er ikke den deltakerne ser — publiser den.
-    // Livssyklus og «Erstatt fra fil» bare for den som kan styre seksjonen (eier eller administrator) —
-    // en ikke-eier fikk 403 (QA-porten 2.88.3). Eksporter er en lese-/kopihandling.
-    id && manage && status === "published" && editing.hasUnpublishedChanges
-      ? `<button type="button" class="row-action-btn" id="sectionPublishNewBtn" data-editor-action="publish">${escapeHtml(L("publishNewVersion"))}</button>`
-      : "",
-    id && manage && status && status !== "archived"
-      ? (status === "published"
-        ? `<button type="button" class="row-action-btn" id="sectionLifecycleBtn" data-editor-action="unpublish">${escapeHtml(L("unpublish"))}</button>`
-        : `<button type="button" class="row-action-btn" id="sectionLifecycleBtn" data-editor-action="publish">${escapeHtml(L("publish"))}</button>`)
-      : "",
-    id && edit ? `<button type="button" class="row-action-btn" id="replaceFromFileBtn" data-editor-action="replace">${escapeHtml(L("replaceFromFile"))}</button>` : "",
-    id && manage && status ? (status === "archived"
-      ? `<button type="button" class="row-action-btn" data-editor-action="restore">${escapeHtml(L("restore"))}</button>`
-      : `<button type="button" class="row-action-btn" data-editor-action="archive">${escapeHtml(L("archive"))}</button>`) : "",
+  if (!id) return [];
+  // #1169 skive 2 (doc/DECISIONS.md 28.11.2026): hovedhandlingen for tilstanden som fylt knapp, resten under «Mer» i fast
+  // rekkefølge (Eksporter · Erstatt fra fil · Avpubliser · Arkiver / Slett). Livssyklus og «Erstatt fra fil» bare for den som kan
+  // styre seksjonen (eier eller administrator) — en ikke-eier fikk 403 (QA-porten 2.88.3). Eksporter er en lese-/kopihandling.
+  // #1163 skive 2 (prinsipp 3): ingen «Oversett»-knapp. Tittelen, teksten og figurene oversettes når seksjonen lagres.
+  const archived = status === "archived";
+  const published = status === "published";
+  const primary = !manage || !status ? [] : archived
+    ? [`<button type="button" class="row-action-btn is-primary" data-editor-action="restore">${escapeHtml(L("restore"))}</button>`]
+    : published
+      // #1095: den nye versjonen redigereren viser, er ikke den deltakerne ser — publiser den.
+      ? [editing.hasUnpublishedChanges ? `<button type="button" class="row-action-btn is-primary" id="sectionPublishNewBtn" data-editor-action="publish">${escapeHtml(L("publishNewVersion"))}</button>` : ""]
+      : [`<button type="button" class="row-action-btn is-primary" id="sectionLifecycleBtn" data-editor-action="publish">${escapeHtml(L("publish"))}</button>`];
+  const more = [
+    // #1169 skive 4: Dupliser også i hodet, som i lista — ikke for en arkivert seksjon (produkteier 13.11). Også for en som ikke
+    // eier seksjonen: kopien er hens egen.
+    archived ? "" : `<button type="button" class="row-action-btn" data-editor-action="duplicate">${escapeHtml(L("duplicate"))}</button>`,
+    `<button type="button" class="row-action-btn" data-editor-action="export">${escapeHtml(L("exportSection"))}</button>`,
+    edit ? `<button type="button" class="row-action-btn" id="replaceFromFileBtn" data-editor-action="replace">${escapeHtml(L("replaceFromFile"))}</button>` : "",
+    // #1179: bare når tjeneren sier at noe kan forkastes (publisert, med et upublisert utkast over).
+    manage && published && editing.hasUnpublishedChanges && editing.discardable ? `<button type="button" class="row-action-btn" data-editor-action="discard-draft">${escapeHtml(t("ui.action.discardDraft"))}</button>` : "",
+    manage && published ? `<button type="button" class="row-action-btn" id="sectionLifecycleBtn" data-editor-action="unpublish">${escapeHtml(L("unpublish"))}</button>` : "",
+    manage && status && !archived ? `<button type="button" class="row-action-btn" data-editor-action="archive">${escapeHtml(L("archive"))}</button>` : "",
     // #1046 D3: sletting bor her, ikke i lista — og bare for en arkivert seksjon.
-    id && manage && status === "archived" ? `<button type="button" class="row-action-btn destructive" id="sectionDeleteBtn" data-editor-action="delete">${escapeHtml(L("del"))}</button>` : "",
+    manage && archived ? `<button type="button" class="row-action-btn destructive" id="sectionDeleteBtn" data-editor-action="delete">${escapeHtml(L("del"))}</button>` : "",
   ];
+  return { primary, more };
 }
+
 
 // Tre faner (produkteier 13.09): Rediger i full bredde — spaltene side om side ble for smale —
 // Forhåndsvisning for seg, og Innstillinger med eierne.
@@ -1094,13 +1192,68 @@ function bindHeaderActions() {
     if (!btn || !editing) return;
     const action = btn.dataset.editorAction;
     if (action === "replace") return document.getElementById("replaceFromFileInput")?.click();
+    // #1179: spør selv, og sier i samme spørsmål at det ulagrede går med (ikke to spørsmål etter hverandre).
+    if (action === "discard-draft") return discardSectionDraftInEditor(btn);
     if (!getFormPage().confirmLeave()) return;
     if (action === "export") return exportSectionPackage(editing.id, btn);
+    // Kopien lages av det som er lagret; spørsmålet over har tatt seg av det ulagrede. Etterpå åpnes kopien.
+    if (action === "duplicate") return duplicateSection(editing.id, btn, { openCopy: true });
     if (action === "publish" || action === "unpublish") return toggleSectionLifecycle(action, btn);
-    if (action === "archive") { if (window.confirm(L("confirmArchive"))) await lifecycleInEditor("archive", "archived"); return; }
-    if (action === "restore") return lifecycleInEditor("restore", "restored");
-    if (action === "delete") return deleteSection(editing.id);
+    if (action === "archive") return archiveSectionInEditor(btn);
+    if (action === "restore") return lifecycleInEditor("restore", "restoredAsDraft");
+    if (action === "delete") return deleteSection(editing.id, btn);
   });
+}
+
+// Tittelen slik den er lagret, på sidas språk (dialogene og meldingene sier hvilken seksjon det gjelder). `session`: seksjonen
+// handlingen ble startet i — svaret kan komme etter at forfatteren har åpnet en annen (QA 2.179.0).
+function editorTitle(session = editing) {
+  return pickLocalizedText(session?.savedTitle ?? session?.title ?? {}, currentLocale) || pickLocalizedText(session?.title ?? {}, currentLocale) || "(uten tittel)";
+}
+
+/**
+ * #1179: «Forkast utkast» i den åpnede seksjonen. Kroppen er det fanen lastet (`versionNo`, `loadedTitle`); har noen lagret siden,
+ * svarer tjeneren 409 `section_changed`, og seksjonen hentes på nytt. Det ulagrede i fanen er en del av utkastet og går med.
+ * Svaret er seksjonen slik den nå er lagret: den legges i fanen, som tegnes på nytt og står som «Alt lagret».
+ */
+async function discardSectionDraftInEditor(btn) {
+  const session = editing;
+  const discardable = session?.discardable ?? null;
+  const page = getFormPage();
+  if (!session?.id || !discardable || page.state.saving) return;
+  captureInputs();
+  const question = [tf("sections.discardDraft.confirm", { version: discardable.keepsVersionNo })];
+  if (page.state.dirty) question.push(t("ui.discardDraft.unsavedToo"));
+  if (!window.confirm(question.join(" "))) return;
+  const stillHere = sameView();
+  if (btn) btn.disabled = true;
+  try {
+    const data = await apiFetch(`/api/admin/content/sections/${encodeURIComponent(session.id)}/discard-draft`, getHeaders, {
+      method: "POST",
+      body: JSON.stringify({ expectedVersionNo: session.versionNo ?? 0, expectedTitle: session.loadedTitle ?? "" }),
+    });
+    showToast(L("discardDraft.done"), "success");
+    if (!data?.section) {
+      if (stillHere()) await renderEditorView(session.id);
+      return;
+    }
+    applySectionContent(session, data.section);
+    if (!stillHere()) return;
+    page.render();
+    page.markClean();
+  } catch (err) {
+    apiErrorToast(err);
+    if (apiErrorCode(err) === "section_changed" && stillHere()) await renderEditorView(session.id);
+    else if (btn) btn.disabled = false;
+  }
+}
+
+async function archiveSectionInEditor(btn) {
+  const session = editing;
+  const result = await confirmSectionArchive({ sectionId: session.id, title: editorTitle(), t, tf, apiFetch, getHeaders, returnFocusTo: btn });
+  if (result.error) { apiErrorToast(result.error); return; }
+  // Forfatteren åpnet en annen seksjon mens dialogen sto: ikke arkiver den som vises nå.
+  if (result.confirmed && editing === session) await lifecycleInEditor("archive", "archived");
 }
 
 function bindEditorHandlers() {
@@ -1133,7 +1286,7 @@ async function lifecycleInEditor(action, toastKey) {
     session.archivedAt = data.section?.archivedAt ?? (action === "archive" ? new Date().toISOString() : null);
     session.activeVersionId = data.section?.activeVersionId ?? session.activeVersionId;
     session.hasUnpublishedChanges = Boolean(data.section?.hasUnpublishedChanges);
-    showToast(L(toastKey));
+    showToast(tf(`sections.${toastKey}`, { title: editorTitle(session) }));
     // #1151 skive 3c: arkivering og gjenoppretting endrer hele skjemaet (sperren, Lagre, Oversett, bildeknappen), ikke
     // bare hodet. Seksjonen hentes på nytt: forfatteren har alt svart på «forlate uten å lagre?» (bindHeaderActions), så
     // skjemaet viser det som er lagret, og «Alt lagret».
@@ -1156,19 +1309,13 @@ async function renderEditorView(sectionId) {
       const data = await apiFetch(`/api/admin/content/sections/${encodeURIComponent(sectionId)}`, getHeaders);
       // Åpnet forfatteren en annen seksjon mens denne lastet, ville svaret her havnet i den andres `editing`.
       if (!stillHere()) return;
-      session.title = parseLocalized(data.section.title);
-      session.body = parseLocalized(data.section.bodyMarkdown);
-      // #1163 skive 2: det som er lagret. Lagringen oversetter bare feltene som er endret siden (`changedFieldTranslations`).
-      session.savedTitle = { ...session.title };
-      session.savedBody = { ...session.body };
-      session.activeVersionId = data.section.activeVersionId ?? null;
-      session.hasUnpublishedChanges = Boolean(data.section.hasUnpublishedChanges);
-      // #1163: det fanen så — sendes med ved lagring og publisering — og det deltakerne ser (stripen, dialogen).
-      applySectionRevision(session, data.section);
+      applySectionContent(session, data.section);
       session.courses = Array.isArray(data.section.courses) ? data.section.courses : [];
       // Uten merket (eldre svar) antas eierskap, som i lista: tjeneren vakter skrivingen uansett.
       session.canManage = data.section.canManage !== false;
-      session.archivedAt = data.section.archivedAt ?? null;
+      // #1153: opphavet og kopiene, for hodet.
+      session.copiedFrom = data.section.copiedFrom ?? null;
+      session.copies = Array.isArray(data.section.copies) ? data.section.copies : [];
     } catch (err) {
       if (!stillHere()) return;
       pageContent.innerHTML = `<div class="empty-state"><p class="empty-state-title">${escapeHtml(apiErrorText(err))}</p></div>`;
@@ -1213,6 +1360,8 @@ async function toggleSectionLifecycle(action, btn) {
     session.archivedAt = data.section?.archivedAt ?? null;
     session.publishedVersionNo = data.section?.publishedVersionNo ?? null;
     session.draftSavedAt = null;
+    // #1179: etter publisering eller avpublisering er det ikke noe utkast å forkaste (tjeneren sier det i svaret).
+    session.discardable = data.section?.discardable ?? null;
     showToast(L(action === "publish" ? (hadNewVersion ? "newVersionPublished" : "published") : "unpublished"));
     refreshSectionLifecycleUI();
   } catch (err) {
@@ -1345,7 +1494,10 @@ async function persistSection({ silent } = {}) {
       // Forfatteren har gått videre: seksjonen er laget, men adressen og skjermen tilhører en annen visning nå.
       // `false` og ikke `true`: skjemasida ville ellers merket visningen som står der NÅ, som «Alt lagret».
       if (!stillHere()) return false;
-      history.replaceState({}, "", `/admin-content/sections?id=${encodeURIComponent(session.id)}`);
+      // #1170: `returnTo`, fanen og `history.state` (merkene i return-to.js) står; bare `?new` blir til id-en.
+      const opphav = detectRoute().returnTo;
+      const lagret = `/admin-content/sections?id=${encodeURIComponent(session.id)}${opphav ? `&returnTo=${encodeURIComponent(opphav)}` : ""}`;
+      history.replaceState(history.state, "", getFormPage().withTab(lagret));
       shownUrl = window.location.href;
       // Første lagring lager seksjonen: hodet får eierpanel, Eksporter osv. — tegn sida på nytt.
       getFormPage().render();
@@ -1520,11 +1672,24 @@ function renderRoute() {
 // #1155: nettleserens tilbake- og fram-knapp gikk fra et skjema med ulagret tekst uten å spørre, og teksten var borte.
 // «← Tilbake»-lenka og menyene spør; nå gjør denne veien det også. Svarer forfatteren nei, settes adressen tilbake.
 function onPopState() {
+  // #1155: «Hopp til hovedinnhold» endrer bare `#…`. Det er ikke en navigering: seksjonen skal ikke hentes på nytt, og sida
+  // skal ikke spørre om ulagret tekst.
+  if (sameAddressIgnoringHash(window.location.href, shownUrl)) return;
+  if (backAlreadyAnswered) {
+    backAlreadyAnswered = false;
+    renderRoute();
+    return;
+  }
   if (formPage && !formPage.confirmLeave()) {
     history.pushState({}, "", shownUrl);
     return;
   }
   renderRoute();
+}
+
+/** Samme side, bare et annet `#…`? */
+function sameAddressIgnoringHash(a, b) {
+  return String(a).split("#")[0] === String(b).split("#")[0];
 }
 
 function buildLocaleSelector() {
@@ -1602,6 +1767,8 @@ async function init() {
   }
 
   window.addEventListener("popstate", onPopState);
+  // #1170: åpnet rett fra kurset? Da merkes oppføringen, og «← Tilbake til kurset» går ett steg tilbake.
+  if (detectRoute().view === "editor") markIfOverCourse(detectRoute().returnTo);
   renderRoute();
 }
 

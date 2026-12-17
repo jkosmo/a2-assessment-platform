@@ -52,6 +52,7 @@ example "bare lag et utkast fra det du vet"). Warn that it is unverified, mark e
 | a PowerPoint presentation (`.pptx`) | [workflows/from-presentation.md](workflows/from-presentation.md) |
 | documents, notes, a transcript, web sources, or the author's own description | [workflows/from-text.md](workflows/from-text.md) |
 | a course that is **already on the platform**, to be adjusted — the author brings its export file | [workflows/adjust-course.md](workflows/adjust-course.md) |
+| a course **you delivered earlier in this conversation** — new or adjusted — and the author wants more changes | ask whether they imported it. Imported: ask for a fresh export, unpack it into a new folder, and carry over only the changes made since ([workflows/adjust-course.md](workflows/adjust-course.md)) — your working copy is behind the platform: a new course made from it becomes a second course, an update made from it is refused as out of date. Not imported: carry on, and produce with `--not-imported` |
 
 The two make-a-course workflows pass the same gates; adjusting stops only twice — at the change
 list and at one review of the changes — and only what the author asks for changes. Open the workflow file before you ask the author anything; it
@@ -108,6 +109,7 @@ to this skill's folder.
 | `node scripts/adjust-from-export.mjs <export.json> work` | turns the platform's export of a course into the working set for adjusting it: package, course state (everything approved), change list, baseline |
 | `… produce-course.mjs … --changes work/changes.json` | when adjusting: also checks that unchanged is unchanged, word for word, against the export |
 | `node scripts/import-package.mjs --file <package> --base-url <url>` | creates the drafts through the API, where you can reach it |
+| `node scripts/send-course-update.mjs --file <file> --base-url <url>` | when adjusting, with a token: sends the produced file as an update of its course; in a published course it lands in the course's draft |
 
 Keep your working files in a folder named `work/`.
 
@@ -115,11 +117,15 @@ Keep your working files in a folder named `work/`.
 
 Most authors work in a chat that cannot reach the platform. There you deliver an **import file**
 the author uploads in the admin UI. Where you can reach the platform and have a token, you create
-the drafts through the API instead. Both are described in
-[references/check-and-produce.md](references/check-and-produce.md).
+the drafts through the API instead, and an adjusted course is sent as an update of the course.
+Both are described in [references/check-and-produce.md](references/check-and-produce.md).
 
 A new course — created through the API or imported as a new course — is **restricted**: only the
 participants it is assigned to see it until the author opens it to everyone. Tell the author.
 
 Close every delivery with what was made, which checks ran, where the author imports it, and:
 *"Alt er opprettet som utkast — gjennomgå og publiser manuelt i admin-UI."*
+
+An adjusted course you **sent yourself** (`SENT`) is not imported by the author: leave out where
+to import it, give the link to the course, and close with the line in
+[workflows/adjust-course.md](workflows/adjust-course.md#delivering) instead.

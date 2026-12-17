@@ -64,7 +64,9 @@ vi.mock("../../src/db/transaction.js", () => ({
 
 function resetMocks() {
   courseUpdate.mockReset().mockResolvedValue({});
-  courseFindUnique.mockReset().mockResolvedValue({ publishedAt: null });
+  // #1178 skive 2: importen spør publiseringsporten om kursets navn før den publiserer. Kursraden har et komplett navn, så
+  // det er modulene som avgjør her, som før.
+  courseFindUnique.mockReset().mockResolvedValue({ publishedAt: null, title: JSON.stringify({ nb: "Kurs", nn: "Kurs", "en-GB": "Course" }), description: null });
   createModule.mockReset().mockResolvedValue({ id: "new-module-id" });
   createRubricVersion.mockReset().mockResolvedValue({ id: "rubric-id" });
   createPromptTemplateVersion.mockReset().mockResolvedValue({ id: "prompt-id" });
@@ -194,16 +196,30 @@ describe("#996 importCourseFromEnvelope avpubliserer et målkurs som holdes tilb
     );
   });
 
-  it("#1003: var målkurset PUBLISERT, spores overgangen som course_unpublished med grunn", async () => {
+  it("#1140 4b: `replaceExisting` finnes ikke lenger for kurs — avvist før noe leses eller skrives", async () => {
+    const { importCourseFromEnvelope } = await import(
+      "../../src/modules/adminContent/contentImportService.js"
+    );
+    await expect(importCourseFromEnvelope(buildCourseEnvelope({ fullyTranslated: true }), {
+      actorId: "actor-1",
+      mode: "replaceExisting",
+      targetCourseId: "course-1",
+    } as never)).rejects.toMatchObject({ code: "import_mode_unsupported" });
+    expect(courseUpdate).not.toHaveBeenCalled();
+    expect(recordAuditEvent).not.toHaveBeenCalled();
+  });
+
+  it("#1003: var kurset PUBLISERT, spores overgangen som course_unpublished med grunn", async () => {
+    // Fra #1140 4b kommer bare et nytt kurs hit, og det starter upublisert. Regelen står som sikkerhetsnett: skulle kurset
+    // likevel være publisert når innhold holdes tilbake, tas det ned, og overgangen spores.
     courseFindUnique.mockResolvedValue({ publishedAt: new Date("2026-06-01T00:00:00.000Z") });
     const { importCourseFromEnvelope } = await import(
       "../../src/modules/adminContent/contentImportService.js"
     );
     await importCourseFromEnvelope(buildCourseEnvelope({ fullyTranslated: false }), {
       actorId: "actor-1",
-      mode: "replaceExisting",
-      targetCourseId: "course-1",
-    } as never);
+      mode: "createNew",
+    });
     const overgang = recordAuditEvent.mock.calls.find((c) => (c[0] as { action: string }).action === "course_unpublished");
     expect(overgang, "course_unpublished-rad").toBeTruthy();
     expect((overgang![0] as { metadata: Record<string, unknown> }).metadata).toMatchObject({

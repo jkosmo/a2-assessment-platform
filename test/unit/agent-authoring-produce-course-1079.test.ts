@@ -1,10 +1,10 @@
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { exportEnvelopeSchema, importBodySchema } from "../../src/modules/adminContent/adminContentSchemas.js";
 import { MAX_ASSET_BYTES, checkAssets, readCourseState, resolvePackageAssets, resolveSectionText } from "../../skills/a2-authoring-api/scripts/package-assets.mjs";
-import { formatProduction, produceCourse } from "../../skills/a2-authoring-api/scripts/produce-course.mjs";
+import { DELIVERED_MARKER, formatProduction, produceCourse } from "../../skills/a2-authoring-api/scripts/produce-course.mjs";
 // @ts-expect-error — .mjs skill script consumed as a library
 import { formatReview, reviewRevision } from "../../skills/a2-authoring-api/scripts/course-state.mjs";
 
@@ -695,7 +695,8 @@ describe("produce-course — hver kontroll stopper leveransen (#1079)", () => {
     expect(med.ok, formatProduction(med)).toBe(true);
     expect(funn(med, "import file")).toContain("content-integrity: pass");
     // Uten tilstanden er den sammenligningen ikke gjort, og linja sier det.
-    expect(funn(await k.kjør({ stateFile: undefined }), "import file")).toContain("content-integrity: not-run");
+    // Andre leveranse fra samme mappe: den første er ikke importert, ellers stopper produksjonen (2026-12-01).
+    expect(funn(await k.kjør({ stateFile: undefined, notImported: true }), "import file")).toContain("content-integrity: not-run");
   });
 
   it("forvansket tekst (Ã¸) stopper i den ferdige fila, og fila blir ikke liggende", async () => {
@@ -705,6 +706,8 @@ describe("produce-course — hver kontroll stopper leveransen (#1079)", () => {
     expect(funn(r, "import file")).toContain("encoding-integrity: fail");
     expect(r.files).toEqual([]);
     expect(existsSync(k.ut)).toBe(false);
+    // Ingen fil levert, altså ingen leveranse å skrive ned — neste forsøk skal ikke stoppes av en som ikke fant sted.
+    expect(existsSync(join(k.mappe, DELIVERED_MARKER))).toBe(false);
   });
 
   it("en pakke som ikke kan leses, er en feil med filnavnet i", async () => {
@@ -758,6 +761,76 @@ describe("produce-course — en løs seksjon eller modul (#1079)", () => {
     expect(seksjon.scope).toBe("section");
     expect(exportEnvelopeSchema.safeParse(seksjon).success).toBe(true);
     expect(exportEnvelopeSchema.safeParse(JSON.parse(readFileSync(join(ut, "module-mod-referat.json"), "utf8"))).success).toBe(true);
+  });
+});
+
+// 2026-12-01: et kurs ble levert, importert, og så «videreutviklet» i samme samtale fra skillets egen
+// arbeidskopi. Kopien har ingen `origin`, så fila ble et kurs nummer to i stedet for en oppdatering.
+// Regelen om å be om eksporten sto i workflowen; den ble ikke fulgt. Nå stopper produksjonen.
+describe("produce-course — et kurs som alt er levert, blir ikke levert som nytt en gang til", () => {
+  it("første leveranse skrives ned ved siden av pakken; andre produksjon fra samme pakke stopper og ber om eksporten", async () => {
+    const k = kopi();
+    const første = await k.kjør();
+    expect(første.ok).toBe(true);
+    // Arbeidskopien er det som kommer på etterskudd: notatet ligger hos pakken, ikke hos importfila.
+    const merke = JSON.parse(readFileSync(join(k.mappe, DELIVERED_MARKER), "utf8"));
+    expect(merke).toMatchObject({ kind: "new", file: k.ut, title: "Møtereferat med KI" });
+    expect(existsSync(join(k.mappe, "ut", DELIVERED_MARKER))).toBe(false);
+
+    const andre = await k.kjør();
+    expect(andre.ok).toBe(false);
+    const changes = andre.checks.find((c) => c.name === "changes")!;
+    expect(changes.status).toBe("fail");
+    expect(changes.summary).toContain("already delivered");
+    expect(changes.details.join(" | ")).toContain("«Eksporter»");
+    expect(changes.details.join(" | ")).toContain("«Møtereferat med KI»");
+    expect(changes.details.join(" | ")).toContain("--not-imported");
+    // Svaret er forfatterens, og et annet kurs har en egen vei ut enn flagget.
+    expect(changes.details.join(" | ")).toContain("only the author knows");
+    expect(changes.details.join(" | ")).toContain("its own folder");
+    expect(formatProduction(andre)).toContain("DO NOT DELIVER");
+  });
+
+  it("med --not-imported leveres den nye fila — forfatteren har sagt at den første aldri ble importert", async () => {
+    const k = kopi();
+    expect((await k.kjør()).ok).toBe(true);
+    const igjen = await k.kjør({ notImported: true });
+    expect(igjen.ok, igjen.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.details.join(" | ")}`).join("\n")).toBe(true);
+    expect(igjen.checks.find((c) => c.name === "changes")!.status).toBe("skipped");
+  });
+
+  // QA-porten 2026-12-01: notatet lå ved importfila, så en annen --out (f.eks. rett til nedlastingsmappa)
+  // slapp forbi — og en fersk eksport pakket ut i work/ ryddet ikke et notat som lå et annet sted.
+  it("en annen ut-mappe slipper ikke forbi — det er samme arbeidskopi", async () => {
+    const k = kopi();
+    expect((await k.kjør()).ok).toBe(true);
+    const annen = await k.kjør({ outFile: join(k.mappe, "annen", "kurs.json") });
+    expect(annen.ok).toBe(false);
+    expect(annen.checks.find((c) => c.name === "changes")!.summary).toContain("already delivered");
+  });
+
+  it("skillets eget eksempel er ingen arbeidskopi: produksjon fra examples/ skriver ikke noe notat der", async () => {
+    const ut = mkdtempSync(join(tmpdir(), "eksempel-ut-"));
+    const r = await produceCourse({
+      packageFile: join(EKSEMPEL, "package.json"),
+      outFile: join(ut, "example.json"),
+      stateFile: join(EKSEMPEL, "course-state.json"),
+      slidesFile: join(EKSEMPEL, "treatment.json"),
+    });
+    const lagtIgjen = existsSync(join(EKSEMPEL, DELIVERED_MARKER));
+    rmSync(join(EKSEMPEL, DELIVERED_MARKER), { force: true });
+    expect(r.ok, r.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.details.join(" | ")}`).join("\n")).toBe(true);
+    expect(lagtIgjen).toBe(false);
+  });
+
+  it("en løs seksjon eller modul uten kurs skriver ikke noe merke", async () => {
+    const k = kopi((pkg) => {
+      pkg.objects = pkg.objects.filter((o) => o.type !== "course");
+    });
+    const r = await k.kjør({ outFile: join(k.mappe, "ut"), slidesFile: undefined });
+    expect(r.ok, r.checks.filter((c) => c.status === "fail").map((c) => `${c.name}: ${c.details.join(" | ")}`).join("\n")).toBe(true);
+    expect(existsSync(join(k.mappe, "ut", DELIVERED_MARKER))).toBe(false);
+    expect(existsSync(join(k.mappe, DELIVERED_MARKER))).toBe(false);
   });
 });
 

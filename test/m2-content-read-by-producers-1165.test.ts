@@ -172,8 +172,8 @@ describe("#1165: en annen produsent kan lese kurs og moduler hen ikke eier", () 
   });
 
   it("lesinger som er forspill til en skriving, og `/enrollments`, er fortsatt vaktet", async () => {
+    // 2.211.0 (#1140 3d): `GET …/pending-versions` er fjernet.
     const guarded = [
-      K(courseId, "/pending-versions"),
       K(courseId, "/archive-preview"),
       K(courseId, "/restore-preview"),
       K(courseId, "/enrollments"),
@@ -181,6 +181,7 @@ describe("#1165: en annen produsent kan lese kurs og moduler hen ikke eier", () 
       M(moduleId, "/passed-count"),
       M(moduleId, "/archive-preview"),
       M(moduleId, `/module-versions/${moduleVersionId}/publish-preview-versioned`),
+      S(sectionId, "/archive-preview"),
     ];
     for (const path of guarded) {
       const refused = await other.get(path);
@@ -201,14 +202,14 @@ type Row = { route: string; call: () => Promise<request.Response> };
 const courseRows: Row[] = [
   { route: "PUT /:courseId", call: async () => other.put(K(courseId), await withRevision(courseId, { title: L("Nytt navn") })) },
   { route: "PUT /:courseId/content", call: async () => other.put(K(courseId, "/content"), await withRevision(courseId, { title: L("Nytt"), items: [] })) },
+  // #1169 skive 4c: «Døp om» i kurslista.
+  { route: "PATCH /:courseId/title", call: () => other.patch(K(courseId, "/title"), { title: L("Nytt navn"), expectedTitle: "" }) },
   { route: "PUT /:courseId/draft", call: () => other.put(K(courseId, "/draft"), { items: [], loaded: { expectedRevision: 0 } }) },
   { route: "DELETE /:courseId/draft", call: () => other.del(K(courseId, "/draft?draftId=x&revision=0")) },
   { route: "POST /:courseId/draft/publish", call: () => other.post(K(courseId, "/draft/publish"), { loaded: { draftId: "x", revision: 0 } }) },
   { route: "PUT /:courseId/modules", call: async () => other.put(K(courseId, "/modules"), await withRevision(courseId, { modules: [] })) },
   { route: "PUT /:courseId/items", call: async () => other.put(K(courseId, "/items"), await withRevision(courseId, { items: [] })) },
   { route: "POST /:courseId/publish", call: () => other.post(K(courseId, "/publish"), { publishItems: true }) },
-  { route: "POST /:courseId/publish-pending", call: () => other.post(K(courseId, "/publish-pending"), { versionIds: [] }) },
-  { route: "POST /:courseId/publish-pending-versioned", call: () => other.post(K(courseId, "/publish-pending-versioned"), { versionIds: [], expectedCourseIds: [] }) },
   { route: "POST /:courseId/unpublish", call: () => other.post(K(courseId, "/unpublish")) },
   { route: "POST /:courseId/archive", call: () => other.post(K(courseId, "/archive")) },
   { route: "POST /:courseId/restore", call: () => other.post(K(courseId, "/restore")) },
@@ -217,6 +218,13 @@ const courseRows: Row[] = [
   { route: "POST /:courseId/cascade-delete", call: () => other.post(K(courseId, "/cascade-delete")) },
   { route: "POST /:courseId/enrollments", call: () => other.post(K(courseId, "/enrollments"), { userIds: [participantId] }) },
   { route: "DELETE /:courseId/enrollments/:userId", call: () => other.del(K(courseId, `/enrollments/${participantId}`)) },
+];
+
+// Skriveruter på et kurs som med vilje er ÅPNE for alle produsenter. De endrer ikke kurset i stien, men lager noe nytt av det som
+// alle kan lese (#1165). Hver har en kontroll under: en annen produsent slipper inn, og kurset i stien er urørt.
+// #1169 skive 4b: «Dupliser kurs» lager et nytt kurs med de samme elementene, eid av den som kopierer.
+const openCourseWrites: Row[] = [
+  { route: "POST /:courseId/duplicate", call: () => other.post(K(courseId, "/duplicate")) },
 ];
 
 const moduleRows: Row[] = [
@@ -243,6 +251,8 @@ const moduleRows: Row[] = [
   { route: "POST /modules/:moduleId/unpublish", call: () => other.post(M(moduleId, "/unpublish")) },
   { route: "POST /modules/:moduleId/archive", call: () => other.post(M(moduleId, "/archive")) },
   { route: "POST /modules/:moduleId/restore", call: () => other.post(M(moduleId, "/restore")) },
+  // #1179: «Forkast utkast».
+  { route: "POST /modules/:moduleId/discard-draft", call: () => other.post(M(moduleId, "/discard-draft"), { expectedVersionNo: 1 }) },
 ];
 
 // #1180: seksjonsruterens stier er relative til `/sections`.
@@ -254,6 +264,8 @@ const sectionRows: Row[] = [
   { route: "POST /:sectionId/unpublish", call: () => other.post(S(sectionId, "/unpublish")) },
   { route: "POST /:sectionId/archive", call: () => other.post(S(sectionId, "/archive")) },
   { route: "POST /:sectionId/restore", call: () => other.post(S(sectionId, "/restore")) },
+  // #1179: «Forkast utkast».
+  { route: "POST /:sectionId/discard-draft", call: () => other.post(S(sectionId, "/discard-draft"), { expectedVersionNo: 1, expectedTitle: "x" }) },
   { route: "DELETE /:sectionId", call: () => other.del(S(sectionId)) },
 ];
 
@@ -305,7 +317,7 @@ describe("#1165: skrivingen er fortsatt eiernes", () => {
     expect(courseRoutes.length).toBeGreaterThan(10);
     expect(moduleRoutes.length).toBeGreaterThan(10);
     expect(sectionRoutes.length).toBeGreaterThan(5);
-    expect(courseRoutes, "ny skriverute på kurset uten rad i tabellen").toEqual(courseRows.map((row) => row.route).sort());
+    expect(courseRoutes, "ny skriverute på kurset uten rad i tabellen").toEqual([...courseRows, ...openCourseWrites].map((row) => row.route).sort());
     expect(moduleRoutes, "ny skriverute på modulen uten rad i tabellen").toEqual(moduleRows.map((row) => row.route).sort());
     expect(sectionRoutes, "ny skriverute på seksjonen uten rad i tabellen").toEqual(sectionRows.map((row) => row.route).sort());
   });
@@ -317,6 +329,15 @@ describe("#1165: skrivingen er fortsatt eiernes", () => {
       expect(refused.status, `${row.route}: ${show(refused)}`).toBe(403);
       expect(["content_ownership", "forbidden"]).toContain(refused.body.error);
       expect(await fingerprint(), `${row.route} endret noe`).toBe(before);
+    });
+  }
+
+  for (const row of openCourseWrites) {
+    it(`åpen med vilje: ${row.route} slipper en annen produsent inn, og kurset i stien er urørt`, async () => {
+      const before = await fingerprint();
+      const res = await row.call();
+      expect(res.status, `${row.route}: ${show(res)}`).toBeLessThan(300);
+      expect(await fingerprint(), `${row.route} endret kurset i stien`).toBe(before);
     });
   }
 

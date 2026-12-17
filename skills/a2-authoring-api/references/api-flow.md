@@ -3,6 +3,7 @@
 Contents: [When](#when) · [Which installation](#which-installation) · [The token](#the-token) ·
 [Running it](#running-it) · [The calls, in order](#the-calls-in-order) ·
 [Adding questions to an existing module](#adding-questions-to-an-existing-module) ·
+[Updating a course that exists](#updating-a-course-that-exists) ·
 [The run id](#the-run-id) · [When something fails](#when-something-fails) · [Links for the report](#links-for-the-report)
 
 ## When
@@ -24,7 +25,8 @@ Ids of modules and sections are valid only in the installation they come from.
 
 The author issues a short-lived agent token in their own installation (*Profil → «Agent-tilgang»*)
 and pastes it into the conversation. It starts with `aat_`, is shown once, expires within the
-hour, can be revoked, and can only create drafts.
+hour, can be revoked, and can only create drafts and put an update into a course the author owns
+([Updating a course](#updating-a-course-that-exists)). It can never publish.
 
 - Put it in the `A2_AUTH_BEARER` environment variable for the command. Never repeat it back,
   never write it to a file, a package or a report.
@@ -33,7 +35,8 @@ hour, can be revoked, and can only create drafts.
   so far and ask for a new one.
 
 With an agent token the API enforces the draft rules itself: a call that would publish, or that
-overwrites existing content, is answered `403 agent_token_scope`.
+overwrites existing content, is answered `403 agent_token_scope`. The one way to change what
+exists is the course update below, which lays everything ready for the author to publish.
 
 ## Running it
 
@@ -92,7 +95,28 @@ When the author names an existing module (by id) whose question bank should grow
 - `409 module_has_no_mcq`: the module is free text only. `403`: the token's owner does not own
   the module.
 
-This is the only way to change an existing module. `"mode": "replaceExisting"` is never used.
+Outside a course update this is the only way to change an existing module. `"mode": "replaceExisting"` is never used.
+
+## Updating a course that exists
+
+When you have adjusted a course from its export ([adjust-course.md](../workflows/adjust-course.md))
+and produced the file, send it (platform 2.215.0 and newer):
+
+```
+node scripts/send-course-update.mjs --file work/kurs-<navn>-oppdatert.json --base-url https://<installation>
+```
+
+One call: `POST /api/admin/content/courses/import` with
+`{ "payload": <the file>, "mode": "updateExisting", "targetId": <the course id in the file's origin>, "agentRunId" }`.
+No other mode is open to a token. In a published course everything lands in the course's draft;
+the author publishes. You cannot fetch the export yourself: the author makes it and hands it to you.
+
+- `SENT`: report the link and what changed.
+- `DELIVER FILE` (`403 agent_token_scope` on an older platform, `401`, a course the author does
+  not own, no network): nothing was changed; give the author the file to upload.
+- `REFUSED`: nothing was changed; the command prints the platform's reason and what to do.
+- `UNKNOWN` (the connection broke, or a server error): the author looks at the course before
+  anything else is done.
 
 ## The run id
 

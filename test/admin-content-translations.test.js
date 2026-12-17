@@ -123,4 +123,33 @@ describe("admin content translation resources", () => {
       }
     }
   });
+
+  // #1179: «Forkast utkast» for moduler og seksjoner, og feilkodene forkastingen og importen kan svare med. Samme krav som kursets
+  // utkast over: finnes, er oversatt, og har de samme plassholderne.
+  it("translates the module and section draft discard texts and their API error codes", () => {
+    const keys = [
+      "ui.action.discardDraft",
+      "ui.discardDraft.unsavedToo",
+      "modules.discardDraft.confirm",
+      "modules.discardDraft.done",
+      "sections.discardDraft.confirm",
+      "sections.discardDraft.done",
+      "errors.api.module_not_published",
+      "errors.api.section_not_published",
+      "errors.api.origin_discarded",
+    ];
+    const holders = (text) => [...String(text).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+    for (const key of keys) {
+      const en = translations["en-GB"][key];
+      expect(en, `en-GB is missing ${key}`).toBeTypeOf("string");
+      for (const locale of ["nb", "nn"]) {
+        expect(translations[locale][key], `${locale} is missing ${key}`).toBeTypeOf("string");
+        expect(translations[locale][key], `${locale}.${key} is still English`).not.toBe(en);
+        expect(holders(translations[locale][key]), `${locale}.${key}`).toEqual(holders(en));
+      }
+    }
+    // Bekreftelsen nevner versjonen som står igjen.
+    expect(holders(translations["en-GB"]["modules.discardDraft.confirm"])).toEqual(["version"]);
+    expect(holders(translations["en-GB"]["sections.discardDraft.confirm"])).toEqual(["version"]);
+  });
 });

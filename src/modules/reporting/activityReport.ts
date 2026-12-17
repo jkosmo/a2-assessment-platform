@@ -4,6 +4,7 @@ import type { SupportedLocale } from "../../i18n/locale.js";
 import type { SubmissionStatus as SubmissionStatusType } from "@prisma/client";
 import { isSettledSubmission, SETTLED_SUBMISSION_STATUSES } from "../submission/submissionOutcome.js";
 import { publishedSectionTitle, publishedSectionTitleSelect } from "../course/sectionTitle.js";
+import { publishedModuleTextSelect, publishedModuleTitle } from "../content/moduleTitle.js";
 
 // #1099: «Aktivitet» under Deltakere — samlet aktivitet over tid og hvem som er aktive, for alle kurs.
 //
@@ -318,7 +319,8 @@ export async function loadActivitySources(userIds: string[], now: Date) {
     }),
     prisma.submission.findMany({
       where: { userId: { in: userIds }, submittedAt: { lte: now } },
-      select: { userId: true, moduleId: true, submittedAt: true, submissionStatus: true, decisions: LATEST_DECISION },
+      // #1177 skive 2: `moduleVersionId`, så «Min statistikk» kan vise tittelen i versjonen deltakeren besto på.
+      select: { userId: true, moduleId: true, moduleVersionId: true, submittedAt: true, submissionStatus: true, decisions: LATEST_DECISION },
     }),
     // #1145: alle bevis hentes (totalen «kurs fullført» teller dem), men bare `platform` blir hendelser (`activityEventsFrom`).
     prisma.courseCompletion.findMany({
@@ -404,14 +406,14 @@ export async function getActivityRecent(userId: string, locale: SupportedLocale,
       where: { userId },
       orderBy: { submittedAt: "desc" },
       take: limit,
-      select: { submittedAt: true, module: { select: { title: true } } },
+      select: { submittedAt: true, module: { select: publishedModuleTextSelect } },
     }),
     // ⚠️ Beståtte forsøk hentes for seg: et vedtak kan komme lenge etter innleveringen (sensor), så de
     // 15 siste innleveringene er ikke de 15 siste beståtte. Bare avgjorte innleveringer med et bestått
     // vedtak er kandidater; `passedAt` avgjør på det siste vedtaket.
     prisma.submission.findMany({
       where: { userId, submissionStatus: { in: [...SETTLED_SUBMISSION_STATUSES] }, decisions: { some: { passFailTotal: true } } },
-      select: { submissionStatus: true, module: { select: { title: true } }, decisions: LATEST_DECISION },
+      select: { submissionStatus: true, module: { select: publishedModuleTextSelect }, decisions: LATEST_DECISION },
     }),
     prisma.courseCompletion.findMany({
       // #1145: bare bevis utstedt av plattformen er aktivitet.
@@ -424,10 +426,10 @@ export async function getActivityRecent(userId: string, locale: SupportedLocale,
 
   const events: Array<ActivityRecentEvent & { t: number }> = [
     ...distinctReads(reads).map((r) => ({ type: "read" as const, t: r.readAt.getTime(), at: r.readAt.toISOString(), courseTitle: r.course ? title(r.course.title) : null, itemTitle: title(publishedSectionTitle(r.section)) })),
-    ...submissions.map((s) => ({ type: "submitted" as const, t: s.submittedAt.getTime(), at: s.submittedAt.toISOString(), courseTitle: null, itemTitle: title(s.module.title) })),
+    ...submissions.map((s) => ({ type: "submitted" as const, t: s.submittedAt.getTime(), at: s.submittedAt.toISOString(), courseTitle: null, itemTitle: title(publishedModuleTitle(s.module)) })),
     ...passedSubmissions.flatMap((s) => {
       const at = passedAt(s);
-      return at ? [{ type: "passed" as const, t: at.getTime(), at: at.toISOString(), courseTitle: null, itemTitle: title(s.module.title) }] : [];
+      return at ? [{ type: "passed" as const, t: at.getTime(), at: at.toISOString(), courseTitle: null, itemTitle: title(publishedModuleTitle(s.module)) }] : [];
     }),
     ...completions.map((c) => ({ type: "completed" as const, t: c.completedAt.getTime(), at: c.completedAt.toISOString(), courseTitle: title(c.course.title), itemTitle: title(c.course.title) })),
   ];

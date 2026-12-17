@@ -93,18 +93,30 @@ describe("#1140: resolveShownMajors og prepareShownMajorScope", () => {
     expect(await prepareShownMajorScope(reader, "m")).toEqual(["a", "b"]);
   });
 
-  it("hurtigveien: ingen kurs har låst noe, og tilgangen regnes aldri ut", async () => {
+  // 2.211.0 (#1140 3d): hurtigveien er fjernet. Tilgangen regnes alltid ut; uten låser er svaret det samme som før (nyeste).
+  it("ingen kurs har låst noe: tilgangen regnes likevel ut, og alle modulene følger nyeste", async () => {
     findShownModuleMajors.mockResolvedValue([]);
+    findAccessibleCoursesContainingModules.mockResolvedValue(new Map([["m", ["a"]], ["n", ["b"]]]));
     expect((await resolveShownMajors(reader, ["m", "n"])).size).toBe(0);
-    expect(await prepareShownMajorScope(reader, "m")).toBeNull();
-    expect(findAccessibleCoursesContainingModules).not.toHaveBeenCalled();
+    expect(await prepareShownMajorScope(reader, "m")).toEqual(["a"]);
+    expect(findAccessibleCoursesContainingModules).toHaveBeenCalledWith({ ...reader, moduleIds: ["m", "n"] });
+    expect(findAccessibleCoursesContainingModules).toHaveBeenCalledWith({ ...reader, moduleIds: ["m"] });
   });
 
-  it("med låser: tilgangen regnes ut bare for modulene som har en lås", async () => {
+  it("tilgangen regnes ut for alle modulene, og låsene leses bare i kursene som teller", async () => {
     findShownModuleMajors.mockResolvedValue([lock("a", "m", 1)]);
-    findAccessibleCoursesContainingModules.mockResolvedValue(new Map([["m", ["a"]]]));
-    expect(await resolveShownMajors(reader, ["m", "n"])).toEqual(new Map([["m", 1]]));
-    expect(findAccessibleCoursesContainingModules).toHaveBeenCalledWith({ ...reader, moduleIds: ["m"] });
+    findAccessibleCoursesContainingModules.mockResolvedValue(new Map([["m", ["a", "b"]], ["n", ["b"]]]));
+    expect(await resolveShownMajors(reader, ["m", "n"], "a")).toEqual(new Map([["m", 1]]));
+    expect(findAccessibleCoursesContainingModules).toHaveBeenCalledWith({ ...reader, moduleIds: ["m", "n"] });
+    // Kurset modulen ble åpnet fra, snevrer inn for m; n har bare b.
+    expect(findShownModuleMajors).toHaveBeenCalledWith({}, { moduleIds: ["m", "n"], courseIds: ["a", "b"] });
+  });
+
+  it("ingen tilgjengelige kurs: tomt svar, og forberedelsen gir en tom liste", async () => {
+    findShownModuleMajors.mockResolvedValue([]);
+    findAccessibleCoursesContainingModules.mockResolvedValue(new Map());
+    expect((await resolveShownMajors(reader, ["m"])).size).toBe(0);
+    expect(await prepareShownMajorScope(reader, "m")).toEqual([]);
   });
 
   it("forberedelsen gir kursene deltakeren har modulen i, og en tom liste når hen ikke har noen", async () => {

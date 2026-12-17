@@ -1,5 +1,6 @@
 import { prisma } from "../../db/prisma.js";
 import type { SubmissionStatus as SubmissionStatusType } from "@prisma/client";
+import { publishedModuleTextSelect } from "../content/moduleTitle.js";
 
 type CalibrationRepositoryClient = Pick<typeof prisma, "module" | "submission" | "promptTemplateVersion">;
 
@@ -10,7 +11,7 @@ export function createCalibrationRepository(client: CalibrationRepositoryClient 
         where: { id: moduleId },
         select: {
           id: true,
-          title: true,
+          ...publishedModuleTextSelect,
           activeVersionId: true,
           activeVersion: {
             select: {

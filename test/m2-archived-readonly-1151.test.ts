@@ -259,20 +259,30 @@ const rows: Row[] = [
     },
   },
   { name: "kurs: publiser", kind: "COURSE", code: "course_archived", call: (id) => post(K(id, "/publish")) },
-  { name: "kurs: publiser nye versjoner", kind: "COURSE", code: "course_archived", call: (id) => post(K(id, "/publish-pending"), { versionIds: [] }) },
-  { name: "kurs: publiser nye versjoner med svar per kurs", kind: "COURSE", code: "course_archived", call: (id) => post(K(id, "/publish-pending-versioned"), { versionIds: [], expectedCourseIds: [] }) },
+  {
+    // #1140 etappe 3b: «Publiser nye versjoner» er kursets ene «Publiser», uten utkast (de to gamle rutene svarer 409 client_outdated).
+    name: "kurs: publiser nye versjoner (kursets «Publiser» uten utkast)", kind: "COURSE", code: "course_archived",
+    prepareActive: async (id) => {
+      await ok(post(K(id, "/publish")), "publiser kontroll");
+      const sectionId = sharedSection.get(id)!;
+      const newest = await prisma.courseSectionVersion.aggregate({ where: { sectionId }, _max: { versionNo: true } });
+      await prisma.courseSectionVersion.create({ data: { sectionId, versionNo: (newest._max.versionNo ?? 0) + 1, bodyMarkdown: JSON.stringify(L("Ny tekst.")) } });
+    },
+    call: async (id) => {
+      const detail = await get(K(id));
+      const versionIds = ((detail.body.course?.newVersions?.items ?? []) as Array<{ versionId: string }>).map((item) => item.versionId);
+      const revision = (await prisma.course.findUniqueOrThrow({ where: { id }, select: { contentRevision: true } })).contentRevision;
+      return post(K(id, "/draft/publish"), { loaded: { expectedRevision: revision }, versionIds });
+    },
+  },
   {
     name: "kurs: avpubliser", kind: "COURSE", code: "course_archived",
     prepareActive: async (id) => { await ok(post(K(id, "/publish")), "publiser kontroll"); },
     call: (id) => post(K(id, "/unpublish")),
   },
-  {
-    name: "kurs: import replaceExisting", kind: "COURSE", code: "course_archived",
-    call: async (id) => {
-      const exported = await ok(get(K(id, "/export-package")), "eksport");
-      return post(`${C}/courses/import`, { payload: exported.envelope, mode: "replaceExisting", targetId: id });
-    },
-  },
+  // #1140 etappe 4b: raden «kurs: import replaceExisting» sto her. `replaceExisting` finnes ikke lenger for kurs, så kallet avvises
+  // for ALLE kurs, og raden har ingen kontroll som går. Den har fått sin egen test under tabellen («kurs: import replaceExisting
+  // finnes ikke lenger»), som måler at det arkiverte kurset ikke skrives til.
   {
     name: "kurs: import updateExisting («Oppdater dette kurset»)", kind: "COURSE", code: "course_archived",
     call: async (id) => {
@@ -323,6 +333,20 @@ describe("#1151 arkivert er urørlig: hvert kall mot et arkivert element avvises
     });
   }
 
+  it("kurs: import replaceExisting finnes ikke lenger (#1140 etappe 4b): 400 import_mode_unsupported for arkivert og aktivt kurs, og ingenting skrives", async () => {
+    const { archived, active } = await pair("COURSE");
+    for (const id of [archived, active]) {
+      const exported = await ok(get(K(id, "/export-package")), "eksport");
+      // Fila endrer navnet, så en import som likevel slapp gjennom, ville synes i avtrykket.
+      exported.envelope.course.course.title = L("Skal ikke inn");
+      const before = await fingerprint("COURSE", id);
+      const rejected = await post(`${C}/courses/import`, { payload: exported.envelope, mode: "replaceExisting", targetId: id });
+      expect(rejected.status, show(rejected)).toBe(400);
+      expect(rejected.body.error, show(rejected)).toBe("import_mode_unsupported");
+      expect(await fingerprint("COURSE", id), id === archived ? "det arkiverte kurset er uendret" : "det aktive kurset er uendret").toBe(before);
+    }
+  });
+
   it("de tre antatte tilfellene fra saken er borte: ingen «arkivert og aktiv»", async () => {
     const section = await apiSection("antatt seksjon");
     await ok(post(S(section, "/archive")), "arkiver");
@@ -355,8 +379,8 @@ describe("#1151 arkivert er urørlig: hvert kall mot et arkivert element avvises
     const { moduleVersionId } = await moduleParts(module);
     await ok(post(M(module, "/archive")), "arkiver");
     await expect(publishModuleVersion(module, moduleVersionId, ADMIN["x-user-id"]!)).rejects.toMatchObject({ code: "module_archived" });
-    // Hovedversjon med et kursett som ikke stemmer: svaret er «arkivert», før kursene sammenlignes.
-    await expect(publishModuleVersioned(module, moduleVersionId, { userId: ADMIN["x-user-id"]!, roles: ["ADMINISTRATOR"] }, { moduleVersion: "major", expectedCourseIds: ["finnes-ikke"] }))
+    // Hovedversjon: svaret er «arkivert» (#1140 etappe 3a: modulsida sender bare valget for modulen).
+    await expect(publishModuleVersioned(module, moduleVersionId, { userId: ADMIN["x-user-id"]!, roles: ["ADMINISTRATOR"] }, { moduleVersion: "major" }))
       .rejects.toMatchObject({ code: "module_archived" });
     expect((await prisma.module.findUniqueOrThrow({ where: { id: module }, select: { activeVersionId: true } })).activeVersionId).toBeNull();
   });
@@ -383,9 +407,10 @@ describe("#1151 arkivert er urørlig: hvert kall mot et arkivert element avvises
     expect(await fingerprint("COURSE", course)).toBe(before);
   });
 
-  it("«Oppdater dette kurset» bytter et arkivert element forfatteren ikke eier, med en kopi, uten å røre det arkiverte", async () => {
-    // Det fremmede elementet byttes ut med en kopi, og det gamle arkiveres «når ingen andre kurs bruker det». Er det alt arkivert,
-    // skal `archivedAt` stå: den er starten på slettefristen (#1152).
+  // #1140 etappe 4b: importen arkiverer ikke lenger det den bytter ut, og svaret har ikke `replacedUnownedIds` med `oldArchived`.
+  // Det fremmede elementet KLONES (ny upublisert seksjon med filas tekst), og originalen røres ikke. Det testen vokter, står: er
+  // originalen alt arkivert, skal `archivedAt` stå som den er (starten på slettefristen, #1152), og ingenting skrives til den.
+  it("«Oppdater dette kurset» kloner et arkivert element forfatteren ikke eier, uten å røre det arkiverte", async () => {
     const smo = (name: string) => ({ ...ADMIN, "x-user-id": `ro-1151-${name}-${RUN}-${adminSeq}`, "x-user-email": `ro.1151.${name}.${RUN}.${adminSeq}@x.test`, "x-user-roles": "SUBJECT_MATTER_OWNER" });
     const author = smo("forfatter");
     const other = smo("annen");
@@ -399,11 +424,20 @@ describe("#1151 arkivert er urørlig: hvert kall mot et arkivert element avvises
     await prisma.courseSection.update({ where: { id: sectionId }, data: { archivedAt, activeVersionId: null } });
     const envelope = exported.envelope;
     envelope.course.course.items[0].section.bodyMarkdown = L("Endret i fila.");
+    const before = await fingerprint("SECTION", sectionId);
 
     const r = await request(app).post(`${C}/courses/import`).set(author).send({ payload: envelope, mode: "updateExisting", targetId: courseId });
     expect(r.status, show(r)).toBe(201);
-    expect(r.body.summary.replacedUnownedIds).toEqual([expect.objectContaining({ type: "SECTION", oldId: sectionId, oldArchived: true })]);
+    expect(r.body.summary.clonedIds).toEqual([{ type: "SECTION", originalId: sectionId, cloneId: expect.any(String) }]);
+    const cloneId = r.body.summary.clonedIds[0].cloneId as string;
+    // Det arkiverte: samme dato, ingen ny versjon, ingen levende versjon.
     expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: sectionId }, select: { archivedAt: true } })).archivedAt).toEqual(archivedAt);
+    expect(await fingerprint("SECTION", sectionId), "den arkiverte seksjonen er uendret").toBe(before);
+    // Klonen: ikke arkivert, upublisert, koblet til originalen, og står i kurset der originalen sto (kurset er ikke publisert, så
+    // importen skriver rett i det).
+    expect(await prisma.courseSection.findUniqueOrThrow({ where: { id: cloneId }, select: { archivedAt: true, activeVersionId: true, copiedFromId: true } }))
+      .toEqual({ archivedAt: null, activeVersionId: null, copiedFromId: sectionId });
+    expect(await prisma.courseItem.findMany({ where: { courseId }, select: { sectionId: true } })).toEqual([{ sectionId: cloneId }]);
   });
 
   it("«Oppdater dette kurset» på et AKTIVT kurs avvises når et arkivert element i det skulle fått ny versjon", async () => {

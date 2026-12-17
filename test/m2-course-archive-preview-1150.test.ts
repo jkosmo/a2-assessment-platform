@@ -265,7 +265,11 @@ describe("#1150: arkivering for hånd stoppes av et lagret utkast til et annet a
 // 2. Importens `updateExisting`: et utbyttet element som står i et annet kurs' utkast, blir stående.
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
-describe("#1150: importens «oppdater kurs» arkiverer ikke det som står i et annet kurs' utkast", () => {
+// #1140 etappe 4b: importen bytter ikke lenger ut det forfatteren ikke eier, og arkiverer derfor ingenting. Kontrollen som sto her
+// («i et arkivert kurs' utkast: arkiveres») er tatt ut, for den arkiveringen finnes ikke lenger. Det fremmede elementet KLONES inn i
+// kursets utkast, og originalen står urørt, enten den ellers står i et aktivt eller et arkivert kurs' utkast. Testen måler det.
+// Kloningen selv er målt i test/m2-course-update-import-1095.test.ts.
+describe("#1150 / #1140 4b: importens «oppdater kurs» arkiverer ikke det som står i et annet kurs' utkast", () => {
   const owner = () => smo("importerer");
 
   // En publisert modul laget gjennom API-et, slik eksporten krever (kriterier, ledetekst, flervalg, versjon).
@@ -291,9 +295,9 @@ describe("#1150: importens «oppdater kurs» arkiverer ikke det som står i et a
     return moduleId;
   }
 
-  it("i et aktivt kurs' utkast: blir stående. KONTROLL, i et arkivert kurs' utkast: arkiveres", async () => {
+  it("i et aktivt kurs' utkast: blir stående. I et arkivert kurs' utkast: blir også stående", async () => {
     // Administratoren eier fire elementer. Fagansvarlig legger dem i sitt kurs og oppdaterer kurset fra fil: det hen ikke
-    // eier, byttes ut med egne kopier, og det gamle arkiveres når ingen andre AKTIVE kurs (eller utkast til dem) bruker det.
+    // eier, klones inn i utkastet, og originalene røres ikke.
     const sectionInActiveDraft = await apiSection(tag("seksjon, ellers i aktivt utkast"), ADMIN);
     const sectionInArchivedDraft = await apiSection(tag("seksjon, ellers i arkivert utkast"), ADMIN);
     const moduleInActiveDraft = await apiModule(tag("modul, ellers i aktivt utkast"));
@@ -321,17 +325,24 @@ describe("#1150: importens «oppdater kurs» arkiverer ikke det som står i et a
 
     const imported = await request(app).post("/api/admin/content/courses/import").set(owner()).send({ payload: file, mode: "updateExisting", targetId: courseId });
     expect(imported.status, JSON.stringify(imported.body).slice(0, 400)).toBe(201);
-    const replaced = imported.body.summary.replacedUnownedIds as Array<{ type: string; oldId: string; oldArchived: boolean }>;
-    expect(replaced.map((r) => [r.type, r.oldId, r.oldArchived])).toEqual([
-      ["SECTION", sectionInActiveDraft, false],
-      ["SECTION", sectionInArchivedDraft, true],
-      ["MODULE", moduleInActiveDraft, false],
-      ["MODULE", moduleInArchivedDraft, true],
+    const cloned = imported.body.summary.clonedIds as Array<{ type: string; originalId: string; cloneId: string }>;
+    expect(cloned.map((c) => [c.type, c.originalId])).toEqual([
+      ["SECTION", sectionInActiveDraft],
+      ["SECTION", sectionInArchivedDraft],
+      ["MODULE", moduleInActiveDraft],
+      ["MODULE", moduleInArchivedDraft],
     ]);
+    for (const c of cloned) expect(c.cloneId).not.toBe(c.originalId);
+    // Ingen av originalene er arkivert. (Før 4b ble de to som bare sto i et arkivert kurs' utkast, arkivert.)
     expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: sectionInActiveDraft } })).archivedAt).toBeNull();
     expect((await prisma.module.findUniqueOrThrow({ where: { id: moduleInActiveDraft } })).archivedAt).toBeNull();
-    expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: sectionInArchivedDraft } })).archivedAt).not.toBeNull();
-    expect((await prisma.module.findUniqueOrThrow({ where: { id: moduleInArchivedDraft } })).archivedAt).not.toBeNull();
+    expect((await prisma.courseSection.findUniqueOrThrow({ where: { id: sectionInArchivedDraft } })).archivedAt).toBeNull();
+    expect((await prisma.module.findUniqueOrThrow({ where: { id: moduleInArchivedDraft } })).archivedAt).toBeNull();
+    // Fagansvarligs kurs, slik deltakerne ser det, har de fire originalene som før; klonene står i utkastet.
+    expect((await prisma.courseItem.findMany({ where: { courseId }, orderBy: { sortOrder: "asc" }, select: { sectionId: true, moduleId: true } })).map((i) => i.sectionId ?? i.moduleId))
+      .toEqual([sectionInActiveDraft, sectionInArchivedDraft, moduleInActiveDraft, moduleInArchivedDraft]);
+    const draft = JSON.parse((await prisma.courseDraft.findUniqueOrThrow({ where: { courseId }, select: { payloadText: true } })).payloadText) as { items: Array<{ sectionId?: string; moduleId?: string }> };
+    expect(draft.items.map((i) => i.sectionId ?? i.moduleId)).toEqual(cloned.map((c) => c.cloneId));
   });
 });
 
