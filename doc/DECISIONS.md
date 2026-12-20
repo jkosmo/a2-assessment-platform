@@ -2708,6 +2708,23 @@ Plan: `doc/design/PLAN_1140_E4.md` (andre utgave, planlest).
 
 **Sak:** #1140 · **Dato:** 2026-12-12 · **Status:** avgjort av produkteier. Etappe 4a (eksporten fra utkastet, én regel for utdatert fil) bygget i 2.213.0; klonen og avvisningen i 4b.
 
+### Seksjoner følger modulene: kurset står på en hovedversjon (#1140 etappe 5, produkteier 2026-12-20)
+
+Produkteier 20.12.2026, etter planen `doc/design/PLAN_1140_E5.md` (ingenting er bygget når dette skrives):
+
+1. **En seksjon publiseres som mindre eller hovedversjon**, og dialogen spør, som for moduler. En mindre versjon går til kursene
+   som står på linja; en hovedversjon endrer ingen kurs før kurseieren tar den i bruk.
+2. **En lesing av en nyere hovedversjon teller i et kurs som viser en eldre** (en terskel, som bestått modul).
+3. **Ny hovedversjon av en seksjon gir bare merke** i kursbyggeren og kurslista, ingen e-post til kurseierne. Her er seksjoner
+   og moduler ulike med vilje: delte seksjoner er sjeldne, og e-posten ville krevd egen tabell og jobb.
+4. **En rettelse (mindre versjon) krever aldri ny lesing**, heller ikke når kurset får hovedversjon. Før: en endret seksjon måtte
+   leses på nytt ved hovedversjon av kurset, også for en skrivefeil. Den som vil at deltakerne leser på nytt, publiserer
+   seksjonen som hovedversjon.
+5. **Ingen angreknapp for hovedversjon av en seksjon.** Den tvinger ingen. Det som tvinger deltakere til å ta et kurs på nytt, er
+   hovedversjon av kurset; angring der er egen sak (#1201), etter etappe 5, med angrefrist før e-posten går ut.
+
+**Sak:** #1140, #1201 · **Dato:** 2026-12-20 · **Status:** avgjort av produkteier
+
 ## «Forkast utkast» for moduler og seksjoner (#1179, 2026-11-29)
 
 Produkteier 29.11.2026, «1-4 følg anbefaling» (plan: `doc/design/PLAN_1179_FORKAST_UTKAST.md`, planlest):
