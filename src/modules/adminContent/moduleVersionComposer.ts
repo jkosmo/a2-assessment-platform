@@ -7,6 +7,8 @@ import {
   createMcqSetVersion,
   createModuleVersion,
   updateModuleTitle,
+  assertModuleRevision,
+  type ModuleRevisionCheck,
 } from "./adminContentCommands.js";
 import type { LocalizedText } from "../../codecs/localizedTextCodec.js";
 import { localizedTextCodec } from "../../codecs/localizedTextCodec.js";
@@ -66,6 +68,13 @@ export interface ComposeModuleVersionInput {
   mcqSetVersionId?: string;
   submissionSchema?: unknown;
   assessmentPolicy?: unknown;
+  /** #1177 skive 3: det fanen så (`expectedVersionNo`, `expectedTitle`). */
+  revision?: ModuleRevisionCheck;
+  /**
+   * #1177 skive 4 (spørsmål 5): tittelen og beskrivelsen er HELE kartet, ikke en endring av noen språk. Et språk som mangler, står tomt
+   * (oversettingen feilet), i stedet for å beholde den gamle teksten. Uten flagget slås de sammen som før (faner fra før utrullingen).
+   */
+  replaceText?: boolean;
 }
 
 function serialize(value: LocalizedText | undefined): string | undefined {
@@ -92,14 +101,25 @@ function mergeLocalized(storedRaw: string | null, patch: LocalizedText): Localiz
   return { ...stored, ...patch };
 }
 
+/** #1177 skive 4: et helt kart, uten tomme språk; `null` når ingen språk har tekst (beskrivelsen er tømt). */
+function wholeLocalizedOrNull(value: LocalizedText): string | null {
+  if (typeof value === "string") return value.trim() ? localizedTextCodec.serialize(value) : null;
+  const entries = Object.entries(value).filter(([, text]) => typeof text === "string" && text.trim().length > 0);
+  return entries.length > 0 ? localizedTextCodec.serialize(Object.fromEntries(entries) as LocalizedText) : null;
+}
+
 export async function composeModuleVersion(input: ComposeModuleVersionInput, existingTx?: ContentWriteTx) {
   const run = async (tx: ContentWriteTx) => {
+    // #1177 skive 3: konfliktsjekken før noe skrives (409 `module_changed`). Uten `revision` (en fane fra før utrullingen, importen,
+    // agent-API-et) lagres det som før.
+    await assertModuleRevision(tx, input.moduleId, input.revision);
     // #1151: en arkivert modul lagres ikke. Vakta står i det som skrives (navnet, komponentene, og `createModuleVersion`, som hver
     // lagring ender i); detaljene under skrives i samme transaksjon og rulles tilbake når versjonen avvises.
     // The rename belongs to the same commitment. Saving it separately is how a failed version
     // used to leave a module renamed with nothing else to show for it.
     if (input.title !== undefined) {
-      await updateModuleTitle(input.moduleId, input.title, input.actorId, tx);
+      // #1177 skive 3: arbeidstittelen; den nye versjonen under får navnet. Det publiserte er urørt til noen publiserer.
+      await updateModuleTitle(input.moduleId, input.title, input.actorId, tx, { replace: input.replaceText === true });
     }
 
     const touchesDetails =
@@ -129,7 +149,9 @@ export async function composeModuleVersion(input: ComposeModuleVersionInput, exi
       if (input.description !== undefined) {
         detailPatch.description = input.description === null
           ? null
-          : localizedTextCodec.serialize(mergeLocalized(stored?.description ?? null, input.description));
+          : input.replaceText === true
+            ? wholeLocalizedOrNull(input.description)
+            : localizedTextCodec.serialize(mergeLocalized(stored?.description ?? null, input.description));
       }
       if (input.certificationLevel !== undefined) {
         detailPatch.certificationLevel = localizedTextCodec.serialize(

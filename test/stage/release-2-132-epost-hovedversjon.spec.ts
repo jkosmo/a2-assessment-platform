@@ -7,8 +7,8 @@ import { vent } from "./pace.js";
 import { arkiverKurs } from "./arkiver.js";
 
 // 2.132.0 mot UTRULLET stage: #934 skive 4b — e-post ved ny hovedversjon (doc/DESIGN_934.md, «4b»).
-//   - kursdetaljen, `publish-preview` og `pending-versions` sender `majorEmailRecipients` (hvor mange en hovedversjon
-//     sender e-post til), fra samme funksjon som lager e-postradene;
+//   - kursdetaljen og `publish-preview` sender `majorEmailRecipients` (hvor mange en hovedversjon sender e-post til), fra samme
+//     funksjon som lager e-postradene (`pending-versions` sendte det også; ruta ble fjernet i 2.211.0, #1140 3d);
 //   - testkontoen leser et lesekurs og får kursbevis for 1.0; da er den én mottaker;
 //   - en hovedversjon gjennom kursskjemaets ene kall, med `confirmEmailRecipients`, går gjennom (2.0). Etterpå teller
 //     tallet fortsatt beviset for 1.0 — e-posten går til dem med bevis for en ELDRE versjon — mens
@@ -86,7 +86,7 @@ test("versjonen er minst 2.132.0", async () => {
   noter("versjon", await forventMinstVersjon(BASE, "2.132.0"));
 });
 
-test("et nytt lesekurs: ingen mottakere; etter at testkontoen har lest alt, én — i detaljen, forhåndsvisningen og «nye versjoner»", async () => {
+test("et nytt lesekurs: ingen mottakere; etter at testkontoen har lest alt, én — i detaljen og forhåndsvisningen", async () => {
   test.setTimeout(150_000);
   const a = await lagSeksjon("A");
   const b = await lagSeksjon("B");
@@ -107,9 +107,6 @@ test("et nytt lesekurs: ingen mottakere; etter at testkontoen har lest alt, én 
   expect(tall(nå)).toEqual({ versionMajor: 1, versionMinor: 0, certificateHolders: 1, majorEmailRecipients: 1 });
   const forhånd = await api("GET", `/api/admin/content/courses/${tilstand.kursId}/publish-preview`);
   expect(forhånd.json.course).toMatchObject({ certificateHolders: 1, majorEmailRecipients: 1 });
-  const ventende = await api("GET", `/api/admin/content/courses/${tilstand.kursId}/pending-versions`);
-  expect(ventende.status, ventende.tekst.slice(0, 300)).toBe(200);
-  expect(ventende.json.course).toMatchObject({ certificateHolders: 1, majorEmailRecipients: 1 });
 });
 
 test("en hovedversjon med det bekreftede tallet går gjennom; etterpå teller e-posttallet fortsatt beviset for 1.0", async () => {

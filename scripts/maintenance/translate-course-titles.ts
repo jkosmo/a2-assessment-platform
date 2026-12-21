@@ -169,6 +169,13 @@ async function main() {
         await prisma.courseSection.update({ where: { id: row.id }, data: { title: next } });
       } else {
         await prisma.module.update({ where: { id: row.id }, data: { title: next } });
+        // #1177 skive 1: til skive 3 speiles modulens tittel i den aktive og den nyeste versjonen (mirrorModuleTextToVersions).
+        const mod = await prisma.module.findUnique({ where: { id: row.id }, select: { activeVersionId: true } });
+        const newest = await prisma.moduleVersion.findFirst({ where: { moduleId: row.id }, orderBy: { versionNo: "desc" }, select: { id: true } });
+        const ids = [mod?.activeVersionId, newest?.id].filter((id): id is string => typeof id === "string");
+        if (ids.length > 0) {
+          await prisma.moduleVersion.updateMany({ where: { id: { in: ids }, title: { not: null } }, data: { title: next } });
+        }
       }
     }
     filled += 1;

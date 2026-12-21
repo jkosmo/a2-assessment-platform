@@ -2,6 +2,7 @@ import { Router, type Request, type RequestHandler } from "express";
 import { requireContentOwnership } from "./requireContentOwnership.js";
 import { assertContentOwnership, listManageableContentIds } from "../modules/content/contentOwnershipService.js";
 import { deriveContentLifecycle } from "../modules/content/lifecycle.js";
+import { discardableDraft, discardableForList } from "../modules/content/draftDiscard.js";
 import multer from "multer";
 import { z } from "zod";
 import {
@@ -13,6 +14,7 @@ import {
   listSections,
   publishSection,
   unpublishSection,
+  discardSectionDraft,
   archiveSection,
   restoreSection,
   deleteSection,
@@ -20,7 +22,10 @@ import {
   listSectionAssets,
   MAX_ASSET_BYTES,
 } from "../modules/course/index.js";
-import { findActiveCoursesForSections } from "../modules/course/contentLifecycle.js";
+import { findActiveCoursesForSections, findActiveUsesOfItems } from "../modules/course/contentLifecycle.js";
+import { findCoursesOnOlderSectionLine } from "../modules/course/sectionVersioning.js";
+import { prisma } from "../db/prisma.js";
+import { requestLocale } from "../i18n/requestLocale.js";
 import { sectionVersionTitle } from "../modules/course/sectionTitle.js";
 import { createRetentionContext, evaluateArchivedItems, retentionRequested, type ArchivedRetention } from "../modules/content/archivedRetention.js";
 import {
@@ -44,6 +49,8 @@ import { generateLimiter } from "../middleware/rateLimiting.js";
 import { idempotency } from "../middleware/idempotency.js";
 import { respondWithAppError } from "./helpers/respondWithAppError.js";
 import { localesPresent } from "../i18n/content.js";
+import { localizeContentText } from "../i18n/content.js";
+import { copyLinksFor, findCopyDetail } from "../modules/content/copiedFrom.js";
 import { altTextWarnings } from "../modules/adminContent/altTextWarnings.js";
 
 const adminSectionsRouter = Router();
@@ -118,6 +125,8 @@ const saveSchema = z.object({
   sourceLocale: generationLocaleSchema.optional(),
 });
 const publishSchema = z.object({ expectedVersionNo: z.number().int().min(1).optional() }).optional();
+// #1179: «Forkast utkast». Det fanen så er påkrevd: den skal ha sett det den forkaster.
+const discardDraftSchema = z.object(revisionFields);
 // `variant: "moduleText"` (modularbeidsflatens forhåndsvisning, #1051): modulens tekst tegnes uten øvelsene
 // steg for steg, skriv selv og repetisjonskort, slik deltakeren får den (ContentBlockVariant).
 const previewSchema = z.object({
@@ -132,7 +141,7 @@ const localizeSchema = z.object({
   targetLocale: generationLocaleSchema,
 }).refine((v) => Boolean(v.title || v.bodyMarkdown), { message: "At least one field is required." });
 
-type SectionVersionRow = { id: string; bodyMarkdown: string; versionNo: number; title?: string | null; createdAt?: Date };
+type SectionVersionRow = { id: string; bodyMarkdown: string; versionNo: number; title?: string | null; createdAt?: Date; publishedAt?: Date | null };
 type SectionWithActiveVersion = {
   id: string;
   title: string;
@@ -169,6 +178,13 @@ function toDetail(section: SectionWithActiveVersion) {
     publishedTitle: section.activeVersionId && section.activeVersion ? sectionVersionTitle(section.activeVersion, section.title) : null,
     // Når utkastet ble lagret (stripens tidspunkt). Bare når det finnes et utkast over den publiserte versjonen.
     draftSavedAt: hasUnpublishedChanges && latest?.createdAt ? latest.createdAt.toISOString() : null,
+    // #1179: noe kan forkastes, og versjonen som står igjen (`null`: knappen vises ikke). Seksjonsversjoner over den aktive er aldri
+    // publisert (publiseringen tar den nyeste), så den nyeste avgjør.
+    discardable: discardableForList(discardableDraft(
+      section.activeVersionId && section.activeVersion ? { versionNo: section.activeVersion.versionNo } : null,
+      latest ? [{ id: latest.id, versionNo: latest.versionNo, publishedAt: latest.publishedAt ?? null }] : [],
+      Boolean(section.archivedAt),
+    )),
     updatedAt: section.updatedAt.toISOString(),
     archivedAt: section.archivedAt?.toISOString() ?? null,
   };
@@ -313,6 +329,7 @@ adminSectionsRouter.post("/import", idempotency("sections.import"), async (reque
       mode,
       targetSectionId: data.targetId,
       agent: { clientRef: data.clientRef, agentRunId: data.agentRunId },
+      viaAgentToken: Boolean(request.context?.agentToken),
       // #937: en innpakket fil har INGEN ekte `exportedAt` — vi satte importtidspunktet for å
       // tilfredsstille skjemaet. Uten dette flagget ville revisjonssporet vært bit for bit likt en
       // import av en ekte eksportpakke, og ingen kunne i ettertid sett at opphavsdataene var våre
@@ -383,6 +400,8 @@ adminSectionsRouter.get("/", async (request, response, next) => {
     const sections = await listSections();
     // #705-UX(G): «Brukt i kurs»-kolonne med popover (likt modul-biblioteket). #1149: bare aktive kurs.
     const coursesBySection = await findActiveCoursesForSections(sections.map((s) => s.id));
+    // #1140 etappe 5b: kursene som står på en eldre hovedversjon av seksjonen; en mindre versjon går ikke til dem.
+    const olderLine = await findCoursesOnOlderSectionLine(prisma, sections.map((s) => s.id));
     // #1152 skive 4b: «slettes <dato>» eller «beholdes» med grunnen, bare for de arkiverte (content/archivedRetention.ts).
     // 4b-2: bare når klienten ber om det (`?includeRetention=1`, filteret «Arkiverte»).
     const includeRetention = retentionRequested(request.query.includeRetention);
@@ -398,12 +417,17 @@ adminSectionsRouter.get("/", async (request, response, next) => {
       actorUserId: request.context?.userId ?? "",
       roles: request.context?.roles ?? [],
     });
+    // #1153: originalen (navnet på visningsspråket) og antallet kopier, fra radene over.
+    const listLocale = requestLocale(request);
+    const copies = copyLinksFor(sections, (s) => localizeContentText(listLocale, s.title) ?? s.title);
     response.json({
       sections: sections.map((s) => {
-        const courses = coursesBySection.get(s.id) ?? [];
+        const courses = (coursesBySection.get(s.id) ?? []).map((course) => ({ ...course, olderMajor: olderLine.get(s.id)?.has(course.id) ?? false }));
         return {
           id: s.id,
           title: s.title,
+          copiedFrom: copies.get(s.id)?.copiedFrom ?? null,
+          copyCount: copies.get(s.id)?.copyCount ?? 0,
           // #894: hvilke språk tittelen finnes på — grunnlaget for «nn mangler» i lista. En ren
           // streng gir [], altså «skrevet på ett språk, ikke oversatt».
           titleLocales: localesPresent(s.title),
@@ -412,6 +436,12 @@ adminSectionsRouter.get("/", async (request, response, next) => {
           versionNo: s.activeVersion?.versionNo ?? null,
           // #1163: nummeret på den nyeste versjonen (utkastet). «Døp om», masseoversettingen og «Publiser» sender det med.
           latestVersionNo: s.versions[0]?.versionNo ?? null,
+          // #1179: noe kan forkastes (`null`: knappen vises ikke), og versjonen som står igjen.
+          discardable: discardableForList(discardableDraft(
+            s.activeVersionId && s.activeVersion ? { versionNo: s.activeVersion.versionNo } : null,
+            s.versions[0] ? [{ id: s.versions[0].id, versionNo: s.versions[0].versionNo, publishedAt: s.versions[0].publishedAt ?? null }] : [],
+            Boolean(s.archivedAt),
+          )),
           updatedAt: s.updatedAt.toISOString(),
           archivedAt: s.archivedAt?.toISOString() ?? null,
           // #1046 steg B: tilstanden regnet ut av tjeneren, samme ord for modul, kurs og seksjon.
@@ -510,8 +540,12 @@ adminSectionsRouter.get("/:sectionId", async (request, response, next) => {
       roles: request.context?.roles ?? [],
     });
     // #1163: publiseringsdialogen sier hvilke kurs som får den nye teksten — de aktive kursene seksjonen står i (som lista).
-    const courses = (await findActiveCoursesForSections([section.id])).get(section.id) ?? [];
-    response.json({ section: { ...toDetail(section), canManage: manageable.has(section.id), courses } });
+    const olderLine = (await findCoursesOnOlderSectionLine(prisma, [section.id])).get(section.id);
+    // #1140 etappe 5b: `olderMajor` på kurs som står på en eldre hovedversjon; en mindre versjon går ikke til dem.
+    const courses = ((await findActiveCoursesForSections([section.id])).get(section.id) ?? []).map((course) => ({ ...course, olderMajor: olderLine?.has(course.id) ?? false }));
+    // #1153: opphavet og kopiene, for seksjonens hode.
+    const copyDetail = await findCopyDetail(prisma, "SECTION", section.id, (stored) => localizeContentText(requestLocale(request), stored) ?? stored);
+    response.json({ section: { ...toDetail(section), canManage: manageable.has(section.id), courses, ...copyDetail } });
   } catch (error) {
     next(error);
   }
@@ -630,10 +664,70 @@ adminSectionsRouter.post("/:sectionId/publish", requireContentOwnership("SECTION
   }
 });
 
+// #1140 etappe 5b: publiser som mindre eller hovedversjon. Egen rute, ikke et felt på den gamle: en ny fane mot en container fra
+// før 5b får 404 her, i stedet for at valget «hovedversjon» stille blir en mindre versjon til alle kurs.
+const publishVersionedSchema = z.object({
+  versionKind: z.enum(["minor", "major"]),
+  expectedVersionNo: z.number().int().min(1).optional(),
+});
+adminSectionsRouter.post("/:sectionId/publish-versioned", requireContentOwnership("SECTION", "sectionId"), async (request, response, next) => {
+  const parsed = publishVersionedSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({ error: "validation_error", issues: parsed.error.issues });
+    return;
+  }
+  try {
+    const section = await publishSection(request.params.sectionId, request.context?.userId, undefined, {
+      expectedVersionNo: parsed.data.expectedVersionNo,
+      versionKind: parsed.data.versionKind,
+    });
+    response.json({ section: toDetail(section) });
+  } catch (error) {
+    // Samme form som `POST …/publish` når oversettelsesporten stopper.
+    if (error instanceof AppError && error.code === "publish_blocked_by_validation") {
+      const details = error.details as { issues?: unknown } | undefined;
+      response.status(error.httpStatus).json({ error: error.code, message: error.message, issues: details?.issues ?? [] });
+      return;
+    }
+    next(error);
+  }
+});
+
+adminSectionsRouter.post("/:sectionId/discard-draft", requireContentOwnership("SECTION", "sectionId"), async (request, response, next) => {
+  const parsed = discardDraftSchema.safeParse(request.body ?? {});
+  if (!parsed.success) {
+    response.status(400).json({ error: "validation_error", issues: parsed.error.issues });
+    return;
+  }
+  try {
+    const section = await discardSectionDraft(request.params.sectionId, request.context?.userId, parsed.data);
+    response.json({ section: toDetail(section) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 adminSectionsRouter.post("/:sectionId/unpublish", requireContentOwnership("SECTION", "sectionId"), async (request, response, next) => {
   try {
     const section = await unpublishSection(request.params.sectionId, request.context?.userId);
     response.json({ section: toDetail(section) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// #1168: hva en arkivering av seksjonen ville møtt, så dialogen kan sjekke FØR forfatteren svarer (før: spørreboks, så avslag
+// etterpå). Kursene kommer fra den SAMME utregningen som sperren i `archiveSection` (`findActiveUsesOfItems`, «brukes andre
+// steder»), som modulens forhåndsvisning. Bare lesing; arkiveringen sjekker på nytt under innholdslåsen. Samme vakt som
+// `POST …/archive`.
+adminSectionsRouter.get("/:sectionId/archive-preview", requireContentOwnership("SECTION", "sectionId"), async (request, response, next) => {
+  try {
+    const sectionId = request.params.sectionId;
+    const section = await prisma.courseSection.findUnique({ where: { id: sectionId }, select: { archivedAt: true, activeVersionId: true } });
+    if (!section) throw new NotFoundError("CourseSection", "section_not_found", "Course section not found.");
+    const uses = (await findActiveUsesOfItems({ moduleIds: [], sectionIds: [sectionId] }, { locale: requestLocale(request) }))
+      .sections.get(sectionId) ?? [];
+    response.json({ sectionId, archived: section.archivedAt !== null, published: section.activeVersionId !== null, uses });
   } catch (error) {
     next(error);
   }

@@ -3,12 +3,7 @@ import { SubmissionStatus } from "../../db/prismaRuntime.js";
 import { prisma } from "../../db/prisma.js";
 import type { DbTransactionClient } from "../../db/transaction.js";
 import { ConflictError } from "../../errors/AppError.js";
-import {
-  findVersionToSubmitOn,
-  prepareShownMajorScope,
-  ShownMajorScopeOutdatedError,
-  type ShownMajorClient,
-} from "../module/participantModuleVersion.js";
+import { findVersionToSubmitOn, prepareShownMajorScope, type ShownMajorClient } from "../module/participantModuleVersion.js";
 import type { SupportedLocale } from "../../i18n/locale.js";
 import { submissionRepository, createSubmissionRepository, getModuleWithActiveVersion, queryRubricCriteriaJson } from "./submissionRepository.js";
 import { runContentReadForLearner } from "../../db/contentLock.js";
@@ -68,25 +63,19 @@ function moduleVersionChanged(moduleId: string) {
 /**
  * #1140 etappe 1: versjonen deltakeren skal levere på. Modulens aktive versjon, eller en eldre hovedversjon når kursene
  * deltakeren har modulen i, har låst den (`participantModuleVersion.ts`). `null` når modulen ikke har en publisert versjon.
- * En lås som dukket opp etter at kursene ble regnet ut, svares som en endret versjon: deltakeren laster siden på nytt.
  */
-async function versionToSubmitOn(client: ShownMajorClient & Pick<DbTransactionClient, "module">, moduleId: string, scope: string[] | null) {
+async function versionToSubmitOn(client: ShownMajorClient & Pick<DbTransactionClient, "module">, moduleId: string, scope: string[]) {
   const module = await getModuleWithActiveVersion(moduleId, client);
   if (!module?.activeVersion?.publishedAt) return null;
-  try {
-    const version = await findVersionToSubmitOn(client, module.id, module.activeVersion, scope);
-    return version.publishedAt ? { moduleId: module.id, versionId: version.id } : null;
-  } catch (error) {
-    if (error instanceof ShownMajorScopeOutdatedError) throw moduleVersionChanged(moduleId);
-    throw error;
-  }
+  const version = await findVersionToSubmitOn(client, module.id, module.activeVersion, scope);
+  return version.publishedAt ? { moduleId: module.id, versionId: version.id } : null;
 }
 
 async function createSubmissionCommand(
   input: CreateSubmissionInput,
   seenVersionId: string,
   parseOutcome: ParseOutcome,
-  scope: string[] | null,
+  scope: string[],
 ) {
   // #934 skive 5a-1: innholdslåsen delt, så deltakerlåsen. Versjonen leses og sjekkes ETTER låsene: en publisering
   // står enten ferdig (409 under) eller venter til innleveringen er skrevet. Den registreres aldri på en annen versjon
@@ -144,8 +133,8 @@ async function createSubmissionCommand(
 }
 
 export async function createSubmission(input: CreateSubmissionInput) {
-  // #1140 etappe 1: kursene deltakeren har modulen i, regnes ut her, før låsene (som kursporten i ruta). `null` når ingen
-  // kurs har låst en hovedversjon av modulen, og da er versjonen modulens aktive, som før.
+  // #1140 etappe 1: kursene deltakeren har modulen i, regnes ut her, før låsene (som kursporten i ruta). Står ingen av dem på
+  // en låst hovedversjon, er versjonen modulens aktive.
   const scope = await prepareShownMajorScope(
     { userId: input.userId, roles: input.roles, groupIds: input.groupIds },
     input.moduleId,

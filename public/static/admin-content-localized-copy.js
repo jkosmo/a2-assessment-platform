@@ -1,4 +1,5 @@
 import { supportedLocales } from "/static/i18n/admin-content-translations.js";
+import { LEGACY_STRING_LOCALE } from "/static/localized-value.js";
 
 /**
  * #982: hva en KOPI skal si om innholdets oversettelsesstatus.
@@ -252,7 +253,7 @@ export function normalizeModuleTitlePatch(title) {
  *     ha tekst; et språk som er tømt, oversettes ikke fra.
  *   - Målene er de andre språkene som IKKE er endret. Har forfatteren selv skrevet på to språk i samme lagring, står begge.
  *
- * Felles for kurs, moduler og seksjoner: seksjonene bruker den fra 2.167.0; kurs og moduler skal over i #1177/#1178.
+ * Felles for kurs, moduler og seksjoner: seksjonene bruker den fra 2.167.0, kurs fra 2.182.0 (#1178); moduler skal over i #1177.
  * Ren funksjon, så regelen kan prøves uten nettverket.
  *
  * @param {Record<string, { current: Record<string,string>|null|undefined, saved: Record<string,string>|null|undefined }>} fields
@@ -272,6 +273,201 @@ export function changedFieldTranslations(fields, { editLocale, locales }) {
     plan[field] = { sourceLocale, targetLocales };
   }
   return plan;
+}
+
+/**
+ * #1177 skive 4: planen fra `changedFieldTranslations` som par av kilde- og målspråk, med feltene hvert par skal ha. Ett kall
+ * til oversetteren per par, som seksjonene og kursene gjør.
+ *
+ * @param {Record<string, { sourceLocale: string, targetLocales: string[] }>} plan
+ * @returns {Array<{ sourceLocale: string, target: string, fields: string[] }>}
+ */
+export function translationPairs(plan) {
+  const pairs = new Map();
+  for (const [field, { sourceLocale, targetLocales }] of Object.entries(plan ?? {})) {
+    for (const target of targetLocales) {
+      const key = `${sourceLocale}>${target}`;
+      if (!pairs.has(key)) pairs.set(key, { sourceLocale, target, fields: [] });
+      pairs.get(key).fields.push(field);
+    }
+  }
+  return [...pairs.values()];
+}
+
+/**
+ * #1177 skive 4: en lagret tekst som språkkart, bare språkene som har tekst. En ren streng er skrevet på ett språk og leses som
+ * bokmål, slik tjeneren leser den (`LEGACY_STRING_LOCALE`). Et JSON-kart i en streng leses som kartet.
+ */
+export function asLocaleMap(value) {
+  const map = parseLocalizedMap(value);
+  if (map) {
+    return Object.fromEntries(Object.entries(map).filter(([, text]) => typeof text === "string" && text.trim()));
+  }
+  if (typeof value === "string" && value.trim()) return { [LEGACY_STRING_LOCALE]: value };
+  return {};
+}
+
+/** Teksten på nøyaktig ett språk, uten reservespråk, uten mellomrom i endene. */
+export function localeTextOf(value, locale) {
+  return String(asLocaleMap(value)[locale] ?? "").trim();
+}
+
+/**
+ * #1177 skive 4: et felt i Rediger lagt inn i det lagrede kartet. Skjemaet viser ett språk (`locale`).
+ *
+ * - Urørt (`value` er det skjemaet viste da det ble åpnet): kartet står som det er. Skjemaet viser et reservespråk når språket
+ *   mangler, og den teksten skal ikke lagres som om den var skrevet på dette språket.
+ * - Tømt i et valgfritt felt (`optional`; beskrivelsen, rammene for kandidaten): feltet er borte på alle språk. Teksten på de
+ *   andre språkene er en oversettelse av noe som ikke står der lenger.
+ * - Ellers: språket får den nye teksten (eller fjernes, når et påkrevd felt er tømt), de andre står.
+ */
+export function formValueIntoLocaleMap(base, locale, value, openedValue, { optional = false } = {}) {
+  const map = asLocaleMap(base);
+  if (value === openedValue) return map;
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) {
+    if (optional) return {};
+    delete map[locale];
+    return map;
+  }
+  map[locale] = text;
+  return map;
+}
+
+/**
+ * #1177 skive 4 (#902-klassen): et spørsmål fra Rediger lagt inn i det lokaliserte spørsmålet, språk for språk. Før ble hele
+ * spørsmålet byttet ut med tekstene i redigeringsspråket ved et fanebytte, så de andre språkene forsvant; det var skjult fordi
+ * hver lagring oversatte alt på nytt.
+ *
+ * Urørt (likt det skjemaet viste) gir det lagrede spørsmålet uendret. Ellers flettes stammen, alternativene (etter plass),
+ * forklaringen og fasiten inn på `locale`. Fasiten følger plassene i skjemaet, så den er ett av alternativene på alle språk
+ * (`localizedTextIdentity`); typen kommer fra skjemaet.
+ */
+export function mcqQuestionFromForm(base, locale, formQuestion, openedQuestion) {
+  if (base && openedQuestion && JSON.stringify(formQuestion) === JSON.stringify(openedQuestion)) return base;
+  const into = (stored, value) => {
+    const map = asLocaleMap(stored);
+    const text = String(value ?? "").trim();
+    if (text) map[locale] = text;
+    else delete map[locale];
+    return map;
+  };
+  const formOptions = formQuestion?.options ?? [];
+  const options = formOptions.map((text, index) => into(base?.options?.[index], text));
+  const type = formQuestion?.questionType;
+  const answerAt = (index) => (index >= 0 && index < options.length ? { ...options[index] } : into(base?.correctAnswer, formQuestion?.correctAnswer));
+  const rationale = into(base?.rationale, formQuestion?.rationale);
+  const question = {
+    ...(type ? { questionType: type } : {}),
+    stem: into(base?.stem, formQuestion?.stem),
+    options,
+    correctAnswer: answerAt(type === "order" || type === "fill" ? 0 : formOptions.indexOf(formQuestion?.correctAnswer)),
+    ...(Object.keys(rationale).length > 0 ? { rationale } : {}),
+  };
+  if (type === "multiple") {
+    question.correctAnswers = [...new Set((formQuestion.correctAnswers ?? []).map((answer) => formOptions.indexOf(answer)))]
+      .filter((index) => index >= 0)
+      .sort((a, b) => a - b)
+      .map((index) => ({ ...options[index] }));
+  }
+  return question;
+}
+
+/** Spørsmålet på ett språk, i formen oversetteren tar imot (tekster, ikke kart). Typen og fasiten bæres over. */
+export function projectMcqQuestion(question, locale) {
+  const rationale = localeTextOf(question?.rationale, locale);
+  return carryMcqAnswerKey({
+    stem: localeTextOf(question?.stem, locale),
+    options: (question?.options ?? []).map((option) => localeTextOf(option, locale)),
+    correctAnswer: localeTextOf(question?.correctAnswer, locale),
+    ...(rationale ? { rationale } : {}),
+  }, question);
+}
+
+/** Samme spørsmål: type, stamme, alternativer, fasitens plasser og forklaring, på hvert språk. */
+export function sameMcqQuestion(a, b, locales) {
+  const shape = (question) => JSON.stringify({
+    type: question?.questionType && question.questionType !== "single" ? question.questionType : "single",
+    stem: locales.map((locale) => localeTextOf(question?.stem, locale)),
+    options: (question?.options ?? []).map((option) => locales.map((locale) => localeTextOf(option, locale))),
+    positions: mcqCorrectPositions(question),
+    rationale: locales.map((locale) => localeTextOf(question?.rationale, locale)),
+  });
+  return shape(a) === shape(b);
+}
+
+/**
+ * #1177 skive 4: hvilke spørsmål lagringen skal oversette. Et spørsmål er uendret når det står likt blant de lagrede (på
+ * innhold, ikke på plass, så en ny rekkefølge er ingen endring). Et endret spørsmål oversettes fra språket forfatteren står i,
+ * eller fra det første språket det har tekst på.
+ *
+ * @returns {Array<{ index: number, sourceLocale: string }>}
+ */
+export function changedMcqQuestions(current, saved, { editLocale, locales }) {
+  const savedList = saved ?? [];
+  return (current ?? []).flatMap((question, index) => {
+    if (savedList.some((savedQuestion) => sameMcqQuestion(question, savedQuestion, locales))) return [];
+    // Gjennomgangen av skive 4 (NO-GO): kilden er et språk der spørsmålet faktisk er ENDRET, ikke bare et språk med tekst.
+    // Ellers ble den gamle nynorskteksten oversatt over en endring i bokmål når forfatteren lagret fra nynorsk.
+    // Det lagrede motstykket er det som er likt på flest språk (likt antall: samme plass); et nytt spørsmål har ikke noe.
+    const counterpart = savedCounterpart(question, savedList, index, locales);
+    const withText = locales.filter((locale) => localeTextOf(question?.stem, locale));
+    const changed = counterpart
+      ? locales.filter((locale) => mcqLocaleShape(question, locale) !== mcqLocaleShape(counterpart, locale))
+      : withText;
+    const changedWithText = changed.filter((locale) => withText.includes(locale));
+    const sourceLocale = changedWithText.includes(editLocale)
+      ? editLocale
+      : (changedWithText[0] ?? (withText.includes(editLocale) ? editLocale : (withText[0] ?? editLocale)));
+    // Har forfatteren selv endret flere språk, står de (som `changedFieldTranslations`); bare de andre oversettes.
+    const keepLocales = counterpart ? changedWithText.filter((locale) => locale !== sourceLocale) : [];
+    return [{ index, sourceLocale, keepLocales }];
+  });
+}
+
+/** Spørsmålet på ett språk som én streng: stamme, alternativer og forklaring. */
+function mcqLocaleShape(question, locale) {
+  return JSON.stringify([
+    localeTextOf(question?.stem, locale),
+    (question?.options ?? []).map((option) => localeTextOf(option, locale)),
+    localeTextOf(question?.rationale, locale),
+  ]);
+}
+
+function savedCounterpart(question, savedList, index, locales) {
+  let best = null;
+  let bestScore = 0;
+  savedList.forEach((candidate, candidateIndex) => {
+    // Likt på flest språk; plassen avgjør mellom like gode.
+    const matches = locales.filter((locale) => mcqLocaleShape(question, locale) === mcqLocaleShape(candidate, locale)).length;
+    const score = matches + (candidateIndex === index ? 0.5 : 0);
+    if (score > bestScore) { best = candidate; bestScore = score; }
+  });
+  return best;
+}
+
+/**
+ * #1177 skive 4: et oversatt spørsmål med forfatterens egen tekst på språkene hen selv endret (`keepLocales`). Bare tekstene byttes;
+ * typen og fasitens plasser følger det oversatte, som har dem fra kilden.
+ */
+export function keepAuthoredLocales(translated, current, keepLocales) {
+  if (!keepLocales?.length) return translated;
+  const put = (target, source) => {
+    const out = target && typeof target === "object" && !Array.isArray(target) ? { ...target } : {};
+    for (const locale of keepLocales) {
+      const text = localeTextOf(source, locale);
+      if (text) out[locale] = text;
+    }
+    return out;
+  };
+  const merged = { ...translated, stem: put(translated?.stem, current?.stem) };
+  merged.options = (translated?.options ?? []).map((option, i) => put(option, current?.options?.[i]));
+  if (translated?.rationale || current?.rationale) merged.rationale = put(translated?.rationale, current?.rationale);
+  if (translated?.correctAnswer) merged.correctAnswer = put(translated.correctAnswer, current?.correctAnswer);
+  if (Array.isArray(translated?.correctAnswers)) {
+    merged.correctAnswers = translated.correctAnswers.map((answer, i) => put(answer, current?.correctAnswers?.[i]));
+  }
+  return merged;
 }
 
 export function strictLocaleValue(value, locale) {

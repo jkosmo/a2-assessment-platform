@@ -82,6 +82,16 @@ test("cohort dashboard: pick a course → status counts + per-class breakdown, w
   const classRow = page.locator("#byClassBody tr");
   await expect(classRow).toHaveCount(1);
   await expect(classRow).toContainText("Kull 2026");
+
+  // 2.202.0 (QA-porten): et språkbytte med et kurs valgt henter oversikten på nytt for SAMME kurs. Før ble den tømt, mens
+  // velgeren fortsatt viste kurset.
+  const nyHenting = page.waitForRequest((req) => req.url().endsWith("/api/cohort-status/course/c1"));
+  await page.selectOption("#localeSelect", "en-GB");
+  await nyHenting;
+  await expect(page.locator("#courseSelect")).toHaveValue("c1");
+  await expect(cards).toHaveCSS("display", "flex");
+  await expect(cards.locator(".status-card--total .status-value")).toHaveText("5");
+  await expect(page.locator("#cohortEmpty")).toBeHidden();
 });
 
 // #967: ⚠️ QA-porten sa det rett ut: uten denne testen finnes det ingen automatisert kontroll som
@@ -122,6 +132,11 @@ test("#967: et avpublisert kurs står merket i velgeren, og dashbordet sier hvor
   );
   await page.addInitScript(() => { try { localStorage.setItem("participant.locale", "nb"); } catch { /* ignore */ } });
   await page.goto("/deltakere/status");
+  // 2.202.0: velgeren viser bare aktive kurs til avkrysningen er satt (produkteier 2026-12-01). Kurset er fortsatt å finne:
+  // avkrysningen står rett ved velgeren. Uten den finnes det upubliserte kurset ikke i lista.
+  await expect(page.locator("#courseSelect option[value='c-ok']")).toHaveCount(1);
+  await expect(page.locator("#courseSelect option[value='c-unpub']")).toHaveCount(0);
+  await page.locator("#courseShowAll").check();
 
   // ⚠️ Kjernen i F1: kurset FANTES ikke i velgeren før. Da så skjermen helt normal ut — kurset var
   // bare borte, og fagansvarlig hadde ingenting å lete etter.

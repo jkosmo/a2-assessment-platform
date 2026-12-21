@@ -7,8 +7,17 @@ Gjelder fagansvarlige (SUBJECT_MATTER_OWNER) og administratorer. Teknisk referan
 
 Du kan gi en KI-agent (ChatGPT, Claude) et **kortlivet tilgangstoken** slik at den kan
 opprette kurs, moduler og læringsseksjoner **som utkast** direkte i plattformen — fra en
-samtale du har med den. Agenten kan aldri publisere, endre eller slette noe: tokenet er
+samtale du har med den. Agenten kan aldri publisere eller slette noe: tokenet er
 begrenset til å lage utkast, og alt den lager må du selv gjennomgå og publisere i admin-UI.
+
+**Fra 2.215.0** kan agenten også sende en kursfil for å **oppdatere et kurs du eier** («juster
+kurset»). Skillet gjør det selv fra utgave 2.216.0 når du har gitt det et token; uten token, eller
+med en eldre utgave, gir agenten deg fila, og du laster den opp i portalen som før. I et publisert kurs havner alt i **kursets utkast**: deltakerne ser ingenting
+før du selv trykker «Publiser» i kurset. Moduler og seksjoner du eier, får en ny, upublisert
+versjon; det andre eier, blir en kopi i utkastet, og originalen røres ikke. Vil du ikke ha
+endringene, trykker du «Forkast utkast». I et kurs som ikke er publisert, skrives endringene rett i
+kurset, som når du selv laster opp fila. (En administrator kan oppdatere alle kurs, også med et token, som ellers.) Agenten kan fortsatt ikke hente kurset selv: du
+eksporterer det og legger fila i chatten.
 
 ## Slik gjør du det
 
@@ -27,9 +36,11 @@ begrenset til å lage utkast, og alt den lager må du selv gjennomgå og publise
 - **Vises aldri igjen**: mistet det? Lag et nytt. Lekket det? Klikk **«Trekk tilbake»** i
   tabellen — det virker umiddelbart.
 - **Alt spores**: alt agenten lager logges på deg (du er avsender), med et kjørings-spor
-  (`agentRunId`) administratorer kan slå opp.
-- Tokenet virker **kun i denne installasjonen** og kun for utkast — det gir ikke tilgang til
-  deltakerdata, publisering, sletting eller administrasjon.
+  (`agentRunId`) administratorer kan slå opp. Når agenten oppdaterer et kurs, føres også hvilket
+  token som ble brukt (`agentTokenId`).
+- Tokenet virker **kun i denne installasjonen** og kun for utkast og for å legge endringer i
+  utkastet til kurs du eier — det gir ikke tilgang til deltakerdata, publisering, sletting eller
+  administrasjon.
 - Ikke del tokenet med andre personer — hver bruker lager sitt eget (det er ett klikk).
 
 ## Vanlige spørsmål

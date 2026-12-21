@@ -5,6 +5,7 @@ import type {
 import { prisma } from "../../db/prisma.js";
 import type { LearnerTx } from "../../db/contentLock.js";
 import { findAllCoursesContainingModule, type LifecycleReader } from "../course/contentLifecycle.js";
+import { publishedModuleTextSelect } from "../content/moduleTitle.js";
 
 type AppealRepositoryClient = Pick<typeof prisma, "appeal" | "submission" | "user" | "assessmentDecision">;
 
@@ -47,8 +48,10 @@ export function createAppealRepository(client: AppealRepositoryClient = prisma) 
         },
         include: {
           module: {
-            select: { title: true },
+            select: { title: true, description: true },
           },
+          // #1177 skive 2: e-posten bruker tittelen i versjonen deltakeren leverte på.
+          moduleVersion: { select: { title: true, description: true } },
           decisions: {
             orderBy: { finalisedAt: "desc" },
             take: 1,
@@ -137,7 +140,7 @@ export function createAppealRepository(client: AppealRepositoryClient = prisma) 
               module: {
                 select: {
                   id: true,
-                  title: true,
+                  ...publishedModuleTextSelect,
                 },
               },
               decisions: {
@@ -210,7 +213,8 @@ export function createAppealRepository(client: AppealRepositoryClient = prisma) 
               moduleVersion: {
                 // #1005: modus + policy følger med, fordi «bestod flervalgsdelen?» utledes ved
                 // lesing i stedet for å leses fra `MCQAttempt.passFailMcq`.
-                select: { id: true, assessmentMode: true, assessmentPolicyJson: true },
+                // #1177 skive 2: og teksten, så arbeidsflaten viser tittelen i versjonen deltakeren leverte på.
+                select: { id: true, assessmentMode: true, assessmentPolicyJson: true, title: true, description: true },
               },
               mcqAttempts: {
                 orderBy: { completedAt: "desc" },
@@ -270,8 +274,10 @@ export function createAppealRepository(client: AppealRepositoryClient = prisma) 
               locale: true,
               moduleId: true,
               module: {
-                select: { title: true },
+                select: { title: true, description: true },
               },
+              // #1177 skive 2: e-posten bruker tittelen i versjonen deltakeren leverte på.
+              moduleVersion: { select: { title: true, description: true } },
             },
           },
         },
@@ -310,8 +316,9 @@ export function createAppealRepository(client: AppealRepositoryClient = prisma) 
           submission: {
             include: {
               module: {
-                select: { title: true },
+                select: { title: true, description: true },
               },
+              moduleVersion: { select: { title: true, description: true } },
               decisions: {
                 orderBy: { finalisedAt: "desc" },
               },

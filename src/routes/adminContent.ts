@@ -2,13 +2,16 @@ import { Router, type Request, type Response } from "express";
 import { mcqQuestionTypeFields, publishModuleVersionedBodySchema } from "../modules/adminContent/adminContentSchemas.js";
 import { prisma } from "../db/prisma.js";
 import { localizeContentText } from "../i18n/content.js";
-import { findAffectedCourses, withVersionChoiceRights } from "../modules/course/courseVersioning.js";
-import { hasValidModulePass } from "../modules/course/moduleCredit.js";
+import { findCopyDetail } from "../modules/content/copiedFrom.js";
+import { findModuleCourseReach } from "../modules/course/courseVersioning.js";
+import { findModuleMajorNoticeTargets } from "../modules/course/moduleMajorNotice.js";
+import { countCurrentModulePasses, hasValidModulePass } from "../modules/course/moduleCredit.js";
 import { publishModuleVersioned } from "../modules/course/versionedPublishService.js";
 import { z } from "zod";
 import {
   createModule,
   updateModuleTitle,
+  discardModuleDraft,
   createBenchmarkExampleVersion,
   createMcqSetVersion,
   createModuleVersion,
@@ -36,6 +39,8 @@ import { hasAnyRole, ADMIN_ONLY } from "../auth/roleSets.js";
 import {
   moduleCreateBodySchema,
   moduleTitleUpdateBodySchema,
+  moduleRevisionFrom,
+  moduleDiscardDraftBodySchema,
   titleLocalizeBodySchema,
   rubricBodySchema,
   rubricEnsureBodySchema,
@@ -116,8 +121,9 @@ import { assertContentOwnership, listManageableContentIds } from "../modules/con
 import { assertArchivedBeforeLock } from "../modules/content/archivedGuard.js";
 import { respondWithAppError } from "./helpers/respondWithAppError.js";
 import { requestLocale } from "../i18n/requestLocale.js";
+import { normalizeLocale } from "../i18n/locale.js";
 import { evaluateModulePublishGate } from "../modules/adminContent/modulePublishGate.js";
-import { certificationRepository } from "../modules/certification/index.js";
+import { isTextOnlyChange } from "../modules/adminContent/moduleTextOnlyChange.js";
 
 const adminContentRouter = Router();
 
@@ -267,7 +273,8 @@ adminContentRouter.post("/modules", async (request, response) => {
 });
 
 adminContentRouter.get("/modules/library", async (request, response) => {
-  const locale = (request.query.locale as string) || request.context?.locale || "en-GB";
+  // #1194: rå `?locale=nb-NO` ga 500 (oppslaget i tekstsamlingen ble undefined). Normaliser; ellers forespørselens språk.
+  const locale = normalizeLocale(typeof request.query.locale === "string" ? request.query.locale : undefined) ?? requestLocale(request);
   try {
     const modules = await listLibraryModules(
       locale as Parameters<typeof listLibraryModules>[0],
@@ -300,14 +307,47 @@ adminContentRouter.patch("/modules/:moduleId/title", async (request, response) =
   }
   try {
     await assertModuleOwnership(request.params.moduleId, actorId, request.context?.roles ?? []);
-    const module = await updateModuleTitle(request.params.moduleId, data.title, actorId);
-    response.json({ module });
+    // #1177 skive 3: navnet skrives i utkastet (`draft`: "updated" | "created" | null); det publiserte er urørt til noen publiserer.
+    const module = await updateModuleTitle(request.params.moduleId, data.title, actorId, undefined, {
+      asDraft: true,
+      revision: moduleRevisionFrom(data),
+    });
+    response.json({ module, draft: module.draft });
   } catch (error) {
     if (error instanceof AppError) {
       respondWithAppError(response, error);
       return;
     }
     response.status(400).json({ error: "update_title_failed", message: "Could not update module title." });
+  }
+});
+
+// #1179: «Forkast utkast» (doc/design/PLAN_1179_FORKAST_UTKAST.md). Eier eller administrator; agent-tokenet slipper ikke til.
+adminContentRouter.post("/modules/:moduleId/discard-draft", async (request, response) => {
+  const actorId = request.context?.userId;
+  if (!actorId) {
+    response.status(401).json({ error: "unauthorized" });
+    return;
+  }
+  const { data, error } = parseRequest(moduleDiscardDraftBodySchema, request.body ?? {});
+  if (error) {
+    response.status(400).json({ error: "validation_error", issues: error });
+    return;
+  }
+  try {
+    await assertModuleOwnership(request.params.moduleId, actorId, request.context?.roles ?? []);
+    const result = await discardModuleDraft({
+      moduleId: request.params.moduleId,
+      actorId,
+      revision: { expectedVersionNo: data.expectedVersionNo, ...(data.expectedTitle === undefined ? {} : { expectedTitle: data.expectedTitle }) },
+    });
+    response.json(result);
+  } catch (error) {
+    if (error instanceof AppError) {
+      respondWithAppError(response, error);
+      return;
+    }
+    response.status(400).json({ error: "discard_draft_failed", message: "Could not discard the draft." });
   }
 });
 
@@ -478,7 +518,9 @@ adminContentRouter.get("/modules/:moduleId/export", async (request, response) =>
       actorUserId: actorId,
       roles: request.context?.roles ?? [],
     });
-    response.json({ moduleExport: { ...bundle, canManage: manageable.has(request.params.moduleId) } });
+    // #1153: opphavet og kopiene, for modulens hode.
+    const copyDetail = await findCopyDetail(prisma, "MODULE", request.params.moduleId, (stored) => localizeContentText(requestLocale(request), stored) ?? stored);
+    response.json({ moduleExport: { ...bundle, canManage: manageable.has(request.params.moduleId), ...copyDetail } });
   } catch (error) {
     if (error instanceof AppError) {
       respondWithAppError(response, error);
@@ -547,6 +589,7 @@ adminContentRouter.post("/modules/import", idempotency("modules.import"), async 
       targetModuleId: data.targetId,
       autoPublish: data.autoPublish,
       agent: { clientRef: data.clientRef, agentRunId: data.agentRunId },
+      viaAgentToken: Boolean(request.context?.agentToken),
     });
     // AA-2 (#650): links + clientRef echo make the response agent-orchestrable.
     response.status(201).json({
@@ -906,6 +949,8 @@ adminContentRouter.post("/modules/:moduleId/versions", idempotency((req) => `mod
       moduleId: request.params.moduleId,
       actorId,
       title: data.title,
+      revision: moduleRevisionFrom(data),
+      replaceText: data.replaceText === true,
       // null clears, undefined leaves alone.
       ...(data.description !== undefined ? { description: data.description } : {}),
       ...(data.certificationLevel !== undefined ? { certificationLevel: data.certificationLevel } : {}),
@@ -1028,8 +1073,8 @@ adminContentRouter.get("/modules/:moduleId/passed-count", async (request, respon
     // Samme vakt som publiseringen den er forspillet til (#943): hvor mange som har bestått en
     // annens modul, er ikke allmenn lesning.
     await assertModuleOwnership(request.params.moduleId, actorId, request.context?.roles ?? []);
-    const passed = await certificationRepository.findPassedCertificationsForModule(request.params.moduleId);
-    response.json({ passedCount: passed.length });
+    // #1192 punkt 1: de som har bestått modulen nå (gjeldende pass på modulnivå), ikke `CertificationStatus`.
+    response.json({ passedCount: await countCurrentModulePasses(prisma, request.params.moduleId) });
   } catch (error) {
     if (error instanceof AppError) {
       respondWithAppError(response, error);
@@ -1066,8 +1111,9 @@ async function evaluateModuleVersionGate(moduleId: string, moduleVersionId: stri
     value === null || value === undefined ? null : localizedTextCodec.serialize(value as never);
   return evaluateModulePublishGate({
     module: {
-      title: serialize(bundle.module.title),
-      description: serialize(bundle.module.description),
+      // #1177 skive 2: porten sjekker tittelen og beskrivelsen i versjonen som publiseres, ikke arbeidstittelen.
+      title: serialize(moduleVersionData.title),
+      description: serialize(moduleVersionData.description),
       archivedAt: bundle.module.archivedAt ?? null,
     },
     version: {
@@ -1147,8 +1193,8 @@ adminContentRouter.post("/modules/:moduleId/module-versions/:moduleVersionId/pub
   }
 });
 
-// #934 skive 5a-3: tallene dialogen viser før publiseringen: kursene modulen ligger i og som har vært ute, med antall kursbevis og
-// antall som får e-post. De samme funksjonene som publiseringen bruker.
+// #934 skive 5a-3: tallene dialogen viser før publiseringen. #1140 etappe 3a: hvor mange kurs en mindre versjon går til, og hvor
+// mange kurs som har modulen (eierne deres får beskjed om en hovedversjon). De samme funksjonene som publiseringen bruker.
 adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publish-preview-versioned", async (request, response) => {
   const actorId = request.context?.userId;
   if (!actorId) {
@@ -1166,17 +1212,25 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
       return;
     }
     const highest = await prisma.moduleVersion.aggregate({ where: { moduleId: request.params.moduleId }, _max: { versionMajor: true } });
-    const locale = requestLocale(request);
-    const courses = await withVersionChoiceRights(prisma, await findAffectedCourses(prisma, [{ moduleId: request.params.moduleId }]), {
-      userId: actorId,
-      roles: request.context?.roles ?? [],
-    });
+    // #1140 etappe 3a: modulsida spør ikke per kurs. En mindre versjon går til kursene på modulens nyeste hovedversjon (første
+    // publisering blir 1.0, og kursene står på 1); en hovedversjon endrer ingen kurs, og eierne av kursene som har modulen, får beskjed.
+    const reach = await findModuleCourseReach(prisma, request.params.moduleId, highest._max.versionMajor ?? 1);
     response.json({
       moduleId: request.params.moduleId,
       moduleVersion: version,
       currentMajor: highest._max.versionMajor,
       anyonePassed: await hasValidModulePass(prisma, request.params.moduleId),
-      courses: courses.map((course) => ({ ...course, title: localizeContentText(locale, course.title) ?? course.title })),
+      // #1177 skive 3 (spørsmål 2): bare tittelen eller beskrivelsen er endret. Publiseringen blir mindre uansett; dialogen spør ikke.
+      textOnly: await isTextOnlyChange(prisma, request.params.moduleId, request.params.moduleVersionId),
+      coursesWithModule: reach.withModule.length,
+      coursesOnLine: reach.onLine.length,
+      // #1140 etappe 3c: kursene som får beskjed om en hovedversjon («Eierne av N kurs får beskjed»). SAMME utvalg som radene for
+      // e-posten (`findModuleMajorNoticeTargets`): ikke arkivert, står på en eldre hovedversjon, og har en eier utenom deg.
+      coursesNotified: (await findModuleMajorNoticeTargets(prisma, {
+        moduleId: request.params.moduleId,
+        major: (highest._max.versionMajor ?? 0) + 1,
+        publisherId: actorId,
+      })).length,
     });
   } catch (error) {
     if (error instanceof AppError) {
@@ -1187,7 +1241,9 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
   }
 });
 
-// #934 skive 5a-3: publisering med svar per kurs (doc/DESIGN_934.md, «5a-3»). Rollen settes av monteringen av /api/admin/content,
+// #934 skive 5a-3: publisering med svar per kurs (doc/DESIGN_934.md, «5a-3»). #1140 etappe 3a: bare mindre eller hoved for
+// modulen. 2.212.0 (#1140 3e): feltene per kurs fra før 3a er ute av skjemaet, og skjemaet er strengt, så en fane som sender dem,
+// får `400 validation_error` og ingenting skrives. Rollen settes av monteringen av /api/admin/content,
 // eierskapet her. Agent-tokenet slipper ikke til (`agentTokenScope.ts`). En gammel server svarer 404, så ingenting lagres med feil regel.
 adminContentRouter.post("/modules/:moduleId/module-versions/:moduleVersionId/publish-versioned", async (request, response) => {
   const actorId = request.context?.userId;
@@ -1246,7 +1302,8 @@ adminContentRouter.post("/modules/:moduleId/unpublish", async (request, response
 // ---------------------------------------------------------------------------
 
 adminContentRouter.get("/modules/archive", async (request, response) => {
-  const locale = (request.query.locale as string) || "en-GB";
+  // #1194: som over.
+  const locale = normalizeLocale(typeof request.query.locale === "string" ? request.query.locale : undefined) ?? requestLocale(request);
   const search = request.query.search as string | undefined;
 
   try {

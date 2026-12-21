@@ -307,6 +307,17 @@ export function validateExportEnvelopeStructure(envelope) {
     if (!origin || typeof origin !== "object") return err(path, "origin must be an object when present");
     if (typeof origin[idField] !== "string" || origin[idField].length === 0) err(`${path}.${idField}`, "required non-empty string");
     if (origin.versionNo !== undefined && (!Number.isInteger(origin.versionNo) || origin.versionNo < 1)) err(`${path}.versionNo`, "must be a positive integer when present");
+    // #1140 etappe 4b: what the course file was made from (the platform's `courseOriginSchema`). The file now carries these
+    // through, so a malformed value must stop here and not at the platform's door.
+    if (idField === "courseId") {
+      if (origin.contentRevision !== undefined && (!Number.isInteger(origin.contentRevision) || origin.contentRevision < 0)) err(`${path}.contentRevision`, "must be a non-negative integer when present");
+      if (origin.draft !== undefined && origin.draft !== null) {
+        const draft = origin.draft;
+        if (typeof draft !== "object" || typeof draft.id !== "string" || draft.id.length === 0 || !Number.isInteger(draft.revision) || draft.revision < 1) {
+          err(`${path}.draft`, "must be null or { id: non-empty string, revision: positive integer } when present");
+        }
+      }
+    }
   };
 
   const validateSectionPayload = (section, path) => {
@@ -471,7 +482,8 @@ export function buildFallbackEnvelope(pkg, { exportedAt = new Date(), exportedBy
         title: structuredClone(coursePayload.title),
         ...(coursePayload.description != null ? { description: structuredClone(coursePayload.description) } : {}),
         certificationLevel: coursePayload.certificationLevel ?? null,
-        ...(courseObject.origin?.courseId ? { origin: { courseId: courseObject.origin.courseId } } : {}),
+        // #1140 etappe 4b: hele `origin` (også `contentRevision` og `draft`), som i adjust-from-export.mjs.
+        ...(courseObject.origin?.courseId ? { origin: structuredClone(courseObject.origin) } : {}),
         audit: {},
         items,
       },

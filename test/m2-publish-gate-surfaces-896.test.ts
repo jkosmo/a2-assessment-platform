@@ -251,17 +251,25 @@ describe("#896 S4 translation gate — every publish door", () => {
     await request(app).delete(`/api/admin/content/modules/${moduleId}`).set(adminHeaders);
   });
 
-  // #1003: når importen tar et LEVENDE kurs av lufta (replaceExisting + holdt tilbake av gaten), skal
-  // overgangen ha sitt eget spor, i samme transaksjon — som #961 for seksjonssletting. Uten det
-  // kunne kurset republiseres senere uten at historikken viste at det var nede, eller hvorfor.
-  it("#1003: a replace-import that unpublishes a live course records course_unpublished with the reason", async () => {
+  // #1003 gjaldt en import som tok et LEVENDE kurs av lufta (`replaceExisting` + holdt tilbake av gaten): overgangen skulle ha
+  // sitt eget spor (`course_unpublished` med grunn).
+  // #1140 etappe 4b: `replaceExisting` finnes ikke lenger for kurs, så ingen import kan ta et levende kurs ned. Testen måler nå det:
+  // en fil som mangler et språk, lagt inn med «Oppdater dette kurset», lar kurset stå publisert, modulen deltakerne tar er den
+  // samme versjonen, og det er ikke noe `course_unpublished`-spor. Sikkerhetsnettet for et nytt kurs (sporet med grunn) dekkes av
+  // test/unit/course-import-held-back-957.test.ts.
+  it("#1003 / #1140 4b: an update-import with a missing locale never takes a live course down; replaceExisting is refused", async () => {
     const moduleId = await createModule(threeLocales("Task"));
     const courseId = await createCourseWith(moduleId);
     const versions = await prisma.moduleVersion.findMany({ where: { moduleId }, orderBy: { versionNo: "desc" }, take: 1, select: { id: true } });
     await request(app).post(`/api/admin/content/modules/${moduleId}/module-versions/${versions[0]!.id}/publish`).set(adminHeaders).send({}).expect(200);
     await request(app).post(`/api/admin/content/courses/${courseId}/publish`).set(adminHeaders).send({}).expect(200);
-    const publishedAt = (await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { publishedAt: true } })).publishedAt;
-    expect(publishedAt).toBeTruthy();
+    const live = async () => ({
+      course: await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { publishedAt: true, versionMajor: true, versionMinor: true, contentRevision: true, items: { orderBy: { sortOrder: "asc" }, select: { moduleId: true, sectionId: true } } } }),
+      activeVersionId: (await prisma.module.findUniqueOrThrow({ where: { id: moduleId }, select: { activeVersionId: true } })).activeVersionId,
+    });
+    const before = await live();
+    expect(before.course.publishedAt).toBeTruthy();
+    expect(before.activeVersionId).toBe(versions[0]!.id);
 
     const exportRes = await request(app).get(`/api/admin/content/courses/${courseId}/export-package`).set(adminHeaders);
     expect(exportRes.status).toBe(200);
@@ -269,25 +277,32 @@ describe("#896 S4 translation gate — every publish door", () => {
     const courseItem = (envelope.course.course.items ?? envelope.course.course.modules)[0];
     delete courseItem.module.activeVersion.taskText.nn;
 
-    const importRes = await request(app)
+    // Den fjernede veien: avvist før noe skrives.
+    const replaceRes = await request(app)
       .post("/api/admin/content/courses/import")
       .set(adminHeaders)
       .send({ payload: envelope, mode: "replaceExisting", targetId: courseId });
+    expect(replaceRes.status, JSON.stringify(replaceRes.body)).toBe(400);
+    expect(replaceRes.body.error).toBe("import_mode_unsupported");
+    expect(await live()).toEqual(before);
+
+    const importRes = await request(app)
+      .post("/api/admin/content/courses/import")
+      .set(adminHeaders)
+      .send({ payload: envelope, mode: "updateExisting", targetId: courseId });
     expect(importRes.status, JSON.stringify(importRes.body)).toBe(201);
+    expect(importRes.body.draft).toMatchObject({ revision: 1 });
 
-    const after = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { publishedAt: true } });
-    expect(after.publishedAt).toBeNull();
+    // Kurset deltakerne ser, er som før: publisert, samme liste, samme levende modulversjon. Den ufullstendige teksten er en ny,
+    // upublisert versjon.
+    expect(await live()).toEqual(before);
+    const newest = await prisma.moduleVersion.findFirstOrThrow({ where: { moduleId }, orderBy: { versionNo: "desc" }, select: { id: true, publishedAt: true } });
+    expect(newest.id).not.toBe(versions[0]!.id);
+    expect(newest.publishedAt).toBeNull();
+    expect(await prisma.auditEvent.count({ where: { entityType: "course", entityId: courseId, action: "course_unpublished" } })).toBe(0);
 
-    const spor = await prisma.auditEvent.findMany({
-      where: { entityType: "course", entityId: courseId, action: "course_unpublished" },
-      orderBy: { timestamp: "desc" },
-      select: { metadataJson: true },
-    });
-    expect(spor.length, "én course_unpublished-rad fra importen").toBeGreaterThanOrEqual(1);
-    const meta = JSON.parse(spor[0]!.metadataJson) as Record<string, unknown>;
-    expect(meta.reason).toBe("import_translation_gate_holdback");
-    expect(meta.previousPublishedAt).toBe(publishedAt!.toISOString());
-
+    await request(app).delete(`/api/admin/content/courses/${courseId}/draft`).set(adminHeaders);
+    await request(app).post(`/api/admin/content/courses/${courseId}/unpublish`).set(adminHeaders);
     await request(app).delete(`/api/admin/content/courses/${courseId}`).set(adminHeaders);
     await request(app).post(`/api/admin/content/modules/${moduleId}/unpublish`).set(adminHeaders);
     await request(app).delete(`/api/admin/content/modules/${moduleId}`).set(adminHeaders);
@@ -295,7 +310,10 @@ describe("#896 S4 translation gate — every publish door", () => {
 
   // Hull QA-porten pekte på (2026-10-12): `replaceExisting` med en fil der kurset og modulen er UTKAST
   // lot et publisert målkurs stå publisert med en modul uten aktiv versjon — «modul ikke tilgjengelig».
-  it("replaceExisting fra en utkastfil tar et publisert målkurs ned (modulen lander upublisert), med eget spor — men meldes ikke som holdt tilbake", async () => {
+  // #1140 etappe 4b: `replaceExisting` finnes ikke lenger for kurs, så hullet kan ikke oppstå: fila avvises (400), og kurset står
+  // publisert med modulens levende versjon. Det som sto her om at målkurset ble tatt ned med sporet `import_unpublished_module`, er
+  // tatt ut. Kontrollen med `createNew` står.
+  it("en utkastfil: replaceExisting avvises og målkurset står som det er; createNew lager et upublisert kurs som ikke meldes som holdt tilbake", async () => {
     const moduleId = await createModule(threeLocales("Task"));
     const courseId = await createCourseWith(moduleId);
     const versions = await prisma.moduleVersion.findMany({ where: { moduleId }, orderBy: { versionNo: "desc" }, take: 1, select: { id: true } });
@@ -310,15 +328,14 @@ describe("#896 S4 translation gate — every publish door", () => {
     for (const item of envelope.course.course.items ?? []) if (item.module) item.module.activeVersion.audit.publishedAt = null;
 
     const importRes = await request(app).post("/api/admin/content/courses/import").set(adminHeaders).send({ payload: envelope, mode: "replaceExisting", targetId: courseId });
-    expect(importRes.status, JSON.stringify(importRes.body)).toBe(201);
-    expect(importRes.body.heldBackByTranslationGate).toBe(false);
+    expect(importRes.status, JSON.stringify(importRes.body)).toBe(400);
+    expect(importRes.body.error).toBe("import_mode_unsupported");
 
     const after = await prisma.course.findUniqueOrThrow({ where: { id: courseId }, select: { publishedAt: true, items: { select: { moduleId: true } } } });
-    expect(after.publishedAt).toBeNull();
-    const nyModul = after.items.find((i) => i.moduleId)!.moduleId!;
-    expect((await prisma.module.findUniqueOrThrow({ where: { id: nyModul }, select: { activeVersionId: true } })).activeVersionId).toBeNull();
-    const spor = await prisma.auditEvent.findMany({ where: { entityType: "course", entityId: courseId, action: "course_unpublished" }, orderBy: { timestamp: "desc" }, select: { metadataJson: true } });
-    expect(JSON.parse(spor[0]!.metadataJson)).toMatchObject({ reason: "import_unpublished_module", mode: "replaceExisting" });
+    expect(after.publishedAt).not.toBeNull();
+    expect(after.items.map((i) => i.moduleId)).toEqual([moduleId]);
+    expect((await prisma.module.findUniqueOrThrow({ where: { id: moduleId }, select: { activeVersionId: true } })).activeVersionId).toBe(versions[0]!.id);
+    expect(await prisma.auditEvent.count({ where: { entityType: "course", entityId: courseId, action: "course_unpublished" } })).toBe(0);
 
     // Kontroll: createNew av samme utkastfil lager et upublisert kurs uten å melde «holdt tilbake».
     const nytt = await request(app).post("/api/admin/content/courses/import").set(adminHeaders).send({ payload: envelope, mode: "createNew" });
@@ -327,6 +344,7 @@ describe("#896 S4 translation gate — every publish door", () => {
     expect((await prisma.course.findUniqueOrThrow({ where: { id: nytt.body.courseId }, select: { publishedAt: true } })).publishedAt).toBeNull();
 
     await request(app).delete(`/api/admin/content/courses/${nytt.body.courseId}`).set(adminHeaders);
+    await request(app).post(`/api/admin/content/courses/${courseId}/unpublish`).set(adminHeaders);
     await request(app).delete(`/api/admin/content/courses/${courseId}`).set(adminHeaders);
     await request(app).post(`/api/admin/content/modules/${moduleId}/unpublish`).set(adminHeaders);
     await request(app).delete(`/api/admin/content/modules/${moduleId}`).set(adminHeaders);

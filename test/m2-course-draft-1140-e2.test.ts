@@ -195,9 +195,13 @@ describe("#1140 etappe 2: lagre, hente og forkaste utkastet", () => {
     expect(draft.course.discussionsEnabled).toBe(published.discussionsEnabled);
     expect(draft.course.themeIds).toEqual([]);
     expect(draft.items).toEqual([
-      { type: "SECTION", sortOrder: 0, moduleId: null, sectionId: c.sectionId, title: JSON.stringify(L(c.sectionTitle)), discussionsEnabled: true, archivedAt: null, unpublished: false, missing: false },
-      { type: "MODULE", sortOrder: 1, moduleId: c.moduleId, sectionId: null, title: JSON.stringify(L(c.moduleTitle)), discussionsEnabled: false, archivedAt: null, unpublished: false, missing: false },
+      // #1140 etappe 5b: seksjonselementet har også `liveShownMajor`, `shownMajor` og `newestMajor` (verdiene: m2-section-majors-1140-e5b).
+      expect.objectContaining({ type: "SECTION", sortOrder: 0, moduleId: null, sectionId: c.sectionId, title: JSON.stringify(L(c.sectionTitle)), discussionsEnabled: true, archivedAt: null, unpublished: false, missing: false, publishesWithCourse: false, notReady: false }),
+      // #1140 etappe 3b: modulens hovedversjoner (kurset står på, utkastet ber om, og den nyeste). Fiksturens modul har ingen
+      // nummererte versjoner, og kurset har ingen lås.
+      { type: "MODULE", sortOrder: 1, moduleId: c.moduleId, sectionId: null, title: JSON.stringify(L(c.moduleTitle)), discussionsEnabled: false, archivedAt: null, unpublished: false, missing: false, liveShownMajor: null, shownMajor: null, newestMajor: null, publishesWithCourse: false, notReady: false },
     ]);
+    // 2.209.0: `publishesWithCourse` og `notReady` gjelder bare elementer uten publisert versjon (se m2-course-edition-1140-2209.test.ts).
     expect(draft.updatedAt).toEqual(expect.any(String));
   });
 
@@ -570,7 +574,7 @@ describe("#1140 etappe 2: låsen — med utkast skriver ingenting annet i den pu
   });
 
   // Importen har ingen egen sjekk: låsen i `claimCourseRevision` avviser, og importens ene transaksjon rulles tilbake.
-  it("kursimporten inn i et kurs med utkast: 409, og ingen nye seksjoner, moduler eller versjoner står igjen", async () => {
+  it("kursimporten med en fil fra FØR utkastet: 409 import_course_changed (#1140 4b), og ingen nye seksjoner, moduler eller versjoner står igjen", async () => {
     // Bare seksjoner: testmodulene her har ingen vurderingskriterier og kan ikke eksporteres.
     const s1 = await createPublishedSection(tag("import s1"));
     const s2 = await createPublishedSection(tag("import s2"));
@@ -597,18 +601,26 @@ describe("#1140 etappe 2: låsen — med utkast skriver ingenting annet i den pu
     });
     const countsBefore = await counts();
 
-    for (const mode of ["replaceExisting", "updateExisting"]) {
-      const answer = await request(app).post("/api/admin/content/courses/import").set(ADMIN).send({ payload: envelope, mode, targetId: c.courseId });
-      expect(answer.status, `${mode}: ${JSON.stringify(answer.body).slice(0, 300)}`).toBe(409);
-      expect(answer.body.error).toBe("course_has_draft");
-    }
+    // #1140 etappe 4b: fila er eksportert fra kurset UTEN utkast, og kurset har fått et utkast siden. Den er ikke laget fra det som
+    // ligger, og avvises (avgjørelse 2). Før 4b var svaret `course_has_draft` for alle filer.
+    const stale = await request(app).post("/api/admin/content/courses/import").set(ADMIN).send({ payload: envelope, mode: "updateExisting", targetId: c.courseId });
+    expect(stale.status, JSON.stringify(stale.body).slice(0, 300)).toBe(409);
+    expect(stale.body.error).toBe("import_course_changed");
+    // `replaceExisting` finnes ikke for kurs lenger, med eller uten utkast.
+    const replace = await request(app).post("/api/admin/content/courses/import").set(ADMIN).send({ payload: envelope, mode: "replaceExisting", targetId: c.courseId });
+    expect(replace.status, JSON.stringify(replace.body).slice(0, 300)).toBe(400);
+    expect(replace.body.error).toBe("import_mode_unsupported");
     expect(await publishedState(c.courseId)).toEqual(before);
     expect(await counts()).toEqual(countsBefore);
 
-    // Kontroll: uten utkast går importen gjennom (den skriver rett i kurset til etappe 4).
+    // Kontroll: uten utkast er fila laget fra kurset slik det står, og importen går gjennom. Den skriver til et nytt utkast; den
+    // publiserte utgaven er urørt.
     expect((await discard(c.courseId)).status).toBe(204);
     const ok = await request(app).post("/api/admin/content/courses/import").set(ADMIN).send({ payload: envelope, mode: "updateExisting", targetId: c.courseId });
     expect(ok.status, JSON.stringify(ok.body).slice(0, 300)).toBe(201);
+    expect(ok.body.draft).toMatchObject({ revision: 1 });
+    expect(await prisma.courseDraft.findUnique({ where: { courseId: c.courseId }, select: { source: true } })).toEqual({ source: "import" });
+    expect(await publishedState(c.courseId)).toEqual(before);
   });
 
   it("fortsatt lov med utkast: avpublisering og arkivering av kurset", async () => {
@@ -935,12 +947,29 @@ describe("#1140 etappe 2 skive 2b: «Publiser utkastet»", () => {
     expect(JSON.parse(after.title)).toEqual(nyttNavn);
     expect(after.items).toEqual([c.moduleId, c.sectionId, pending.id]);
 
-    // KONTROLL: den samme upubliserte seksjonen, NY i utkastet til et annet kurs, stopper publiseringen der.
-    const other = await publishedCourse("pub-ny-i-utkastet");
-    await saveFirstDraft(other.courseId, { items: [{ type: "MODULE", moduleId: other.moduleId }, { type: "SECTION", sectionId: pending.id }] });
-    const rejected = await publishDraft(other.courseId);
-    expect(rejected.status).toBe(400);
-    expect(rejected.body.details.items).toEqual([expect.objectContaining({ id: pending.id, reason: "unpublished" })]);
+  });
+
+  // #1192 punkt 4 (produkteier 2026-11-24): beslutningen fra 2026-08-23 gjelder også for kursutkastet. En upublisert seksjon som
+  // er NY i utkastet, stopper ikke publiseringen; den kommer inn i kurset og er skjult for deltakerne til den er publisert.
+  it("en upublisert seksjon som er NY i utkastet: merket, publiseringen går, og deltakerne ser den ikke", async () => {
+    const c = await publishedCourse("pub-ny-seksjon-skjult");
+    const pending = await prisma.courseSection.create({ data: { title: JSON.stringify(L(tag("ny seksjon uten versjon"))) }, select: { id: true } });
+    await prisma.courseSectionVersion.create({ data: { sectionId: pending.id, versionNo: 1, bodyMarkdown: JSON.stringify(L("Ikke publisert ennå.")) } });
+    await saveFirstDraft(c.courseId, { items: [{ type: "MODULE", moduleId: c.moduleId }, { type: "SECTION", sectionId: c.sectionId }, { type: "SECTION", sectionId: pending.id }] });
+
+    // Utkastet sier fortsatt at den ikke er publisert (kursbyggeren viser en merknad som ikke stopper).
+    const got = await request(app).get(`${base(c.courseId)}/draft`).set(ADMIN);
+    expect(got.body.draft.items.map((i: { unpublished: boolean }) => i.unpublished)).toEqual([false, false, true]);
+
+    const published = await publishDraft(c.courseId, { version: "minor" });
+    expect(published.status, JSON.stringify(published.body).slice(0, 300)).toBe(200);
+    expect((await publishedState(c.courseId)).items).toEqual([c.moduleId, c.sectionId, pending.id]);
+
+    const participant = { "x-user-id": `draft-e2-p4-${RUN}`, "x-user-email": `draft.e2.p4.${RUN}@x.test`, "x-user-name": "Deltaker", "x-user-department": "Learning", "x-user-roles": "PARTICIPANT", "x-locale": "nb" };
+    const one = await request(app).get(`/api/courses/${c.courseId}`).set(participant);
+    expect(one.status).toBe(200);
+    const ids = (one.body.course.items as Array<{ moduleId?: string | null; sectionId?: string | null }>).map((i) => i.moduleId ?? i.sectionId);
+    expect(ids).toEqual([c.moduleId, c.sectionId]);
   });
 
   it("avpublisert med utkast, så publisert igjen: utkastet står, kurset er «publisert med nyere utkast», og utkastet kan publiseres", async () => {

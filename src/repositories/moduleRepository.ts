@@ -15,6 +15,9 @@ export const moduleSummarySelect = {
       // #934 skive 5b: modullista viser «v2.1». `versionNo` står som før.
       versionMajor: true,
       versionMinor: true,
+      // #1177 skive 2: deltakerne ser tittelen og beskrivelsen i versjonen de ser (`withShownVersions` velger den samme).
+      title: true,
+      description: true,
       taskText: true,
       assessorExpectedContent: true,
       candidateTaskConstraints: true,

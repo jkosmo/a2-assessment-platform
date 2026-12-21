@@ -13,7 +13,7 @@ import { arkiverKurs } from "./arkiver.js";
 //   2. i kursskjemaet legges en tredje seksjon til og lagres — «Hva slags endring er dette?» kommer,
 //      forfatteren velger hovedversjon → 2.0;
 //   3. «Mine kurs» viser «Ny versjon», forklaringen og «Kursbevis, versjon 1»; de to gamle står som lest.
-//      Resultater viser deltakeren som «Må ta ny versjon» (hvis kontoen slipper inn);
+//      Resultater viser deltakeren som «Fullført (versjon 1)» uten ny frist (#1192; hvis kontoen slipper inn);
 //   4. kursbeviset for 1 har ingen versjonslinje; den nye seksjonen leses → bevis for 2 med «Versjon 2»,
 //      profilen skriver «(versjon 2)», og «Mine kurs» viser hel grønn linje uten båt;
 //   5. en seksjon lagres med ny tekst fra sin egen side (lagring ER publisering) → 2.1, bevisene urørt.
@@ -127,7 +127,7 @@ test("1. et lesekurs publiseres som 1.0, og testkontoen får kursbevis for versj
   await lagSeksjon("C");
 });
 
-test("2. kursskjemaet: v1.0, legg til en seksjon, lagre utkastet, «Publiser utkastet» → «Hva slags endring er dette?», hovedversjon → v2.0", async ({ page }) => {
+test("2. kursskjemaet: v1.0, legg til en seksjon, lagre utkastet, «Publiser» → «Hva slags endring er dette?», hovedversjon → v2.0", async ({ page }) => {
   test.setTimeout(240_000);
   await forberedSide(page);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -149,7 +149,8 @@ test("2. kursskjemaet: v1.0, legg til en seksjon, lagre utkastet, «Publiser utk
   // 2.157.0 (#1140): «Lagre» på et publisert kurs lagrer et utkast. Ingenting går ut, og versjonen spørres ikke om ennå.
   await expect(page.locator('[data-action="publish-draft"]')).toBeVisible({ timeout: 45_000 });
   expect(await versjon()).toEqual({ versionMajor: 1, versionMinor: 0, certificateHolders: 1 });
-  // #1164 (2.164.0): spørsmålet om versjon kommer ved «Publiser utkastet», i samme dialog som hvem som ser kurset.
+  // #1164 (2.164.0): spørsmålet om versjon kommer ved «Publiser» (het «Publiser utkastet» før 2.208.0), i samme dialog som hvem som ser kurset.
+  await expect(page.locator('[data-action="publish-draft"]')).toHaveText("Publiser");
   await page.locator('[data-action="publish-draft"]').click();
 
   const dialog = page.locator("#courseVersionDialog");
@@ -220,7 +221,10 @@ test("3. «Mine kurs»: «Ny versjon», forklaringen og «Kursbevis, versjon 1»
   await bilde(page, "3b-mine-kurs-ny-versjon-390", false);
 });
 
-test("3c. Resultater: deltakeren med bare et eldre bevis står som «Må ta ny versjon»", async ({ page }) => {
+// #1192 punkt 2 (produkteier 2026-11-24): en ny hovedversjon er frivillig til noen setter en ny frist. Uten ny frist står den som
+// bare har bevis for en eldre hovedversjon, som «Fullført (versjon 1)» i kursrapporten (før: «Må ta ny versjon»). Testkontoen har
+// ingen frist her (kurset er åpent).
+test("3c. Resultater: deltakeren med bare et eldre bevis og ingen ny frist står som «Fullført (versjon 1)»", async ({ page }) => {
   test.setTimeout(150_000);
   await forberedSide(page);
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -238,8 +242,9 @@ test("3c. Resultater: deltakeren med bare et eldre bevis står som «Må ta ny v
   await expect(rad).toBeVisible({ timeout: 45_000 });
   const tekst = (await page.locator("#courseLearnerBody").innerText()).trim();
   noter("resultater, deltakerrader", tekst.slice(0, 400));
-  await bilde(page, "3c-resultater-ma-ta-ny-versjon", true);
-  expect(tekst).toContain("Må ta ny versjon");
+  await bilde(page, "3c-resultater-fullfort-versjon-1", true);
+  expect(tekst).toContain("Fullført (versjon 1)");
+  expect(tekst).not.toContain("Må ta ny versjon");
 });
 
 test("4. bevis for 1 uten versjonslinje; ny seksjon lest → bevis for 2 med «Versjon 2», profil og grønn linje", async ({ page }) => {

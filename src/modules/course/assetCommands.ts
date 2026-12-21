@@ -466,24 +466,39 @@ export type PreparedFigureTranslation = {
   newPaths: string[];
 };
 
-const figureStateKey = (asset: FigureState) =>
+/** Eksportert for testen av figurvernet (#1140 etappe 5c). */
+export const figureStateKey = (asset: FigureState) =>
   JSON.stringify([asset.sourceLocale ?? null, readLocalizedBlobPaths(asset.localizedBlobPaths), readLayoutVariants(asset.layoutVariants)]);
 
 /**
  * Oversetter figurene utkastet har lagt til, før låsen. Bare de språkene figuren mangler; det som finnes, beholdes. En figur som
  * feiler (språkmodellen, lageret), står i `failed` og er urørt; lagringen går likevel (prinsipp 3: «lagres det som finnes»).
  */
+/**
+ * #1140 etappe 5c: figurene som en versjon deltakere kan se, bruker. Før 5b var det bare den levende versjonen. Nå kan et kurs
+ * stå på en eldre hovedversjon, så alle versjoner som har vært ute (har tall), og den levende, teller. En lagring av et utkast
+ * skriver ikke nye språk eller oppsett på en slik figur: raden er felles for alle versjoner, og kurset ville fått en endret figur
+ * uten at noe ble publisert.
+ */
+async function publishedAssetRefs(client: Pick<typeof prisma, "courseSection" | "courseSectionVersion">, sectionId: string): Promise<Set<string>> {
+  const section = await client.courseSection.findUnique({ where: { id: sectionId }, select: { activeVersionId: true } });
+  const versions = await client.courseSectionVersion.findMany({
+    where: { sectionId, OR: [{ versionMajor: { not: null } }, ...(section?.activeVersionId ? [{ id: section.activeVersionId }] : [])] },
+    select: { bodyMarkdown: true },
+  });
+  const refs = new Set<string>();
+  for (const version of versions) for (const ref of assetRefsIn(version.bodyMarkdown)) refs.add(ref);
+  return refs;
+}
+
 export async function prepareDraftFigureTranslations(
   sectionId: string,
   draftBodyMarkdown: string,
   sourceLocale: SupportedLocale,
 ): Promise<{ prepared: PreparedFigureTranslation[]; failed: string[] }> {
-  const section = await prisma.courseSection.findUnique({
-    where: { id: sectionId },
-    select: { activeVersionId: true, activeVersion: { select: { bodyMarkdown: true } } },
-  });
+  const section = await prisma.courseSection.findUnique({ where: { id: sectionId }, select: { id: true } });
   if (!section) return { prepared: [], failed: [] };
-  const published = section.activeVersionId ? assetRefsIn(section.activeVersion?.bodyMarkdown) : new Set<string>();
+  const published = await publishedAssetRefs(prisma, sectionId);
   const added = [...assetRefsIn(draftBodyMarkdown)].filter((id) => !published.has(id));
   if (added.length === 0) return { prepared: [], failed: [] };
 
@@ -567,11 +582,7 @@ export async function applyDraftFigureTranslations(
   prepared: readonly PreparedFigureTranslation[],
 ): Promise<{ applied: string[]; skipped: PreparedFigureTranslation[] }> {
   if (prepared.length === 0) return { applied: [], skipped: [] };
-  const section = await tx.courseSection.findUnique({
-    where: { id: sectionId },
-    select: { activeVersionId: true, activeVersion: { select: { bodyMarkdown: true } } },
-  });
-  const published = section?.activeVersionId ? assetRefsIn(section.activeVersion?.bodyMarkdown) : new Set<string>();
+  const published = await publishedAssetRefs(tx, sectionId);
   const rows = await tx.sectionAsset.findMany({
     where: { sectionId, id: { in: prepared.map((p) => p.assetId) } },
     select: { id: true, sourceLocale: true, localizedBlobPaths: true, layoutVariants: true },

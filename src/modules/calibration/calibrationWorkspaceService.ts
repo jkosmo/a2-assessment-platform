@@ -8,6 +8,7 @@ import { redFlagsCodec } from "../../codecs/redFlagsCodec.js";
 import { getAssessmentRules } from "../../config/assessmentRules.js";
 import { auditActions, auditEntityTypes } from "../../observability/auditEvents.js";
 import { localizeContentText } from "../../i18n/content.js";
+import { publishedModuleTitle } from "../content/moduleTitle.js";
 import { normalizeLocale } from "../../i18n/locale.js";
 import {
   parseAiInfluencePersisted,
@@ -379,7 +380,8 @@ export async function getCalibrationWorkspaceSnapshot(input: CalibrationWorkspac
   return {
     module: {
       id: module.id,
-      title: localizeContentText(normalizeLocale(input.locale) ?? "en-GB", module.title) ?? module.title,
+      // #1177 skive 2: den nyeste publiserte versjonens tittel, ikke `activeVersion` (null for en arkivert modul).
+      title: localizeContentText(normalizeLocale(input.locale) ?? "en-GB", publishedModuleTitle(module)) ?? publishedModuleTitle(module),
       activeVersionId: module.activeVersionId ?? null,
     },
     effectiveThresholds,

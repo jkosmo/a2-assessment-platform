@@ -218,13 +218,15 @@ test.describe("#1109 — en oversettelse som endret rammene, lagres ikke", () =>
 
     await page.goto("/admin-content/module/module-1/conversation");
     await page.locator("#previewEditTitle").waitFor();
-    await page.locator("#previewEditTitle").fill("Fagforeninger");
+    // #1177 skive 4: lagringen oversetter bare det som er endret. Modul-oversetteren (den som kan avvise et språk her) får
+    // oppgaveteksten; en tittel alene går til seksjons-oversetteren.
+    await page.locator("#previewEditTaskText").fill("Fagforeninger");
     await page.locator("#formSaveBtn").click();
 
-    // Lagringen går gjennom med kilden og bokmål — nynorsk står tomt, ikke kildefylt.
-    await expect.poll(() => state.lastTitlePatchBody?.title).toBeTruthy();
-    expect(state.lastTitlePatchBody.title).toEqual({ "en-GB": "Fagforeninger", nb: "Fagforeninger [nb]" });
-    expect(state.lastTitlePatchBody.title.nn).toBeUndefined();
+    // Lagringen går gjennom med kilden og bokmål — nynorsk står tomt, ikke kildefylt, og heller ikke med den gamle teksten.
+    await expect.poll(() => state.lastModuleVersionBody?.taskText).toBeTruthy();
+    expect(state.lastModuleVersionBody.taskText).toEqual({ "en-GB": "Fagforeninger", nb: "Fagforeninger [nb]" });
+    expect(state.lastModuleVersionBody.taskText.nn).toBeUndefined();
     // Og forfatteren får vite det (samme beskjed som for en oversettelse som feilet).
     // (Teksten står både i loggen og i skjermleserens kunngjøring — derfor den første.)
     await expect(page.getByText(/Not translated to: nn\./).first()).toBeVisible();

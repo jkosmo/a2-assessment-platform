@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { enforceAgentTokenScope } from "../../src/auth/agentTokenScope.js";
-import { publishModuleVersionedBodySchema, publishPendingVersionedBodySchema } from "../../src/modules/adminContent/adminContentSchemas.js";
+import { publishModuleVersionedBodySchema } from "../../src/modules/adminContent/adminContentSchemas.js";
 import { countChangedItems, resolveCourseVersionKind } from "../../src/modules/course/courseVersioning.js";
 import { findModuleProgress, passCountsForCourse } from "../../src/modules/course/moduleCredit.js";
 import { isModulePassPerCourseOn, MODULE_PASS_SWITCH_KEY } from "../../src/modules/course/modulePassSwitch.js";
@@ -36,6 +36,11 @@ function fakeClient(options: { switchValue?: string; statuses?: Array<{ userId: 
         return options.requirements ?? [];
       },
     },
+    // 28.11.2026: et bestått teller bare i kurs deltakeren ser. Kursene er åpne her (ingen oppslag); regelen for begrensede kurs
+    // står i test/unit/module-credit-visibility.test.ts.
+    course: {
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id, enrollmentPolicy: "OPEN", archivedAt: null })),
+    },
   };
   return { client: client as never, calls };
 }
@@ -55,7 +60,7 @@ describe("#934 5a-3: bryteren", () => {
 // modulstatusen, uansett hva raden sier. Det er det tellingen av kall under måler.
 describe("#934 5a-3: findModuleProgress", () => {
   it("leser bare beståtte og krav, aldri bryteren eller modulstatus, også når raden sier av. Samme modul kan stå ulikt i to kurs", async () => {
-    const pass = (userId: string, versionMajor: number | null, invalidatedAt: Date | null = null) => ({ userId, moduleId: "m", invalidatedAt, moduleVersion: { versionMajor } });
+    const pass = (userId: string, versionMajor: number | null, invalidatedAt: Date | null = null) => ({ userId, moduleId: "m", invalidatedAt, moduleVersion: { versionMajor }, submission: { submittedAt: new Date(0) } });
     for (const switchValue of [undefined, "off", "on"]) {
       const { client, calls } = fakeClient({
         switchValue,
@@ -75,7 +80,7 @@ describe("#934 5a-3: findModuleProgress", () => {
   });
 
   it("en bestått som teller, vinner, uansett rekkefølge på innleveringene", async () => {
-    const pass = (versionMajor: number) => ({ userId: "u", moduleId: "m", invalidatedAt: null, moduleVersion: { versionMajor } });
+    const pass = (versionMajor: number) => ({ userId: "u", moduleId: "m", invalidatedAt: null, moduleVersion: { versionMajor }, submission: { submittedAt: new Date(0) } });
     for (const passes of [[pass(2), pass(1)], [pass(1), pass(2)]]) {
       const { client } = fakeClient({ requirements: [{ courseId: "c", moduleId: "m", minModuleMajor: 2 }], passes });
       const progress = await findModuleProgress(client, { courses: COURSES });
@@ -85,7 +90,7 @@ describe("#934 5a-3: findModuleProgress", () => {
   });
 
   it("mangler kravet, teller ingenting. Andre moduler i kurset enn dem leseren spør om, er ikke med", async () => {
-    const pass = (moduleId: string) => ({ userId: "u", moduleId, invalidatedAt: null, moduleVersion: { versionMajor: 9 } });
+    const pass = (moduleId: string) => ({ userId: "u", moduleId, invalidatedAt: null, moduleVersion: { versionMajor: 9 }, submission: { submittedAt: new Date(0) } });
     const { client } = fakeClient({ requirements: [], passes: [pass("m"), pass("annen")] });
     const progress = await findModuleProgress(client, { courses: COURSES });
     expect(progress.standing("u", "c", "m")).toBe("REVISED");
@@ -134,19 +139,19 @@ describe("#934 5a-3: skjemaene", () => {
     expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "kanskje" } }).success).toBe(false);
   });
 
-  it("modulen: hoved krever settet dialogen viste, og mindre kan ikke si hoved for et kurs", () => {
-    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major" }).success).toBe(false);
-    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", expectedCourseIds: [] }).success).toBe(true);
-    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "major" } }).success).toBe(false);
-    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "minor", courseVersions: { c: "minor" } }).success).toBe(true);
-  });
-
-  it("kurset: versjonene og settet kreves, og antallet mottakere er et heltall per kurs", () => {
-    expect(publishPendingVersionedBodySchema.safeParse({ versionIds: [], expectedCourseIds: [] }).success).toBe(true);
-    expect(publishPendingVersionedBodySchema.safeParse({ versionIds: [] }).success).toBe(false);
-    expect(publishPendingVersionedBodySchema.safeParse({ expectedCourseIds: [] }).success).toBe(false);
-    expect(publishPendingVersionedBodySchema.safeParse({ versionIds: [], expectedCourseIds: [], confirmEmailRecipients: { c: 1.5 } }).success).toBe(false);
-    expect(publishPendingVersionedBodySchema.safeParse({ versionIds: [], expectedCourseIds: [], supersedesEarlierPasses: true }).success).toBe(false);
+  it("#1140 3e (2.212.0): modulen sender bare valget sitt; feltene per kurs fra før 3a avvises av skjemaet (400), ikke strippet", () => {
+    // Hoved trenger ikke lenger settet dialogen viste: en hovedversjon endrer ingen kurs.
+    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major" }).success).toBe(true);
+    // Til 2.212.0 slapp de gjennom skjemaet og ga 409 client_outdated fra tjenesten. Nå er de ukjente felt. Ruta svarer 400, målt i
+    // test/m2-module-pass-per-course-934-5a3.test.ts.
+    for (const old of [{ expectedCourseIds: [] }, { courseVersions: { c: "major" } }, { confirmEmailRecipients: { c: 1 } }]) {
+      const parsed = publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", ...old });
+      expect(parsed.success, JSON.stringify(old)).toBe(false);
+      expect(parsed.error?.issues[0]?.code).toBe("unrecognized_keys");
+    }
+    // KONTROLL: skjemaet er fortsatt strengt mot ukjente felt og ukjente verdier.
+    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "major", annet: 1 }).success).toBe(false);
+    expect(publishModuleVersionedBodySchema.safeParse({ moduleVersion: "stor" }).success).toBe(false);
   });
 });
 
@@ -154,7 +159,8 @@ describe("#934 5a-3: agent-tokenet kan ikke publisere", () => {
   it.each([
     ["GET", "/api/admin/content/modules/m/module-versions/v/publish-preview-versioned"],
     ["POST", "/api/admin/content/modules/m/module-versions/v/publish-versioned"],
-    ["POST", "/api/admin/content/courses/c/publish-pending-versioned"],
+    // 2.211.0 (#1140 3d): `publish-pending-versioned` er fjernet; kursets «Publiser» er ruta som gjør det samme i dag.
+    ["POST", "/api/admin/content/courses/c/draft/publish"],
   ])("%s %s: 403", (method, originalUrl) => {
     const next = vi.fn();
     const json = vi.fn();

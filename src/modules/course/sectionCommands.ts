@@ -1,7 +1,9 @@
 import { prisma } from "../../db/prisma.js";
+import { resolveCopiedFrom } from "../content/copiedFrom.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import { AppError, ConflictError, DomainRuleError, NotFoundError, ValidationError } from "../../errors/AppError.js";
 import { sectionVersionTitle } from "./sectionTitle.js";
+import { discardableDraft } from "../content/draftDiscard.js";
 import { recordAuditEvent } from "../../services/auditService.js";
 import { auditActions, auditEntityTypes, agentAuthoringAuditMetadata, type AgentAuthoringContext } from "../../observability/auditEvents.js";
 import {
@@ -16,6 +18,7 @@ import {
 } from "./contentLifecycle.js";
 import { firstDeleteBlock, type DeleteCheck } from "../content/deleteCheck.js";
 import { applyMinorVersionToCoursesContaining, sameLocalizedText } from "./courseVersioning.js";
+import { activateSectionVersion, type SectionVersionKind } from "./sectionVersioning.js";
 import { randomUUID } from "node:crypto";
 import {
   stageSectionAssets,
@@ -111,6 +114,8 @@ export async function createSection(input: {
   // #796: a transactional import pre-generates the section id so its asset blobs can be staged under the
   // final `sections/<id>/…` path before the graph transaction opens. Omitted → the DB generates the id.
   id?: string;
+  /** #1153: seksjonen dette er en kopi av. Slås opp før raden lages (`resolveCopiedFrom`); finnes den ikke, ingen kobling. */
+  copiedFromId?: string | null;
 }, tx?: ContentWriteTx) {
   // #916: door 2 of the publish gate. An explicit `draft: true` already keeps the section
   // unpublished; a language hole now does the same. `heldBackByTranslationGate` distinguishes the
@@ -120,8 +125,9 @@ export async function createSection(input: {
   const keepAsDraft = Boolean(input.draft) || heldBackByTranslationGate;
 
   const run = async (client: ContentWriteTx) => {
+    const copiedFromId = await resolveCopiedFrom(client, "SECTION", input.copiedFromId);
     const section = await client.courseSection.create({
-      data: { ...(input.id ? { id: input.id } : {}), title: input.title },
+      data: { ...(input.id ? { id: input.id } : {}), title: input.title, ...(copiedFromId ? { copiedFromId } : {}) },
     });
     const version = await client.courseSectionVersion.create({
       data: {
@@ -137,16 +143,12 @@ export async function createSection(input: {
     // #931 pkt 4: `versions` (nyeste først) må med, ellers faller `toDetail` tilbake til den aktive
     // versjonen — den gaten nettopp nektet å flytte — og svaret på en tilbakeholdt lagring viser
     // gammelt (eller tomt) innhold rett etter at forfatteren skrev en side tekst.
-    const result = keepAsDraft
-      ? await client.courseSection.findUniqueOrThrow({
-          where: { id: section.id },
-          include: { activeVersion: true, versions: { orderBy: { versionNo: "desc" }, take: 1 } },
-        })
-      : await client.courseSection.update({
-          where: { id: section.id },
-          data: { activeVersionId: version.id },
-          include: { activeVersion: true, versions: { orderBy: { versionNo: "desc" }, take: 1 } },
-        });
+    // #1140 etappe 5a: en seksjon som opprettes publisert, blir 1.0.
+    if (!keepAsDraft) await activateSectionVersion(client, section.id, version.id);
+    const result = await client.courseSection.findUniqueOrThrow({
+      where: { id: section.id },
+      include: { activeVersion: true, versions: { orderBy: { versionNo: "desc" }, take: 1 } },
+    });
     await recordAuditEvent(
       {
         entityType: auditEntityTypes.courseSection,
@@ -276,17 +278,30 @@ function assertSectionRevision(
 
 const sectionDraftInclude = { activeVersion: true, versions: { orderBy: { versionNo: "desc" as const }, take: 1 } };
 
+/**
+ * #1179: neste versjonsnummer for en seksjon som finnes. Et nummer «Forkast utkast» har slettet, brukes aldri på nytt
+ * (`discardedUpToVersionNo`). Den ENE som deler ut nummer for en seksjon som finnes (test/section-version-number-guard.test.js);
+ * nye seksjoner (`createSection`, `persistStagedSection`) starter på sitt eget.
+ */
+export async function nextSectionVersionNo(client: Pick<ContentWriteTx, "courseSection" | "courseSectionVersion">, sectionId: string) {
+  const [latest, section] = await Promise.all([
+    client.courseSectionVersion.findFirst({ where: { sectionId }, orderBy: { versionNo: "desc" }, select: { versionNo: true } }),
+    client.courseSection.findUnique({ where: { id: sectionId }, select: { discardedUpToVersionNo: true } }),
+  ]);
+  return Math.max(latest?.versionNo ?? 0, section?.discardedUpToVersionNo ?? 0) + 1;
+}
+
 /** Den ene skriveren av et seksjonsutkast. Kalleren holder innholdslåsen og har sjekket at seksjonen finnes og ikke er arkivert. */
 async function writeSectionDraft(
   client: ContentWriteTx,
   sectionId: string,
-  latestVersionNo: number | null,
+  _latestVersionNo: number | null,
   draft: { title: string; bodyMarkdown: string },
 ) {
   await client.courseSectionVersion.create({
     data: {
       sectionId,
-      versionNo: (latestVersionNo ?? 0) + 1,
+      versionNo: await nextSectionVersionNo(client, sectionId),
       title: draft.title,
       bodyMarkdown: draft.bodyMarkdown,
       publishedBy: null,
@@ -297,6 +312,57 @@ async function writeSectionDraft(
     where: { id: sectionId },
     data: { title: draft.title, updatedAt: new Date() },
     include: sectionDraftInclude,
+  });
+}
+
+/**
+ * #1179 (doc/design/PLAN_1179_FORKAST_UTKAST.md; produkteier 29.11.2026): «Forkast utkast». Sletter de upubliserte versjonene over den
+ * publiserte og setter arbeidstittelen tilbake til den publiserte versjonens. Deltakerne merker ingenting; figurene beholdes
+ * (spørsmål 1). Fanen skal ha sett det den forkaster (409 `section_changed`); avvist for en arkivert seksjon og en uten publisert
+ * versjon (`section_not_published`). Seksjonsversjoner har ingen fremmednøkler inn. Kursene får ingen ny versjon.
+ */
+export async function discardSectionDraft(sectionId: string, actorId: string | undefined, revision: SectionRevisionCheck) {
+  return runContentWrite(async (tx) => {
+    const current = await loadSectionForDraft(tx, sectionId);
+    assertSectionRevision(sectionId, { title: current.title, latestVersionNo: current.latest?.versionNo ?? null }, revision);
+    const section = await tx.courseSection.findUniqueOrThrow({
+      where: { id: sectionId },
+      select: {
+        title: true,
+        archivedAt: true,
+        discardedUpToVersionNo: true,
+        activeVersion: { select: { id: true, versionNo: true, title: true } },
+        versions: { select: { id: true, versionNo: true, publishedAt: true } },
+      },
+    });
+    if (!section.activeVersion) {
+      throw new DomainRuleError("section_not_published", "The section has no published version to go back to. Archive or delete it instead.");
+    }
+    const draft = discardableDraft(section.activeVersion, section.versions, section.archivedAt !== null);
+    if (!draft) {
+      throw new ConflictError("section_changed", "There is no unpublished draft to discard, or it has changed. Nothing was discarded; reload the section.", { sectionId });
+    }
+    await tx.courseSectionVersion.deleteMany({ where: { id: { in: draft.versionIds }, sectionId, publishedAt: null } });
+    const updated = await tx.courseSection.update({
+      where: { id: sectionId },
+      data: {
+        title: sectionVersionTitle(section.activeVersion, section.title),
+        discardedUpToVersionNo: Math.max(section.discardedUpToVersionNo ?? 0, ...draft.versionNos),
+        updatedAt: new Date(),
+      },
+      include: sectionDraftInclude,
+    });
+    await recordAuditEvent(
+      {
+        entityType: auditEntityTypes.courseSection,
+        entityId: sectionId,
+        action: auditActions.section.draftDiscarded,
+        actorId,
+        metadata: { sectionId, discardedVersionNos: draft.versionNos, keptVersionNo: draft.keepsVersionNo },
+      },
+      tx,
+    );
+    return updated;
   });
 }
 
@@ -405,7 +471,8 @@ export function listSections() {
       activeVersion: { select: { id: true, versionNo: true, publishedAt: true } },
       // #1046 steg B: nyeste versjon, så `lifecycle` kan si «published_with_draft» som for moduler.
       // #1163: og nummeret, som «Døp om» og masseoversettingen sender med (`expectedVersionNo`).
-      versions: { orderBy: { versionNo: "desc" }, take: 1, select: { id: true, versionNo: true } },
+      // #1179: `publishedAt` for `discardable` i lista.
+      versions: { orderBy: { versionNo: "desc" }, take: 1, select: { id: true, versionNo: true, publishedAt: true } },
     },
   });
 }
@@ -430,7 +497,9 @@ export async function publishSection(
   return tx ? publishSectionLocked(tx, sectionId, actorId, options) : runContentWrite((locked) => publishSectionLocked(locked, sectionId, actorId, options));
 }
 
-type PublishSectionOptions = { courseVersionHandledByCaller?: boolean; expectedVersionNo?: number };
+// #1140 etappe 5b: `versionKind` er forfatterens valg (seksjonssida, `publish-versioned`) eller kursets («Publiser» på kurset).
+// Utelatt: mindre, som før 5b (den gamle ruta, faner fra før, importen).
+type PublishSectionOptions = { courseVersionHandledByCaller?: boolean; expectedVersionNo?: number; versionKind?: SectionVersionKind };
 
 async function publishSectionLocked(
   reader: ContentWriteTx,
@@ -496,11 +565,10 @@ async function publishSectionLocked(
         data: { publishedAt: new Date(), ...(actorId ? { publishedBy: actorId } : {}) },
       });
     }
-    const section = await tx.courseSection.update({
-      where: { id: sectionId },
-      data: { activeVersionId: latest.id },
-      include: { activeVersion: true },
-    });
+    // #1140 etappe 5a/5b: versjonen blir levende og får tall, mindre eller hovedversjon. En mindre versjon går til kursene som
+    // står på linja (under); en hovedversjon når ingen kurs, for ingen står på den ennå.
+    await activateSectionVersion(tx, sectionId, latest.id, options?.versionKind ?? "minor");
+    const section = await tx.courseSection.findUniqueOrThrow({ where: { id: sectionId }, include: { activeVersion: true } });
     await recordAuditEvent(
       {
         entityType: auditEntityTypes.courseSection,
@@ -667,8 +735,10 @@ export async function restoreSectionWithCourse(
     : { activeVersionId: null, asDraft: versionId === null ? "was_unpublished" : "version_missing" };
   await tx.courseSection.update({
     where: { id: sectionId },
-    data: { archivedAt: null, archivedWithCourseId: null, activeVersionIdBeforeArchive: null, activeVersionId: result.activeVersionId },
+    data: { archivedAt: null, archivedWithCourseId: null, activeVersionIdBeforeArchive: null, activeVersionId: null },
   });
+  // #1140 etappe 5a: versjonen blir levende igjen gjennom den ene skriveren (den har tall fra før, og beholder det).
+  if (result.activeVersionId) await activateSectionVersion(tx, sectionId, result.activeVersionId);
   await recordAuditEvent(
     {
       entityType: auditEntityTypes.courseSection,

@@ -2,9 +2,11 @@ import { prisma } from "../../db/prisma.js";
 import type { ReportFilters } from "../reporting/types.js";
 import { findModuleProgress, type ModuleProgressInput } from "./moduleCredit.js";
 import { sectionAvailableWhere } from "./sectionAvailability.js";
-import { publishedSectionTitle, publishedSectionTitleSelect } from "./sectionTitle.js";
+import { publishedSectionTitle } from "./sectionTitle.js";
+import { moduleVersionText, publishedModuleTextSelect } from "../content/moduleTitle.js";
 import { countCertificateHolders, loadSectionReadRules, readCountsForCurrentVersion, type SectionSnapshot } from "./courseVersioning.js";
 import type { LearnerContentTx } from "../../db/contentLock.js";
+import { findShownSectionVersions, sectionLiveVersionSelect, type ShownSectionVersion } from "./participantSectionVersion.js";
 
 function buildSubmissionWhere(filters: Pick<ReportFilters, "dateFrom" | "dateTo" | "orgUnit"> = {}) {
   return {
@@ -54,18 +56,36 @@ type CourseRepositoryClient = Pick<
   | "platformConfig"
   | "submission"
   | "$queryRaw"
+  // Planen «bestått modul teller bare i kurs deltakeren ser» (28.11.2026): `findModuleProgress` slår opp synligheten på
+  // denne klienten.
+  | "courseEnrollment"
+  | "courseGroupAssignment"
+  | "classMember"
+  | "roleAssignment"
+  | "discussionThread"
+  | "discussionReply"
+  | "discussionSubscription"
+  // #1140 etappe 5a: hvilken versjon av en seksjon kurset viser (participantSectionVersion.ts).
+  | "courseSectionRequirement"
+  | "courseSectionVersion"
 >;
 
-// #934 skive 3: seksjon → aktiv seksjonsversjon for seksjonene kurset inneholder nå. Øyeblikksbildet en
+// #934 skive 3: seksjon → seksjonsversjonen kurset viser, for seksjonene kurset inneholder nå. Øyeblikksbildet en
 // ny hovedversjon lagrer i `CourseVersion` (courseVersioning.ts). Alle seksjoner, også arkiverte og
-// tilbakeholdte: det er hva kurset INNEHOLDER som sammenlignes, ikke hva en deltaker kan lese.
-async function findSectionVersions(client: Pick<CourseRepositoryClient, "courseItem">, courseId: string): Promise<Record<string, string | null>> {
+// tilbakeholdte (de har ingen levende versjon: `null`): det er hva kurset INNEHOLDER som sammenlignes, ikke hva en deltaker kan lese.
+// #1140 etappe 5a: versjonen KURSET viser (participantSectionVersion.ts), ikke seksjonens felles levende versjon.
+async function findSectionVersions(
+  client: Pick<CourseRepositoryClient, "courseItem" | "courseSectionRequirement" | "courseSectionVersion">,
+  courseId: string,
+): Promise<Record<string, string | null>> {
   const items = await client.courseItem.findMany({
     where: { courseId, itemType: "SECTION", sectionId: { not: null } },
-    select: { sectionId: true, section: { select: { activeVersionId: true } } },
+    select: { sectionId: true, section: { select: sectionLiveVersionSelect } },
   });
+  const sections = items.flatMap((item) => (item.section ? [item.section] : []));
+  const shown = await findShownSectionVersions(client, courseId, sections);
   const map: Record<string, string | null> = {};
-  for (const item of items) if (item.sectionId) map[item.sectionId] = item.section?.activeVersionId ?? null;
+  for (const item of items) if (item.sectionId) map[item.sectionId] = shown.get(item.sectionId)?.versionId ?? null;
   return map;
 }
 
@@ -238,11 +258,29 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
     // ikke er arkivert. Teller den ikke i ett av dem, får den nytt tidspunkt: ellers kunne en ny lesing i A, etter en ny
     // hovedversjon i B, latt B vise seksjonen som ulest. `changed` er sann når raden er ny eller fikk nytt tidspunkt; da skal
     // kursbevisene i de andre kursene sjekkes (utboksen, `recordSectionRead`).
-    async markSectionRead(locked: LearnerContentTx, userId: string, courseId: string, sectionId: string) {
-      const existing = await locked.courseSectionRead.findUnique({
-        where: { userId_courseId_sectionId: { userId, courseId, sectionId } },
-      });
-      const read = existing ?? (await locked.courseSectionRead.create({ data: { userId, courseId, sectionId } }));
+    //
+    // #1140 etappe 5a: lesingen husker versjonen kurset viste (`shown`) og hovedversjonen dens (`readMajor`; 0 når versjonen
+    // mangler tall). Raden deltakeren har for kurset og seksjonen, får versjonen når hen leser på nytt. En lesing av en NYERE
+    // hovedversjon enn raden har, blir en ny rad, og den gamle står med sitt tidspunkt.
+    // 5b: hvilke lesinger som teller, avgjøres i sectionReadCredit.ts (hovedversjonen mot kursets krav, og tidsregelen fra før
+    // 5b). Tidsregelen under gjelder bare krav stilt før 5b: en lesing som ikke oppfyller et slikt, får nytt tidspunkt.
+    async markSectionRead(locked: LearnerContentTx, userId: string, courseId: string, sectionId: string, shown: ShownSectionVersion) {
+      const readMajor = shown.versionMajor ?? 0;
+      const rows = await locked.courseSectionRead.findMany({ where: { userId, courseId, sectionId }, orderBy: { readMajor: "desc" } });
+      const newest = rows[0] ?? null;
+      // En rad uten kjent hovedversjon (fra før 5a) er en lesing av hovedversjon 1: alt før 5a var det. Leses en NYERE
+      // hovedversjon, står den raden som den er (tidspunktet er når hen leste den gamle), og den nye lesingen blir en ny rad.
+      if (newest && readMajor > Math.max(newest.readMajor, 1)) {
+        const created = await locked.courseSectionRead.create({ data: { userId, courseId, sectionId, sectionVersionId: shown.versionId, readMajor } });
+        return { read: created, changed: true };
+      }
+      const existing = newest;
+      // Raden får versjonen deltakeren leste nå. Hovedversjonen senkes aldri: en versjon uten tall (publisert av en gammel
+      // container) hører til linja raden alt står på.
+      const stamped = existing
+        ? await locked.courseSectionRead.update({ where: { id: existing.id }, data: { sectionVersionId: shown.versionId, readMajor: Math.max(existing.readMajor, readMajor) } })
+        : existing;
+      const read = stamped ?? (await locked.courseSectionRead.create({ data: { userId, courseId, sectionId, sectionVersionId: shown.versionId, readMajor } }));
       const courses = await locked.courseItem.findMany({
         where: { sectionId, itemType: "SECTION", course: { archivedAt: null } },
         select: { courseId: true },
@@ -250,7 +288,8 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
       const courseIds = [...new Set([courseId, ...courses.map((row) => row.courseId)])];
       const rules = await loadSectionReadRules(locked, courseIds);
       if (courseIds.every((id) => readCountsForCurrentVersion(rules.get(id), sectionId, read.readAt))) {
-        return { read, changed: existing === null };
+        // `changed`: raden er ny, eller den har fått en annen versjon enn den hadde. Da sjekkes kursbevisene i de andre kursene.
+        return { read, changed: existing === null || existing.sectionVersionId !== read.sectionVersionId };
       }
       const refreshed = await locked.courseSectionRead.update({ where: { id: read.id }, data: { readAt: new Date() } });
       return { read: refreshed, changed: true };
@@ -329,14 +368,15 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
             module: {
               select: {
                 id: true,
-                title: true,
+                // #1177 skive 3: tittelen deltakeren ser, fra versjonen (den aktive, ellers den nyeste publiserte).
+                ...publishedModuleTextSelect,
                 archivedAt: true,
                 activeVersionId: true,
-                activeVersion: { select: { publishedAt: true } },
+                activeVersion: { select: { publishedAt: true, title: true, description: true } },
               },
             },
             // #1163: tittelen deltakeren ser, er den publiserte versjonens — ikke arbeidstittelen.
-            section: { select: { id: true, ...publishedSectionTitleSelect } },
+            section: { select: { id: true, title: true, activeVersion: { select: { id: true, title: true, versionMajor: true } } } },
           },
         })
         .then((items) =>
@@ -370,11 +410,34 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
             // klienten gjetter det ene ut fra det andre. Seksjoner som er med er påkrevd ved
             // konstruksjon; de utilgjengelige er allerede filtrert bort.
             required: item.itemType === "SECTION" ? true : item.module?.archivedAt == null,
-            module: item.module ? { id: item.module.id, title: item.module.title } : null,
+            // #1177 skive 3: `title` er versjonens (den aktive, ellers den nyeste publiserte), ikke arbeidstittelen. Kursdetaljen bytter
+            // den med den kurset har låst (`findCourseShownModuleTexts`).
+            module: item.module
+              ? { id: item.module.id, title: moduleVersionText(item.module.activeVersion ?? item.module.versions[0] ?? null, item.module).title }
+              : null,
             // #1163: `title` er allerede den publiserte. Arbeidstittelen kommer ikke ut av deltakerdøra.
             section: item.section ? { id: item.section.id, title: publishedSectionTitle(item.section) } : null,
+            sectionLive: item.section ? { id: item.section.id, activeVersion: item.section.activeVersion ? { id: item.section.activeVersion.id, versionMajor: item.section.activeVersion.versionMajor } : null } : null,
           })),
-        );
+        )
+        .then(async (items) => {
+          // #1140 etappe 5a: tittelen er den i versjonen KURSET viser. Står kurset på de levende hovedversjonene (alltid i 5a),
+          // er det den som alt er hentet, og det koster én spørring (radene per kurs og seksjon).
+          const sections = items.flatMap((item) => (item.sectionLive ? [item.sectionLive] : []));
+          const shown = await findShownSectionVersions(client, courseId, sections);
+          const otherIds = sections.flatMap((section) => {
+            const versionId = shown.get(section.id)?.versionId;
+            return versionId && versionId !== section.activeVersion?.id ? [versionId] : [];
+          });
+          const otherTitles = otherIds.length === 0
+            ? new Map<string, string | null>()
+            : new Map((await client.courseSectionVersion.findMany({ where: { id: { in: otherIds } }, select: { id: true, title: true } })).map((row) => [row.id, row.title]));
+          return items.map(({ sectionLive, ...item }) => {
+            const versionId = sectionLive ? shown.get(sectionLive.id)?.versionId : undefined;
+            const title = versionId ? otherTitles.get(versionId) : undefined;
+            return item.section && title ? { ...item, section: { ...item.section, title } } : item;
+          });
+        });
     },
 
     /**
@@ -495,7 +558,8 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
             // bevisporten. Uten feltet kunne den ikke filtrere arkiverte moduler, og en arkivert
             // modul i et publisert kurs gjorde kravet uoppfyllelig — nøyaktig feilen #945
             // rettet i porten, som sto igjen her.
-            include: { module: { select: { id: true, title: true, archivedAt: true } } },
+            // #1177 skive 2: rapporten viser den nyeste publiserte versjonens tittel.
+            include: { module: { select: { id: true, ...publishedModuleTextSelect, archivedAt: true } } },
           },
         },
       });

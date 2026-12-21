@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { mockCommonApis } from "./admin-content-helpers.js";
+import { mockCommonApis, revealRowAction } from "./admin-content-helpers.js";
 
 // #894: omdøping i lista, og hullene som gjorde at feil språk kunne passere ubemerket.
 //
@@ -8,7 +8,8 @@ import { mockCommonApis } from "./admin-content-helpers.js";
 
 const MODULER = [
   // Skrevet på ett språk: lagret som ren streng, så `titleLocales` er tom → to hull.
-  { id: "mod-ett", title: "Risikovurdering", titleLocales: [], status: "published", courseCount: 0 },
+  // #1177 skive 3: `latestVersionNo` og `storedTitle` er det «Døp om» sender med som `expectedVersionNo`/`expectedTitle`.
+  { id: "mod-ett", title: "Risikovurdering", titleLocales: [], status: "published", courseCount: 0, latestVersionNo: 4, storedTitle: "Risikovurdering" },
   // Fullt oversatt: ingen hull.
   { id: "mod-alle", title: "Sikkerhetskultur", titleLocales: ["nb", "nn", "en-GB"], status: "published", courseCount: 0 },
   // Hull, men eid av noen andre. Ligger her fordi en samlet oversetting som tok denne ville fått
@@ -40,7 +41,7 @@ test.describe("#894 — omdøping i lista", () => {
     await expect(rad(page, "mod-laast").locator(".lang-gap")).toBeVisible();
     // ⚠️ Men bare mod-ett kan faktisk oversettes, og tallet skal si det.
     await expect(page.getByRole("button", { name: /Oversett det som mangler/ })).toHaveText("Oversett det som mangler (1)");
-    await expect(rad(page, "mod-laast").getByRole("button", { name: "Døp om" })).toHaveCount(0);
+    await expect(rad(page, "mod-laast").locator('[data-action="rename"]')).toHaveCount(0);
   });
 
   test("«Bare de som mangler språk» snevrer inn — den erstatter ikke tilstandsfilteret", async ({ page }) => {
@@ -68,7 +69,7 @@ test.describe("#894 — omdøping i lista", () => {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ module: { id: "mod-ett" } }) });
     });
 
-    await rad(page, "mod-ett").getByRole("button", { name: "Døp om" }).click();
+    await (await revealRowAction(page, rad(page, "mod-ett").locator('[data-action="rename"]'))).click();
     const felt = rad(page, "mod-ett").locator(".row-rename input");
     await expect(felt).toBeFocused();
     await expect(felt).toHaveValue("Risikovurdering");
@@ -76,6 +77,35 @@ test.describe("#894 — omdøping i lista", () => {
     await felt.press("Enter");
 
     await expect.poll(() => sendt.body?.title).toEqual({ nb: "Risikovurdering i praksis" });
+  });
+
+  test("#1177 skive 3: «Døp om» sender det raden så, og sier at navnet er lagret i utkastet", async ({ page }) => {
+    await åpneLista(page);
+    const sendt: { body: Record<string, unknown> | null } = { body: null };
+    await page.route("**/api/admin/content/modules/*/title", (route: Route) => {
+      sendt.body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ module: { id: "mod-ett" }, draft: "created" }) });
+    });
+    await (await revealRowAction(page, rad(page, "mod-ett").locator('[data-action="rename"]'))).click();
+    const felt = rad(page, "mod-ett").locator(".row-rename input");
+    await felt.fill("Risikovurdering i praksis");
+    await felt.press("Enter");
+    await expect.poll(() => sendt.body).toEqual({ title: { nb: "Risikovurdering i praksis" }, expectedVersionNo: 4, expectedTitle: "Risikovurdering" });
+    await expect(page.locator("#toastRegion")).toContainText("lagret i utkastet");
+  });
+
+  test("#1177 skive 3: lagret et annet sted (409 module_changed): forfatteren får vite det, og lista lastes på nytt", async ({ page }) => {
+    await åpneLista(page);
+    let lastet = 0;
+    page.on("request", (req) => { if (req.url().includes("/api/admin/content/modules/library")) lastet += 1; });
+    await page.route("**/api/admin/content/modules/*/title", (route: Route) =>
+      route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "module_changed", message: "x" }) }));
+    await (await revealRowAction(page, rad(page, "mod-ett").locator('[data-action="rename"]'))).click();
+    const felt = rad(page, "mod-ett").locator(".row-rename input");
+    await felt.fill("Noe annet");
+    await felt.press("Enter");
+    await expect(page.locator("#toastRegion")).toContainText("lagret et annet sted");
+    await expect.poll(() => lastet).toBeGreaterThan(0);
   });
 
   test("Escape avbryter uten å lagre", async ({ page }) => {
@@ -86,7 +116,7 @@ test.describe("#894 — omdøping i lista", () => {
       return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
     });
 
-    await rad(page, "mod-ett").getByRole("button", { name: "Døp om" }).click();
+    await (await revealRowAction(page, rad(page, "mod-ett").locator('[data-action="rename"]'))).click();
     const felt = rad(page, "mod-ett").locator(".row-rename input");
     await felt.fill("Noe annet");
     await felt.press("Escape");
@@ -282,7 +312,7 @@ test.describe("#894 — omdøping i seksjonslista", () => {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ section: { id: "sec-to" } }) });
     });
 
-    await rad(page, "sec-to").getByRole("button", { name: "Døp om" }).click();
+    await (await revealRowAction(page, rad(page, "sec-to").locator('[data-action="rename"]'))).click();
     const felt = rad(page, "sec-to").locator(".row-rename input");
     await expect(felt).toHaveValue("Avvikshåndtering");
     await felt.fill("Avvik og korrigering");
@@ -307,7 +337,7 @@ test.describe("#894 — omdøping i seksjonslista", () => {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ section: { id: "sec-ett" } }) });
     });
 
-    await rad(page, "sec-ett").getByRole("button", { name: "Døp om" }).click();
+    await (await revealRowAction(page, rad(page, "sec-ett").locator('[data-action="rename"]'))).click();
     const felt = rad(page, "sec-ett").locator(".row-rename input");
     // Feltet står med den lagrede teksten fordi lista vises på bokmål, og strengen ER bokmål.
     await expect(felt).toHaveValue("Kvalitetssikring");

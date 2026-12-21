@@ -37,6 +37,7 @@ const FILES = [
   "public/static/admin-content-sections.js",
   "public/static/admin-content-classes.js",
   "public/static/form-page.js",
+  "public/static/return-to.js",
   "public/static/list-page.js",
   "public/results.js",
   "public/cohort-status.js",

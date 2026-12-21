@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 //
 // Det vakta passer på i dag:
 //   - `content_ownership` (403) kommer fortsatt ved skriving, og ved det som forbereder en skriving eller viser
-//     personopplysninger (`pending-versions`, `publish-audience`, `/enrollments` …, #1165). Setningen sier «tilgang», som
+//     personopplysninger (`archive-preview`, `publish-audience`, `/enrollments` …, #1165). Setningen sier «tilgang», som
 //     dekker begge, og ikke «du kan bare endre», som ville vært feil der lesingen avvises.
 //   - Merket i listene er «Kun for eier» med tittelen «bare eierne kan endre» (#1046, #1165), ikke «Skrivebeskyttet». Ordene
 //     under står fortsatt utenfor merket: ett merke for alle fire listene, med ett ord.

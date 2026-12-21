@@ -238,7 +238,12 @@ async function mockSection(page: Page, nextIsSection = true) {
 }
 
 async function openSection(page: Page) {
-  await page.goto("/participant");
+  // 2.216.0: i testen som åpner seksjonen to ganger, kan sidens egen navigasjon etter forrige klikk («neste element») avbryte
+  // denne (`net::ERR_ABORTED`; rød i CI og lokalt 17.12.2026, grønn alene). Avbrutt lasting prøves én gang til.
+  await page.goto("/participant").catch(async (error: Error) => {
+    if (!/ERR_ABORTED/.test(error.message)) throw error;
+    await page.goto("/participant");
+  });
   await page.locator(".course-accordion-header").click();
   await page.locator(".course-module-row").first().click();
 }

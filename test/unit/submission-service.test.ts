@@ -18,15 +18,13 @@ vi.mock("../../src/db/prisma.js", () => ({
 // #934 skive 5a-1: låsene er SQL; her går de rett gjennom den falske transaksjonen.
 vi.mock("../../src/db/contentLock.js", () => import("../support/contentLockThroughTransaction.js"));
 
-// #1140 etappe 1: ingen kurs har låst en hovedversjon i disse testene, så versjonen er modulens aktive. Regelen selv er
+// #1140 etappe 1: deltakeren har modulen i ingen kurs i disse testene, så versjonen er modulens aktive. Regelen selv er
 // prøvd i participant-module-version-1140.test.ts og gjennom rutene i m2-participant-module-version-1140.test.ts.
 const prepareShownMajorScope = vi.fn();
 const findVersionToSubmitOn = vi.fn();
-class ShownMajorScopeOutdatedError extends Error {}
 vi.mock("../../src/modules/module/participantModuleVersion.js", () => ({
   prepareShownMajorScope,
   findVersionToSubmitOn,
-  ShownMajorScopeOutdatedError,
 }));
 
 vi.mock("../../src/modules/submission/submissionRepository.js", () => ({
@@ -67,7 +65,7 @@ describe("submission service", () => {
     resolveSubmissionResponseJson.mockReset();
     supersedeEligibleReviewsForRetake.mockReset().mockResolvedValue(0);
     supersedeEligibleAppealsForRetake.mockReset().mockResolvedValue(0);
-    prepareShownMajorScope.mockReset().mockResolvedValue(null);
+    prepareShownMajorScope.mockReset().mockResolvedValue([]);
     findVersionToSubmitOn.mockReset().mockImplementation(async (_client: unknown, _moduleId: string, active: unknown) => active);
   });
 
@@ -89,18 +87,7 @@ describe("submission service", () => {
     // Kurset modulen ble åpnet fra, følger med til regelen.
     expect(prepareShownMajorScope).toHaveBeenCalledWith({ userId: "user-1", roles: [], groupIds: ["g1"] }, "module-1", "course-1");
     // Kursene fra forberedelsen brukes både i forhåndssjekken og under låsene.
-    expect(findVersionToSubmitOn.mock.calls.filter((call) => call[3] !== null && (call[3] as string[])[0] === "course-1").length).toBeGreaterThanOrEqual(3);
-  });
-
-  it("a lock that appeared after the courses were worked out: 409 module_version_changed, nothing parsed or written", async () => {
-    getModuleWithActiveVersion.mockResolvedValue({ id: "module-1", activeVersion: { id: "module-version-1", versionMajor: 1, publishedAt: new Date() } });
-    findVersionToSubmitOn.mockRejectedValue(new ShownMajorScopeOutdatedError());
-    const { createSubmission } = await import("../../src/modules/submission/index.js");
-    await expect(
-      createSubmission({ userId: "user-1", roles: [], moduleId: "module-1", moduleVersionId: "module-version-1", locale: "nb", deliveryType: "text", responseJson: {} }),
-    ).rejects.toMatchObject({ code: "module_version_changed" });
-    expect(resolveSubmissionResponseJson).not.toHaveBeenCalled();
-    expect(submissionCreate).not.toHaveBeenCalled();
+    expect(findVersionToSubmitOn.mock.calls.filter((call) => (call[3] as string[])[0] === "course-1").length).toBeGreaterThanOrEqual(3);
   });
 
   it("rejects submission creation when no published active module version exists", async () => {

@@ -14,7 +14,7 @@ import { hideLoading, showEmpty, showLoading } from "/static/loading.js";
 import { lagLokalisertRessurs } from "/static/localized-resource.js";
 import { describeApiError } from "/static/api-error.js";
 import { resolveInitialLocale } from "/static/i18n-locale.js";
-import { createNumberFormatter, createDateTimeFormatter } from "/static/format-display.js";
+import { createNumberFormatter, createDateTimeFormatter, intlLocale } from "/static/format-display.js";
 const formatDateTime = createDateTimeFormatter(() => currentLocale, "—");
 import { localeLabels, supportedLocales, translations } from "/static/i18n/profile-translations.js";
 import { localizeCertLevel } from "/static/cert-level.js";
@@ -199,7 +199,7 @@ function headers() {
 function formatDate(value) {
   if (!value) return "—";
   try {
-    return new Intl.DateTimeFormat(currentLocale, { dateStyle: "medium" }).format(new Date(value));
+    return new Intl.DateTimeFormat(intlLocale(currentLocale), { dateStyle: "medium" }).format(new Date(value));
   } catch {
     return String(value);
   }

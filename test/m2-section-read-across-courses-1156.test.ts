@@ -215,9 +215,10 @@ describe("#1156: lest i ett kurs teller i de andre kursene med seksjonen", () =>
     const majorAt = new Date(Math.max(Date.now(), firstRead.readAt.getTime() + 1));
     await prisma.courseVersion.createMany({
       data: [
-        { courseId: B, versionMajor: 1, publishedAt: new Date(Date.now() - 86_400_000), sectionVersionsJson: JSON.stringify({ [s.id]: s.versionId, [t.id]: t.versionId }) },
+        // #1140 etappe 5b: tidsregelen gjelder krav stilt før 5b; radene merkes slik migreringen merker dem (`legacyReadRule`).
+        { courseId: B, versionMajor: 1, publishedAt: new Date(Date.now() - 86_400_000), sectionVersionsJson: JSON.stringify({ [s.id]: s.versionId, [t.id]: t.versionId }), legacyReadRule: true },
         // Etter lesingen, også om klokka skulle ha hoppet: ett mutasjonsløp så én gang lesingen telle i B her (ikke gjenskapt).
-        { courseId: B, versionMajor: 2, publishedAt: majorAt, sectionVersionsJson: JSON.stringify({ [s.id]: v2.id, [t.id]: t.versionId }) },
+        { courseId: B, versionMajor: 2, publishedAt: majorAt, sectionVersionsJson: JSON.stringify({ [s.id]: v2.id, [t.id]: t.versionId }), legacyReadRule: true },
       ],
     });
     await prisma.course.update({ where: { id: B }, data: { versionMajor: 2 } });
@@ -372,7 +373,11 @@ describe("#1156: e-post og synlighet krever aktivitet i kurset selv", () => {
   });
 });
 
-describe("#1156: «Oppdater kurs» kopierer den seneste lesingen fra alle kurs til kopien", () => {
+// #1140 etappe 4b (produkteier 2026-12-12, avgjørelse 3): lesingene kopieres ikke lenger. Før byttet importen ut en annens seksjon
+// med en kopi og kopierte den seneste lesingen fra alle kurs til kopien. Nå klones seksjonen inn i kursets UTKAST, og det deltakerne
+// har gjort i originalen, følger ikke med til klonen. Testen som sto her («lest i et annet kurs og i kurset selv følger med til
+// kopien …») er skrevet om til å måle det motsatte: ingen lesinger på klonen, og lesingene på originalen står og teller som før.
+describe("#1156 / #1140 4b: «Oppdater kurs» kopierer ingen lesinger til klonen", () => {
   const tre = (nb: string) => ({ nb, nn: nb, "en-GB": nb });
   const smo = { "x-user-id": `smo-1156-${RUN}`, "x-user-email": `smo.1156.${RUN}@x.test`, "x-user-name": "Fagansvarlig", "x-user-roles": "SUBJECT_MATTER_OWNER" };
   const adminContent = admin;
@@ -397,7 +402,7 @@ describe("#1156: «Oppdater kurs» kopierer den seneste lesingen fra alle kurs t
     return id;
   }
 
-  it("lest i et annet kurs og i kurset selv følger med til kopien, med kurset lesingen ble gjort i; en lesing i et begrenset kurs deltakeren ikke ser, gjør ikke", async () => {
+  it("lest i et annet kurs og i kurset selv: ingen lesing følger med til klonen, og lesingene på originalen står og teller i kurset som før", async () => {
     const delt = await publishedSection("delt");
     const annen = await publishedSection("annen");
     const other = await publishedCourse(adminContent, [delt, annen]);
@@ -420,19 +425,19 @@ describe("#1156: «Oppdater kurs» kopierer den seneste lesingen fra alle kurs t
     item.section.bodyMarkdown = tre("Justert av fagansvarlig.");
     const imported = await request(app).post("/api/admin/content/courses/import").set(smo).send({ payload: file, mode: "updateExisting", targetId: smoCourse });
     expect(imported.status, JSON.stringify(imported.body).slice(0, 400)).toBe(201);
-    const replaced = (imported.body.summary.replacedUnownedIds as Array<{ oldId: string; newId: string }>).find((r) => r.oldId === delt)!;
-    expect(replaced).toBeDefined();
+    const cloned = (imported.body.summary.clonedIds as Array<{ originalId: string; cloneId: string }>).find((c) => c.originalId === delt)!;
+    expect(cloned).toBeDefined();
 
-    const copies = await prisma.courseSectionRead.findMany({ where: { sectionId: replaced.newId }, select: { userId: true, courseId: true, readAt: true } });
-    const byUser = new Map(copies.map((c) => [c.userId, c]));
-    // Kopien er den samme lesingen: kurset den ble gjort i, og tidspunktet.
-    expect(byUser.get(readElsewhere.userId)).toEqual({ userId: readElsewhere.userId, courseId: other, readAt: elsewhereAt });
-    expect(byUser.get(readHere.userId)?.courseId).toBe(smoCourse);
-    expect(byUser.has(notAssigned.userId)).toBe(false);
-    expect(copies).toHaveLength(2);
-    // Kopien teller i kurset: den som leste i det andre kurset, ser kopien som lest.
-    expect(await detailReadFlags(readElsewhere, smoCourse)).toMatchObject({ [replaced.newId]: true });
-    // Den gamle seksjonen står i det andre kurset, med lesingene.
+    // Ingen lesinger på klonen.
+    expect(await prisma.courseSectionRead.count({ where: { sectionId: cloned.cloneId } })).toBe(0);
+    // Originalen har lesingene sine, urørt: samme kurs og samme tidspunkt.
     expect(await prisma.courseSectionRead.count({ where: { sectionId: delt } })).toBe(3);
+    expect((await prisma.courseSectionRead.findFirstOrThrow({ where: { userId: readElsewhere.userId, courseId: other, sectionId: delt } })).readAt).toEqual(elsewhereAt);
+    // Kurset deltakerne ser, har fortsatt originalen, og den som leste den i det andre kurset, ser den som lest. Klonen er ikke i
+    // kurset før noen publiserer utkastet.
+    const flags = await detailReadFlags(readElsewhere, smoCourse);
+    expect(flags).toMatchObject({ [delt]: true });
+    expect(flags).not.toHaveProperty(cloned.cloneId);
+    expect(await prisma.courseItem.count({ where: { sectionId: cloned.cloneId } })).toBe(0);
   });
 });

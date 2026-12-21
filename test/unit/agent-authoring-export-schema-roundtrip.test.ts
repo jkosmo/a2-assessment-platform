@@ -130,6 +130,24 @@ describe("#762 fallback export vs the REAL src schema", () => {
     expect(validateExportEnvelopeStructure(envelope).valid).toBe(true);
   });
 
+  // #1140 etappe 4b: skillet tar med hele `origin` på kurset, også det fila er laget fra. Den medfølgende sjekken skal være enig
+  // med plattformens skjema om de to feltene, så en feilformet verdi stopper i skillet og ikke ved importen.
+  it.each<[string, Record<string, unknown>, boolean]>([
+    ["kursets teller og utkastet", { contentRevision: 7, draft: { id: "utkast-1", revision: 2 } }, true],
+    ["uten utkast (`draft: null`)", { contentRevision: 0, draft: null }, true],
+    ["uten feltene (eldre eksport)", {}, true],
+    ["teller som tekst", { contentRevision: "7", draft: null }, false],
+    ["negativ teller", { contentRevision: -1, draft: null }, false],
+    ["utkast uten teller", { contentRevision: 7, draft: { id: "utkast-1" } }, false],
+    ["utkast med teller 0", { contentRevision: 7, draft: { id: "utkast-1", revision: 0 } }, false],
+    ["utkast som tekst", { contentRevision: 7, draft: "utkast-1" }, false],
+  ])("#1140 4b: kursets `origin` — %s: den medfølgende sjekken og plattformens skjema er enige", (_name, extra, ok) => {
+    const envelope = buildFallbackEnvelope(pkg, { exportedAt: "2026-07-10T21:05:15.364Z" });
+    envelope.course.course.origin = { courseId: "course-abc", ...extra };
+    expect(exportEnvelopeSchema.safeParse(envelope).success, "plattformens skjema").toBe(ok);
+    expect(validateExportEnvelopeStructure(envelope).valid, "skillets sjekk").toBe(ok);
+  });
+
   it("the real schema REJECTS the offset+microseconds exportedAt (the original incident)", () => {
     const envelope = buildFallbackEnvelope(pkg);
     envelope.exportedAt = "2026-07-10T21:01:25.216841+00:00";
