@@ -38,6 +38,7 @@ import {
 import { generationLocaleSchema, importBodySchema, normalizeImportPayload, localizedTextPatchSchema, parseRequest, clientRefSchema, agentRunIdSchema } from "../modules/adminContent/adminContentSchemas.js";
 import { publishCourseEdition } from "../modules/course/courseEditionPublish.js";
 import { countModulesBehindPerCourse, findCourseModuleMajors } from "../modules/adminContent/moduleVersioning.js";
+import { countSectionsBehindPerCourse, findCourseSectionMajors } from "../modules/course/sectionVersioning.js";
 import { courseAdminLinks } from "../modules/adminContent/adminUiLinks.js";
 import type { AppRole as AppRoleType } from "@prisma/client";
 import { hasAnyRole, ADMIN_ONLY } from "../auth/roleSets.js";
@@ -92,7 +93,7 @@ function actorOf(request: { context?: { userId?: string; roles?: AppRoleType[] }
  */
 async function newVersionsView(
   courseId: string,
-  items: ReadonlyArray<{ type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string }>,
+  items: ReadonlyArray<{ type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string; shownMajor?: number }>,
   request: Parameters<typeof actorOf>[0] & Parameters<typeof requestLocale>[0],
 ) {
   // 2.210.1: titlene lokaliseres i tjenesten, med leserens språk. Før kom de hit alt flatet ut med engelsk først, og lokaliseringen
@@ -285,7 +286,10 @@ adminCoursesRouter.get("/", async (request, response, next) => {
     const copies = copyLinksFor(courses, (c) => localizeContentText(locale, c.title) ?? c.title);
     // #1140 etappe 3c (punkt 5): merket «Ny hovedversjon» for kurs der en modul har en nyere hovedversjon enn kurset står på.
     // Bare for kurs forfatteren forvalter og som ikke er arkivert: det er de som kan ta den i bruk (raden i kursbyggeren har samme regel).
-    const behind = await countModulesBehindPerCourse(prisma, courses.filter((c) => !c.archivedAt && manageable.has(c.id)).map((c) => c.id));
+    const behindCourseIds = courses.filter((c) => !c.archivedAt && manageable.has(c.id)).map((c) => c.id);
+    const behind = await countModulesBehindPerCourse(prisma, behindCourseIds);
+    // #1140 etappe 5b: det samme for seksjoner.
+    const sectionsBehind = await countSectionsBehindPerCourse(prisma, behindCourseIds);
     const items: AdminCourseListItem[] = courses.map((c, i) => ({
       id: c.id,
       title: c.title,
@@ -308,6 +312,8 @@ adminCoursesRouter.get("/", async (request, response, next) => {
       versionMinor: c.versionMinor,
       // #1140 etappe 3c: antall moduler med en nyere hovedversjon enn kurset står på (0: ingen, eller kurset er ikke ditt/arkivert).
       newerModuleMajors: behind.get(c.id) ?? 0,
+      // #1140 etappe 5b: antall seksjoner med en nyere hovedversjon enn kurset står på.
+      newerSectionMajors: sectionsBehind.get(c.id) ?? 0,
       // #1152 skive 4b: bare på arkiverte kurs, og bare når klienten ba om det.
       ...(includeRetention && c.archivedAt ? { retention: retentionByCourse.get(c.id) ?? { unknown: true as const } } : {}),
     }));
@@ -708,6 +714,8 @@ async function describeCourseDraftItems(
   liveItems: ReadonlyArray<{ moduleId: string | null; sectionId: string | null }>,
   // #1140 etappe 3b: hovedversjonen kurset står på av hver modul nå (publisert), og den nyeste. Utelatt: ikke med i svaret.
   majors?: Map<string, { shownMajor: number | null; newestMajor: number | null }>,
+  // #1140 etappe 5b: det samme for seksjonene.
+  sectionMajors?: Map<string, { shownMajor: number | null; newestMajor: number | null }>,
 ) {
   const moduleIds = items.flatMap((item) => (item.type === "MODULE" ? [item.moduleId] : []));
   const sectionIds = items.flatMap((item) => (item.type === "SECTION" ? [item.sectionId] : []));
@@ -736,6 +744,7 @@ async function describeCourseDraftItems(
       unpublished: row != null && row.activeVersionId == null && !alreadyInCourse.has(refId),
       missing: !row,
       ...(majors && item.type === "MODULE" ? moduleMajorsView(majors.get(item.moduleId), item.shownMajor) : {}),
+      ...(sectionMajors && item.type === "SECTION" ? moduleMajorsView(sectionMajors.get(item.sectionId), item.shownMajor) : {}),
     };
   });
 }
@@ -786,6 +795,7 @@ async function courseDraftView(courseId: string, draft: CourseDraftRow, request:
     payload.items,
     await courseRepository.findAllCourseItems(courseId),
     await findCourseModuleMajors(prisma, courseId, payload.items.flatMap((item) => (item.type === "MODULE" ? [item.moduleId] : []))),
+    await findCourseSectionMajors(prisma, courseId, payload.items.flatMap((item) => (item.type === "SECTION" ? [item.sectionId] : []))),
   );
   return {
     id: draft.id,
@@ -936,6 +946,8 @@ adminCoursesRouter.get("/:courseId/items", async (request, response, next) => {
     const items = await courseRepository.findAllCourseItems(request.params.courseId);
     // #1140 etappe 3b: for hver modul hovedversjonen kurset står på, og den nyeste (raden viser «Ta i bruk»).
     const majors = await findCourseModuleMajors(prisma, request.params.courseId, items.flatMap((item) => (item.moduleId ? [item.moduleId] : [])));
+    // #1140 etappe 5b: det samme for hver seksjon.
+    const sectionMajors = await findCourseSectionMajors(prisma, request.params.courseId, items.flatMap((item) => (item.sectionId ? [item.sectionId] : [])));
     response.json({
       items: items.map((item) => ({
         id: item.id,
@@ -948,6 +960,7 @@ adminCoursesRouter.get("/:courseId/items", async (request, response, next) => {
         archivedAt:
           (item.module?.archivedAt ?? item.section?.archivedAt)?.toISOString() ?? null,
         ...(item.itemType === "MODULE" && item.moduleId ? moduleMajorsView(majors.get(item.moduleId)) : {}),
+        ...(item.itemType === "SECTION" && item.sectionId ? moduleMajorsView(sectionMajors.get(item.sectionId)) : {}),
       })),
     });
   } catch (error) {

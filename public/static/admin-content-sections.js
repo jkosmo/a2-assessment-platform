@@ -460,9 +460,13 @@ async function renderListView() {
 
 /**
  * #1163: dialogen før en seksjon publiseres, i samme mønster som kursets (#1164, `openCoursePublishDialog`): hvilke kurs som
- * får den nye teksten. Svarer `true` når forfatteren publiserer, `false` ved Avbryt, Lukk og Esc. Ingenting sendes herfra.
+ * får den nye teksten. Svarer `false` ved Avbryt, Lukk og Esc. Ingenting sendes herfra.
+ *
+ * #1140 etappe 5b: en seksjon som har vært publisert (`chooseKind`), publiseres som mindre eller hovedversjon, som en modul.
+ * Dialogen sier følgen av valget: en mindre versjon går til kursene som står på seksjonens nyeste hovedversjon; en hovedversjon
+ * endrer ingen kurs. Svaret er da `{ versionKind }`. Uten valg (første publisering) er svaret `{}`.
  */
-function openSectionPublishDialog(courses) {
+function openSectionPublishDialog(courses, { chooseKind = false } = {}) {
   const dialog = document.getElementById("sectionPublishDialog");
   const textEl = document.getElementById("sectionPublishText");
   const listEl = document.getElementById("sectionPublishCourses");
@@ -473,14 +477,40 @@ function openSectionPublishDialog(courses) {
     showToast(L("publishDialogMissing"), "error");
     return Promise.resolve(false);
   }
-  const list = Array.isArray(courses) ? courses : [];
+  const all = Array.isArray(courses) ? courses : [];
   const titleEl = document.getElementById("sectionPublishTitle");
   if (titleEl) titleEl.textContent = L("publishDialogTitle");
-  if (textEl) textEl.textContent = list.length > 0 ? tf("sections.publishDialogCourses", { count: list.length }) : L("publishDialogNoCourses");
-  if (listEl) {
-    listEl.innerHTML = list.length > 0 ? `<ul class="section-publish-courses">${list.map((c) => `<li>${escapeHtml(c.title ?? c.id)}</li>`).join("")}</ul>` : "";
-    setHidden(listEl, list.length === 0);
+  const kindEl = document.getElementById("sectionPublishKind");
+  const withChoice = Boolean(chooseKind && kindEl);
+  if (kindEl) {
+    kindEl.innerHTML = withChoice
+      ? `<fieldset class="course-version-choices"><legend class="sr-only">${escapeHtml(L("publishKindLegend"))}</legend>
+      <label class="course-version-choice"><input type="radio" name="sectionVersionKind" value="minor" checked><span><strong>${escapeHtml(L("publishKindMinor"))}</strong><br>${escapeHtml(L("publishKindMinorHint"))}</span></label>
+      <label class="course-version-choice"><input type="radio" name="sectionVersionKind" value="major"><span><strong>${escapeHtml(L("publishKindMajor"))}</strong><br>${escapeHtml(L("publishKindMajorHint"))}</span></label>
+    </fieldset>`
+      : "";
+    setHidden(kindEl, !withChoice);
   }
+  const selectedKind = () => (dialog.querySelector('input[name="sectionVersionKind"]:checked')?.value === "major" ? "major" : "minor");
+  // Følgen av valget. Mindre: kursene på seksjonens nyeste hovedversjon får teksten (kurs på en eldre står urørt). Hoved: ingen kurs.
+  const renderConsequence = () => {
+    const major = withChoice && selectedKind() === "major";
+    const list = withChoice ? all.filter((c) => !c.olderMajor) : all;
+    if (textEl) {
+      textEl.textContent = major
+        ? (all.length > 0 ? L("publishKindMajorCourses") : L("publishDialogNoCourses"))
+        : list.length > 0
+          ? tf("sections.publishDialogCourses", { count: list.length })
+          : (all.length > 0 ? L("publishKindMinorNoCourses") : L("publishDialogNoCourses"));
+    }
+    if (listEl) {
+      const shown = major ? [] : list;
+      listEl.innerHTML = shown.length > 0 ? `<ul class="section-publish-courses">${shown.map((c) => `<li>${escapeHtml(c.title ?? c.id)}</li>`).join("")}</ul>` : "";
+      setHidden(listEl, shown.length === 0);
+    }
+  };
+  renderConsequence();
+  const onKindChange = (event) => { if (event.target?.name === "sectionVersionKind") renderConsequence(); };
   confirmBtn.textContent = L("publishDialogConfirm");
   cancelBtn.textContent = t("ui.action.cancel");
   return new Promise((resolve) => {
@@ -491,10 +521,13 @@ function openSectionPublishDialog(courses) {
       confirmBtn.removeEventListener("click", onConfirm);
       cancelBtn.removeEventListener("click", onCancel);
       dialog.removeEventListener("close", onClose);
+      dialog.removeEventListener("change", onKindChange);
       if (dialog.open) dialog.close();
       resolve(value);
     };
-    const onConfirm = () => finish(true);
+    // Valget leses FØR dialogen lukkes.
+    const onConfirm = () => finish(withChoice ? { versionKind: selectedKind() } : {});
+    dialog.addEventListener("change", onKindChange);
     const onCancel = () => finish(false);
     const onClose = () => finish(false);
     confirmBtn.addEventListener("click", onConfirm);
@@ -506,6 +539,17 @@ function openSectionPublishDialog(courses) {
   });
 }
 
+
+/**
+ * #1140 etappe 5b: adressen og innholdet for en publisering. Med et valg (`versionKind`) går den til `publish-versioned`; uten
+ * (første publisering, ingen spørsmål) til den gamle ruta, som publiserer en mindre versjon.
+ */
+function sectionPublishUrl(sectionId, versionKind) {
+  return `/api/admin/content/sections/${encodeURIComponent(sectionId)}/${versionKind ? "publish-versioned" : "publish"}`;
+}
+function sectionPublishBody(versionNo, versionKind) {
+  return { ...(versionNo != null ? { expectedVersionNo: versionNo } : {}), ...(versionKind ? { versionKind } : {}) };
+}
 
 /**
  * #1163: publiseringens feil — porten (422) med felt og språk, ellers den felles kodetabellen (også 409 `section_changed`).
@@ -530,7 +574,7 @@ function publishErrorToast(err, fill) {
  *
  * Svarer `{ outcome: "published" | "partial" | "noSource" | "nothing", section? }`; feil fra tjeneren kastes videre.
  */
-async function fillMissingThenPublish({ sectionId, issues, expectedVersionNo, expectedTitle, preferredLocale }) {
+async function fillMissingThenPublish({ sectionId, issues, expectedVersionNo, expectedTitle, preferredLocale, versionKind }) {
   return runWithWorkDialog(L("fillingGaps"), async () => {
     const data = await apiFetch(`/api/admin/content/sections/${encodeURIComponent(sectionId)}`, getHeaders);
     // Tjenerens lesing: en ren streng (fra før språkkartene) er bokmål, som porten regner den.
@@ -575,9 +619,9 @@ async function fillMissingThenPublish({ sectionId, issues, expectedVersionNo, ex
     });
     // QA 2.167.0: porten ser ikke på figurene, så en figur som ikke ble oversatt, ville gått ut på kildespråket.
     if (stillMissing || saved.figureTranslation?.failed > 0) return { outcome: "partial", section: saved.section };
-    const published = await apiFetch(`/api/admin/content/sections/${encodeURIComponent(sectionId)}/publish`, getHeaders, {
+    const published = await apiFetch(sectionPublishUrl(sectionId, versionKind), getHeaders, {
       method: "POST",
-      body: JSON.stringify({ expectedVersionNo: saved.section.versionNo }),
+      body: JSON.stringify(sectionPublishBody(saved.section.versionNo, versionKind)),
     });
     return { outcome: "published", section: published.section };
   });
@@ -595,11 +639,13 @@ function reportFillOutcome(result) {
 /** #1163: «Publiser» og «Publiser ny versjon» i lista: dialogen, så publiseringen av versjonen raden viste. */
 async function publishFromList(item, toastKey) {
   if (!item) return;
-  if (!(await openSectionPublishDialog(item.courses))) return;
+  const answer = await openSectionPublishDialog(item.courses, { chooseKind: Boolean(item.activeVersionId) });
+  if (!answer) return;
+  const versionKind = answer.versionKind;
   try {
-    await apiFetch(`/api/admin/content/sections/${encodeURIComponent(item.id)}/publish`, getHeaders, {
+    await apiFetch(sectionPublishUrl(item.id, versionKind), getHeaders, {
       method: "POST",
-      body: JSON.stringify(item.latestVersionNo != null ? { expectedVersionNo: item.latestVersionNo } : {}),
+      body: JSON.stringify(sectionPublishBody(item.latestVersionNo, versionKind)),
     });
     showToast(L(toastKey));
     renderListView();
@@ -612,6 +658,7 @@ async function publishFromList(item, toastKey) {
           expectedVersionNo: item.latestVersionNo,
           expectedTitle: typeof item.title === "string" ? item.title : "",
           preferredLocale: currentLocale,
+          versionKind,
         }));
       } catch (fillErr) {
         apiErrorToast(fillErr);
@@ -1348,12 +1395,16 @@ async function toggleSectionLifecycle(action, btn) {
   // #1154: svaret legges i seksjonen handlingen ble startet i. Hodet tegnes fra den som vises nå.
   const session = editing;
   // #1163: publiseringen spør først, som kursets: hvilke kurs som får den nye teksten. Avbryt sender ingenting.
-  if (action === "publish" && !(await openSectionPublishDialog(session.courses))) return;
+  const answer = action === "publish" ? await openSectionPublishDialog(session.courses, { chooseKind: Boolean(session.activeVersionId) }) : {};
+  if (!answer) return;
+  const versionKind = answer.versionKind;
   btn.disabled = true;
   try {
     // #1163: versjonen forfatteren så. Har noen lagret en nyere mens dialogen sto åpen, svarer tjeneren 409 og publiserer ingenting.
-    const body = action === "publish" && session.versionNo != null ? JSON.stringify({ expectedVersionNo: session.versionNo }) : undefined;
-    const data = await apiFetch(`/api/admin/content/sections/${encodeURIComponent(session.id)}/${action}`, getHeaders, { method: "POST", ...(body ? { body } : {}) });
+    // #1140 etappe 5b: med et valg (mindre eller hovedversjon) går publiseringen til `publish-versioned`.
+    const body = action === "publish" ? JSON.stringify(sectionPublishBody(session.versionNo, versionKind)) : undefined;
+    const url = action === "publish" ? sectionPublishUrl(session.id, versionKind) : `/api/admin/content/sections/${encodeURIComponent(session.id)}/${action}`;
+    const data = await apiFetch(url, getHeaders, { method: "POST", ...(body ? { body } : {}) });
     const hadNewVersion = action === "publish" && session.hasUnpublishedChanges && Boolean(session.activeVersionId);
     session.activeVersionId = data.section?.activeVersionId ?? null;
     session.hasUnpublishedChanges = Boolean(data.section?.hasUnpublishedChanges);
@@ -1377,6 +1428,7 @@ async function toggleSectionLifecycle(action, btn) {
           expectedVersionNo: session.versionNo,
           expectedTitle: session.loadedTitle ?? "",
           preferredLocale: session.editLocale,
+          versionKind,
         }));
       } catch (fillErr) {
         apiErrorToast(fillErr);

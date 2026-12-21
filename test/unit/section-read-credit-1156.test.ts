@@ -176,6 +176,8 @@ function fakeClient(input: {
       },
     },
     courseVersion: { findMany: async () => [] },
+    // #1140 etappe 5b: kravet per kurs og seksjon. Ingen rader: kravet er 1.
+    courseSectionRequirement: { findMany: async () => [] },
     courseEnrollment: {
       findMany: async ({ where }: { where: { courseId: { in: string[] }; userId: { in: string[] } } }) => {
         count("courseEnrollment");

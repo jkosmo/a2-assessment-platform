@@ -261,6 +261,8 @@ const sectionRows: Row[] = [
   { route: "PUT /:sectionId", call: () => other.put(S(sectionId), { title: L("Kapret"), bodyMarkdown: L("Kapret."), expectedVersionNo: 1 }) },
   { route: "POST /:sectionId/assets", call: () => other.post(S(sectionId, "/assets")) },
   { route: "POST /:sectionId/publish", call: () => other.post(S(sectionId, "/publish")) },
+  // #1140 etappe 5b: mindre eller hovedversjon.
+  { route: "POST /:sectionId/publish-versioned", call: () => other.post(S(sectionId, "/publish-versioned"), { versionKind: "minor" }) },
   { route: "POST /:sectionId/unpublish", call: () => other.post(S(sectionId, "/unpublish")) },
   { route: "POST /:sectionId/archive", call: () => other.post(S(sectionId, "/archive")) },
   { route: "POST /:sectionId/restore", call: () => other.post(S(sectionId, "/restore")) },

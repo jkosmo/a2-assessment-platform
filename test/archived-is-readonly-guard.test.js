@@ -173,7 +173,7 @@ const EXPECTED = new Map([
   ...each(by(`${CD}#claimCourseEditionForPublish`), [`${CD}#deletePublishedCourseDraft courseDraft.delete`, 1]),
   ...each(unntak("«Forkast utkast»: veien ut for et utkast, også på et arkivert kurs (courseDraft.ts)"), [`${CD}#discardCourseDraft courseDraft.delete`, 1]),
   ...each(unntak(`${ARKIVERING}: kursets utkast forkastes når kurset arkiveres`), [`${CD}#discardCourseDraftOnArchive courseDraft.delete`, 1]),
-  ...each(unntak(VERSJONENE_A), [`${CV}#applyCourseVersionChange course.update`, 2], [`${CV}#applyCourseVersionChange courseVersion.create`, 1], [`${CV}#applyCourseVersionChange courseVersion.upsert`, 1]),
+  ...each(unntak(VERSJONENE_A), [`${CV}#applyCourseVersionChange course.update`, 2], [`${CV}#applyCourseVersionChange courseVersion.create`, 2], [`${CV}#applyCourseVersionChange courseVersion.update`, 1]),
   ...each(unntak(ARKIVERING), [`${ARK}#archiveCourse course.update`, 1]),
   ...each(unntak(GJENOPPRETTING), [`${ARK}#restoreCourse course.update`, 1]),
   ...each(unntak("merkene fra kursarkiveringen nullstilles ved gjenoppretting og sletting av kurset; elementene forblir arkivert"), [`${ARK}#clearArchiveMarksForCourse courseSection.updateMany`, 1], [`${ARK}#clearArchiveMarksForCourse module.updateMany`, 1]),

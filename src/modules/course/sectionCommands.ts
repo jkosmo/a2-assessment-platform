@@ -18,7 +18,7 @@ import {
 } from "./contentLifecycle.js";
 import { firstDeleteBlock, type DeleteCheck } from "../content/deleteCheck.js";
 import { applyMinorVersionToCoursesContaining, sameLocalizedText } from "./courseVersioning.js";
-import { activateSectionVersion } from "./sectionVersioning.js";
+import { activateSectionVersion, type SectionVersionKind } from "./sectionVersioning.js";
 import { randomUUID } from "node:crypto";
 import {
   stageSectionAssets,
@@ -497,7 +497,9 @@ export async function publishSection(
   return tx ? publishSectionLocked(tx, sectionId, actorId, options) : runContentWrite((locked) => publishSectionLocked(locked, sectionId, actorId, options));
 }
 
-type PublishSectionOptions = { courseVersionHandledByCaller?: boolean; expectedVersionNo?: number };
+// #1140 etappe 5b: `versionKind` er forfatterens valg (seksjonssida, `publish-versioned`) eller kursets («Publiser» på kurset).
+// Utelatt: mindre, som før 5b (den gamle ruta, faner fra før, importen).
+type PublishSectionOptions = { courseVersionHandledByCaller?: boolean; expectedVersionNo?: number; versionKind?: SectionVersionKind };
 
 async function publishSectionLocked(
   reader: ContentWriteTx,
@@ -563,8 +565,9 @@ async function publishSectionLocked(
         data: { publishedAt: new Date(), ...(actorId ? { publishedBy: actorId } : {}) },
       });
     }
-    // #1140 etappe 5a: versjonen blir levende og får tall (mindre versjon; valget mindre eller hoved kommer i 5b).
-    await activateSectionVersion(tx, sectionId, latest.id);
+    // #1140 etappe 5a/5b: versjonen blir levende og får tall, mindre eller hovedversjon. En mindre versjon går til kursene som
+    // står på linja (under); en hovedversjon når ingen kurs, for ingen står på den ennå.
+    await activateSectionVersion(tx, sectionId, latest.id, options?.versionKind ?? "minor");
     const section = await tx.courseSection.findUniqueOrThrow({ where: { id: sectionId }, include: { activeVersion: true } });
     await recordAuditEvent(
       {

@@ -49,7 +49,8 @@ function sources(partial: Partial<ActivitySources>): ActivitySources {
   return { reads: [], submissions: [], completions: [], ...partial };
 }
 
-const read = (sectionId: string, iso: string, courseId = "c1") => ({ userId: "u", courseId, sectionId, readAt: new Date(iso) });
+// #1140 etappe 5c: `sectionVersionId` er versjonen som ble lest; tom for lesinger fra før 5a (da gjelder tidspunktet, som før).
+const read = (sectionId: string, iso: string, courseId = "c1", sectionVersionId: string | null = null) => ({ userId: "u", courseId, sectionId, readAt: new Date(iso), sectionVersionId });
 const decided = (moduleId: string, submittedIso: string, decisions: Array<[boolean, string, number]>, status: "COMPLETED" | "SUPERSEDED" | "UNDER_REVIEW" = "COMPLETED") => ({
   userId: "u",
   moduleId,

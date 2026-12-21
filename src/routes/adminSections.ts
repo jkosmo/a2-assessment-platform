@@ -23,6 +23,7 @@ import {
   MAX_ASSET_BYTES,
 } from "../modules/course/index.js";
 import { findActiveCoursesForSections, findActiveUsesOfItems } from "../modules/course/contentLifecycle.js";
+import { findCoursesOnOlderSectionLine } from "../modules/course/sectionVersioning.js";
 import { prisma } from "../db/prisma.js";
 import { requestLocale } from "../i18n/requestLocale.js";
 import { sectionVersionTitle } from "../modules/course/sectionTitle.js";
@@ -399,6 +400,8 @@ adminSectionsRouter.get("/", async (request, response, next) => {
     const sections = await listSections();
     // #705-UX(G): «Brukt i kurs»-kolonne med popover (likt modul-biblioteket). #1149: bare aktive kurs.
     const coursesBySection = await findActiveCoursesForSections(sections.map((s) => s.id));
+    // #1140 etappe 5b: kursene som står på en eldre hovedversjon av seksjonen; en mindre versjon går ikke til dem.
+    const olderLine = await findCoursesOnOlderSectionLine(prisma, sections.map((s) => s.id));
     // #1152 skive 4b: «slettes <dato>» eller «beholdes» med grunnen, bare for de arkiverte (content/archivedRetention.ts).
     // 4b-2: bare når klienten ber om det (`?includeRetention=1`, filteret «Arkiverte»).
     const includeRetention = retentionRequested(request.query.includeRetention);
@@ -419,7 +422,7 @@ adminSectionsRouter.get("/", async (request, response, next) => {
     const copies = copyLinksFor(sections, (s) => localizeContentText(listLocale, s.title) ?? s.title);
     response.json({
       sections: sections.map((s) => {
-        const courses = coursesBySection.get(s.id) ?? [];
+        const courses = (coursesBySection.get(s.id) ?? []).map((course) => ({ ...course, olderMajor: olderLine.get(s.id)?.has(course.id) ?? false }));
         return {
           id: s.id,
           title: s.title,
@@ -537,7 +540,9 @@ adminSectionsRouter.get("/:sectionId", async (request, response, next) => {
       roles: request.context?.roles ?? [],
     });
     // #1163: publiseringsdialogen sier hvilke kurs som får den nye teksten — de aktive kursene seksjonen står i (som lista).
-    const courses = (await findActiveCoursesForSections([section.id])).get(section.id) ?? [];
+    const olderLine = (await findCoursesOnOlderSectionLine(prisma, [section.id])).get(section.id);
+    // #1140 etappe 5b: `olderMajor` på kurs som står på en eldre hovedversjon; en mindre versjon går ikke til dem.
+    const courses = ((await findActiveCoursesForSections([section.id])).get(section.id) ?? []).map((course) => ({ ...course, olderMajor: olderLine?.has(course.id) ?? false }));
     // #1153: opphavet og kopiene, for seksjonens hode.
     const copyDetail = await findCopyDetail(prisma, "SECTION", section.id, (stored) => localizeContentText(requestLocale(request), stored) ?? stored);
     response.json({ section: { ...toDetail(section), canManage: manageable.has(section.id), courses, ...copyDetail } });
@@ -653,6 +658,35 @@ adminSectionsRouter.post("/:sectionId/publish", requireContentOwnership("SECTION
         message: error.message,
         issues: details?.issues ?? [],
       });
+      return;
+    }
+    next(error);
+  }
+});
+
+// #1140 etappe 5b: publiser som mindre eller hovedversjon. Egen rute, ikke et felt på den gamle: en ny fane mot en container fra
+// før 5b får 404 her, i stedet for at valget «hovedversjon» stille blir en mindre versjon til alle kurs.
+const publishVersionedSchema = z.object({
+  versionKind: z.enum(["minor", "major"]),
+  expectedVersionNo: z.number().int().min(1).optional(),
+});
+adminSectionsRouter.post("/:sectionId/publish-versioned", requireContentOwnership("SECTION", "sectionId"), async (request, response, next) => {
+  const parsed = publishVersionedSchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({ error: "validation_error", issues: parsed.error.issues });
+    return;
+  }
+  try {
+    const section = await publishSection(request.params.sectionId, request.context?.userId, undefined, {
+      expectedVersionNo: parsed.data.expectedVersionNo,
+      versionKind: parsed.data.versionKind,
+    });
+    response.json({ section: toDetail(section) });
+  } catch (error) {
+    // Samme form som `POST …/publish` når oversettelsesporten stopper.
+    if (error instanceof AppError && error.code === "publish_blocked_by_validation") {
+      const details = error.details as { issues?: unknown } | undefined;
+      response.status(error.httpStatus).json({ error: error.code, message: error.message, issues: details?.issues ?? [] });
       return;
     }
     next(error);

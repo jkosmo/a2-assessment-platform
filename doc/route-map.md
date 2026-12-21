@@ -69,6 +69,11 @@ count of all courses that lose the theme, archived ones separately. No new page.
 `POST /api/admin/content/modules/:moduleId/module-versions/:moduleVersionId/publish-versioned` and
 `POST /api/admin/content/courses/:courseId/publish-pending-versioned` (removed in 2.211.0, #1140 3d). See `doc/API_REFERENCE.md`.
 
+**#1140 etappe 5b — sections follow modules (2.219.0).** No new page. The section publish dialog asks minor or major version
+(`admin-content-sections.html`, `#sectionPublishKind`), and the course builder shows «Ta i bruk» on section rows. New route:
+`POST /api/admin/content/sections/:sectionId/publish-versioned`. Section items in `GET/PUT …/courses/:courseId/items` and
+`…/draft` carry `shownMajor`. See `doc/API_REFERENCE.md` and `doc/COURSE_DRAFTS_GUIDE.md`.
+
 **#896 S5 — version history.** **Innstillinger** lists the module's saved versions with a
 «Gjenopprett» action on each one that is not currently loaded. Restoring copies that version
 forward as a new **draft** — history is append-only — and the workspace switches to **Rediger** so

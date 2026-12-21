@@ -204,7 +204,8 @@ export async function getMyStats(userId: string, locale: SupportedLocale, now = 
     sectionIds.length === 0
       ? Promise.resolve([])
       : prisma.courseSectionVersion.findMany({
-          where: { sectionId: { in: sectionIds }, publishedAt: { not: null } },
+          // #1140 etappe 5c: også versjoner med tall uten dato (eldre rader), så versjonen en lesing peker på, finnes her.
+          where: { sectionId: { in: sectionIds }, OR: [{ publishedAt: { not: null } }, { versionMajor: { not: null } }] },
           orderBy: { publishedAt: "asc" },
           select: { id: true, sectionId: true, publishedAt: true, bodyMarkdown: true },
         }),
@@ -223,12 +224,14 @@ export async function getMyStats(userId: string, locale: SupportedLocale, now = 
     versionsBySection.set(version.sectionId, list);
   }
   const wordsByVersion = new Map<string, number>();
-  const wordsForRead = ({ sectionId, readAt }: { sectionId: string; readAt: Date }) => {
+  const wordsForRead = ({ sectionId, readAt, sectionVersionId }: { sectionId: string; readAt: Date; sectionVersionId?: string | null }) => {
     const list = versionsBySection.get(sectionId) ?? [];
-    // Versjonen som gjaldt da brukeren leste: den siste publisert før lesingen. En lesing fra før
-    // første publiserte versjon (importerte lesinger) får den første.
+    // #1140 etappe 5c: versjonen lesingen husker. Uten (lesinger fra før 5a): versjonen som gjaldt da brukeren leste, den siste
+    // publisert før lesingen. En lesing fra før første publiserte versjon (importerte lesinger) får den første.
     let chosen = list[0];
-    for (const version of list) if (version.publishedAt && version.publishedAt <= readAt) chosen = version;
+    const remembered = sectionVersionId ? list.find((version) => version.id === sectionVersionId) : undefined;
+    if (remembered) chosen = remembered;
+    else for (const version of list) if (version.publishedAt && version.publishedAt <= readAt) chosen = version;
     if (!chosen) return 0;
     let words = wordsByVersion.get(chosen.id);
     if (words === undefined) {

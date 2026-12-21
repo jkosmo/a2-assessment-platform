@@ -195,7 +195,8 @@ describe("#1140 etappe 2: lagre, hente og forkaste utkastet", () => {
     expect(draft.course.discussionsEnabled).toBe(published.discussionsEnabled);
     expect(draft.course.themeIds).toEqual([]);
     expect(draft.items).toEqual([
-      { type: "SECTION", sortOrder: 0, moduleId: null, sectionId: c.sectionId, title: JSON.stringify(L(c.sectionTitle)), discussionsEnabled: true, archivedAt: null, unpublished: false, missing: false, publishesWithCourse: false, notReady: false },
+      // #1140 etappe 5b: seksjonselementet har også `liveShownMajor`, `shownMajor` og `newestMajor` (verdiene: m2-section-majors-1140-e5b).
+      expect.objectContaining({ type: "SECTION", sortOrder: 0, moduleId: null, sectionId: c.sectionId, title: JSON.stringify(L(c.sectionTitle)), discussionsEnabled: true, archivedAt: null, unpublished: false, missing: false, publishesWithCourse: false, notReady: false }),
       // #1140 etappe 3b: modulens hovedversjoner (kurset står på, utkastet ber om, og den nyeste). Fiksturens modul har ingen
       // nummererte versjoner, og kurset har ingen lås.
       { type: "MODULE", sortOrder: 1, moduleId: c.moduleId, sectionId: null, title: JSON.stringify(L(c.moduleTitle)), discussionsEnabled: false, archivedAt: null, unpublished: false, missing: false, liveShownMajor: null, shownMajor: null, newestMajor: null, publishesWithCourse: false, notReady: false },

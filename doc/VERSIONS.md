@@ -2,6 +2,73 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.219.0 - 2026-12-21
+
+**#1140 etappe 5b og 5c: seksjoner følger modulene. Et kurs står på en hovedversjon av hver seksjon.** Plan:
+`doc/design/PLAN_1140_E5.md` («Slik ble 5b» og «Slik ble 5c»); avgjørelsene: `doc/DECISIONS.md`, «Seksjoner følger modulene».
+Forutsetter at 2.218.0 (5a) er ute først. Med dette er etappe 5, og #1140, ferdig bygget.
+
+- **En seksjon publiseres som mindre eller hovedversjon.** Dialogen på seksjonssida spør (for en seksjon som har vært publisert) og
+  sier følgen. **Mindre:** går til kursene som står på seksjonens nyeste hovedversjon, med en mindre kursversjon, som før.
+  **Hovedversjon:** ingen kurs endres. Ny rute `POST /api/admin/content/sections/:sectionId/publish-versioned`
+  (`{ versionKind, expectedVersionNo? }`); den gamle `…/publish` står og gir en mindre versjon. En versjon som alt har vært ute, kan
+  ikke bli hovedversjon (`409 section_version_number_fixed`).
+- **«Ta i bruk» i kursbyggeren gjelder seksjoner også:** raden sier «Ny hovedversjon tilgjengelig (v2)», og `shownMajor` på
+  seksjonselementet går samme vei som for moduler (kursskjemaet, `PUT …/items`, utkastet). Bare opp, og ikke høyere enn den nyeste
+  publiserte (`400 course_item_major_invalid`). Merket «Ny hovedversjon» i kurslista teller seksjoner (`newerSectionMajors`).
+  Ingen e-post til kurseierne (produkteier 20.12).
+- **Kursets «Publiser»:** et seksjonsutkast går bare ut med kurset når kurset står på seksjonens nyeste hovedversjon (ellers
+  `older_line` i dialogen, som for moduler). Seksjonen blir hovedversjon når kurset får hovedversjon, og kurset tar den da i bruk;
+  ellers mindre, og de andre kursene på linja får den.
+- **Hvilke lesinger som teller (regelen er byttet):** hovedversjonen som ble lest, mot kursets krav
+  (`CourseSectionRequirement.minSectionMajor`). Kravet heves bare når kurset får hovedversjon og har tatt en ny hovedversjon av
+  seksjonen i bruk, og senkes aldri. En lesing av en nyere hovedversjon teller i et kurs med lavere krav. Hver lesing vurderes for
+  seg, så en lesing som teller, ikke skygges av en senere som ikke gjør det.
+- **⚠️ Endret for forfattere:** en rettelse (mindre versjon) av en seksjon krever ikke lenger ny lesing når kurset får
+  hovedversjon. Den som vil at deltakerne leser på nytt, publiserer seksjonen som hovedversjon og tar den i bruk i kurset.
+- **Krav om ny lesing fra før 5b står.** Migreringen `20261221090000_section_majors_e5b` merker `CourseVersion`-radene som finnes
+  (`legacyReadRule`); tidsregelen leser bare dem, og en senere hovedversjon fjerner ikke lenger et krav som ikke er oppfylt (før
+  2.219.0 gjorde den det når seksjonen var uendret). Migreringen fyller også radene per kurs og seksjon en gang til.
+- **5c, kursfila:** et kurs som står på en eldre hovedversjon av en seksjon, eksporteres med versjonen kurset viser (ikke den
+  nyeste, og ikke utkastet over den). Importen «Oppdater dette kurset» sammenligner med samme versjon, så fila ikke regnes som
+  utdatert. En egen seksjon fila har endret på en eldre linje, avvises: `400 import_section_older_line` (ta i bruk den nyeste,
+  eksporter på nytt). «Ta i bruk» på en seksjon i utkastet følger med gjennom importen. Én regel for begge:
+  `courseSectionExportVersions.ts`.
+- **5c, figurer:** en lagring av et utkast skriver ikke nye språk eller oppsett på en figur som en versjon deltakere kan se,
+  bruker. Før: bare den levende versjonen. Nå: alle versjoner som har vært ute (et kurs kan stå på en eldre hovedversjon).
+- **5c, rapporter:** «Min statistikk» teller ordene i versjonen som ble lest (lesinger fra før 5a har ingen versjon og behandles
+  som før). Aktivitetsrapporten viser seksjonens nyeste publiserte tittel, som før og som for moduler (#1177, avgjørelse 1).
+  Jeg bygde først «tittelen på versjonen som ble lest» der; en eldre test (#1163) viste at det brøt avgjørelsen, og det er tatt ut.
+- **Tester:** `test/m2-section-majors-1140-e5b.test.ts` (11) og `…-e5c.test.ts` (6), gjennom rutene; nettlesertester for dialogen
+  (også 390 og 360 px), «Ta i bruk» på en seksjonsrad og merket. Åtte eldre nettlesertester og fem eldre integrasjonstester
+  følger den nye ruta og den nye regelen (fiksturer med kursversjonsrader fra «før 5b» er merket `legacyReadRule`).
+- **Mutasjoner:** 28 for 5b og 12 for 5c og rettingene; se tallet i «QA-porten» under. Én overlevde i første runde (testen for
+  den fryste tidsregelen så ikke at den gamle raden ble skrevet over), og testen er skjerpet.
+- **QA-porten, første runde på 5b: NO-GO.** (1) og (2): eksport/import og figurene manglet (5c var ikke bygget; planen sier at 5b
+  og 5c går ut sammen). Bygget. (3) En lesing fra før 5a ble skrevet over når deltakeren leste en nyere hovedversjon, så det
+  gamle tidspunktet gikk tapt og de andre kursene ikke ble sjekket for kursbevis. Rettet: den gamle raden står, den nye lesingen
+  blir en ny rad, og en rad som får en annen versjon, utløser sjekken. Mindre funn rettet: e-posten om ny hovedversjon telte
+  ikke seksjonen som ble hovedversjon med kurset; `route-map.md` og `shownMajor` for seksjoner i API-referansen.
+  **Rotårsak (3):** i 5a skrev jeg «ny rad bare når raden har en KJENT lavere hovedversjon», og tenkte ikke på at en rad uten
+  kjent hovedversjon er en lesing av hovedversjon 1. Testen min for ny rad startet med en rad som alt hadde hovedversjon 1
+  (pre-flight 4: fiksturen dekket ikke tilstanden alle eksisterende rader har).
+- **Kjente mangler:** (a) En seksjon som er avpublisert og publiseres igjen, får ikke spørsmålet om mindre eller hovedversjon
+  (dialogen ser bare om den er publisert nå); den blir en mindre versjon. (b) En container fra 5a som lager en kursversjon i
+  minuttene utrullingen varer, får raden uten `legacyReadRule`; et krav om ny lesing stilt akkurat da, gjelder ikke.
+  (c) «Min statistikk» sin bruk av versjonen på lesingen er ikke dekket av en egen test (regelen i minnet er, databaseveien ikke).
+  (d) En seksjon som legges inn i et kurs med et krav om ny lesing fra før 5b: en lesing gjort i et annet kurs før kursets siste
+  hovedversjon fra før 5b, teller ikke der. Før 5b gikk det over ved neste hovedversjon; nå må seksjonen leses én gang til.
+  (e) En 5a-container som lager en hovedversjon av et kurs i minuttene utrullingen varer, skriver også over raden tidsregelen er
+  fryst på. (f) Ikke egne tester: import som NYTT kurs fra fila til et kurs på eldre linje (eksporten er testet, og importen
+  bruker bare filas innhold), og arkivert kurs sammen med en ny hovedversjon av en seksjon.
+- **Andre runde: Codex nådde forbruksgrensen**, så en uavhengig Claude-agent gjorde gjennomlesingen med samme oppdrag og samme
+  regel for hva som stopper. **GO**, ingen stoppende funn; de tre fra første runde er bekreftet rettet. To unøyaktige kommentarer
+  og en setning i planen (en engangsjobb som ikke ble bygget) er rettet.
+- **Fullrunden:** bygg, enhet (3668), DOM (108) og nettlesertester (1481) grønne. Integrasjon: 1711 av 1712; den ene
+  (`m2-learner-lock-934-5a1`, en tidsgrense på 2500 ms som ble 2577 under parallell last) er grønn tre av tre alene og ført som
+  ustabil.
+- **Tilbakerulling:** til 2.218.0 så lenge ingen seksjon har hovedversjon 2; ellers rettes det framover.
+
 ## 2.218.0 - 2026-12-20
 
 **#1140 etappe 5a: seksjonsversjoner får tall, kurset får en rad per seksjon, og lesingen husker versjonen.** Plan:

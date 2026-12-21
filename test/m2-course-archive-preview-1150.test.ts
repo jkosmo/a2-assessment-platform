@@ -462,8 +462,9 @@ describe("#1150: deltakere midt i kurset telles som «Mine kurs», og G3 og forh
     // Regelen for lesinger i hovedversjon 2: bare lesinger fra T og etter teller (ingen seksjon er uendret fra versjon 1).
     await prisma.courseVersion.createMany({
       data: [
-        { courseId: C.id, versionMajor: 1, publishedAt: new Date(T.getTime() - 30 * 24 * 3600 * 1000), sectionVersionsJson: "{}" },
-        { courseId: C.id, versionMajor: 2, publishedAt: T, sectionVersionsJson: "{}" },
+        // #1140 etappe 5b: `legacyReadRule` er merket migreringen setter på rader fra før 5b; tidsregelen leser bare dem.
+        { courseId: C.id, versionMajor: 1, publishedAt: new Date(T.getTime() - 30 * 24 * 3600 * 1000), sectionVersionsJson: "{}", legacyReadRule: true },
+        { courseId: C.id, versionMajor: 2, publishedAt: T, sectionVersionsJson: "{}", legacyReadRule: true },
       ],
     });
     const after = new Date(T.getTime() + 3600 * 1000);

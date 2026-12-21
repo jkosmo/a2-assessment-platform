@@ -216,7 +216,7 @@ test.describe("#1163 skive 2 — «Fyll inn det som mangler»: fyll inn, lagre u
       return svar;
     });
     const publiseringer: Array<Record<string, unknown>> = [];
-    await page.route("**/api/admin/content/sections/sec-1/publish", (route: Route) => {
+    await page.route("**/api/admin/content/sections/sec-1/publish*", (route: Route) => {
       const body = route.request().postDataJSON() as Record<string, unknown>;
       publiseringer.push(body);
       if (publiseringer.length === 1) return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify(gate) });
@@ -232,7 +232,7 @@ test.describe("#1163 skive 2 — «Fyll inn det som mangler»: fyll inn, lagre u
     await melding.getByRole("button", { name: "Fyll inn det som mangler" }).click();
 
     await expect.poll(() => publiseringer.length).toBe(2);
-    expect(publiseringer[0]).toEqual({ expectedVersionNo: 2 });
+    expect(publiseringer[0]).toEqual({ expectedVersionNo: 2, versionKind: "minor" });
     expect(oversatt.map((k) => `${k.sourceLocale}>${k.targetLocale}`).sort()).toEqual(["nb>en-GB", "nb>nn"]);
     expect(oversatt.every((k) => k.bodyMarkdown === "Holdt igjen." && !("title" in k))).toBe(true);
     expect(lagringer).toHaveLength(1);
@@ -244,7 +244,8 @@ test.describe("#1163 skive 2 — «Fyll inn det som mangler»: fyll inn, lagre u
       bodyMarkdown: { nb: "Holdt igjen.", nn: "[nn] Holdt igjen.", "en-GB": "[en-GB] Holdt igjen." },
     });
     // Publisert på nytt: versjonen lagringen laget.
-    expect(publiseringer[1]).toEqual({ expectedVersionNo: 3 });
+    // #1140 etappe 5b: «Fyll inn det som mangler» publiserer med samme valg som forfatteren ga i dialogen.
+    expect(publiseringer[1]).toEqual({ expectedVersionNo: 3, versionKind: "minor" });
     await expect(page.locator(".toast__message").last()).toContainText("Det som manglet, er fylt inn, lagret og publisert.");
     await expect(page.locator("#sectionPublishNewBtn")).toHaveCount(0);
     await page.locator('[data-form-locale="nn"]').click();
@@ -266,7 +267,7 @@ test.describe("#1163 skive 2 — «Fyll inn det som mangler»: fyll inn, lagre u
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sections: [{ id: "sec-1", title: bareBokmal, titleLocales: ["nb"], activeVersionId: null, archivedAt: null, versionNo: null, latestVersionNo: 1, courseCount: 0, courses: [], updatedAt: "2026-11-15T08:00:00.000Z", lifecycle: "draft", canManage: true }] }) }),
     );
     const publiseringer: Array<Record<string, unknown>> = [];
-    await page.route("**/api/admin/content/sections/sec-1/publish", (route: Route) => {
+    await page.route("**/api/admin/content/sections/sec-1/publish*", (route: Route) => {
       publiseringer.push(route.request().postDataJSON() as Record<string, unknown>);
       if (publiseringer.length === 1) {
         return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify({ ...gate, issues: [{ code: "translation_incomplete", severity: "blocking", field: "title", missingLocales: ["en-GB", "nn"] }, { ...gate.issues[0], missingLocales: ["en-GB"] }] }) });
@@ -302,7 +303,7 @@ test.describe("#1163 skive 2 — «Fyll inn det som mangler»: fyll inn, lagre u
       return svar;
     });
     const publiseringer: Array<Record<string, unknown>> = [];
-    await page.route("**/api/admin/content/sections/sec-1/publish", (route: Route) => {
+    await page.route("**/api/admin/content/sections/sec-1/publish*", (route: Route) => {
       publiseringer.push(route.request().postDataJSON() as Record<string, unknown>);
       return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify(gate) });
     });
@@ -328,7 +329,7 @@ test.describe("#1163 skive 2 — «Fyll inn det som mangler»: fyll inn, lagre u
       return svar;
     });
     const publiseringer: Array<Record<string, unknown>> = [];
-    await page.route("**/api/admin/content/sections/sec-1/publish", (route: Route) => {
+    await page.route("**/api/admin/content/sections/sec-1/publish*", (route: Route) => {
       publiseringer.push(route.request().postDataJSON() as Record<string, unknown>);
       return route.fulfill({ status: 422, contentType: "application/json", body: JSON.stringify(gate) });
     });

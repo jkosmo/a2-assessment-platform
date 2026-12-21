@@ -48,6 +48,7 @@ import {
   type CourseVersionChoice,
 } from "./courseVersioning.js";
 import { findCourseModuleMajors } from "../adminContent/moduleVersioning.js";
+import { findCourseSectionMajors } from "./sectionVersioning.js";
 import { isTextOnlyChange } from "../adminContent/moduleTextOnlyChange.js";
 import { assertCourseTextComplete } from "./courseTextGate.js";
 import type { SupportedLocale } from "../../i18n/locale.js";
@@ -150,10 +151,11 @@ export async function publishCourseEdition(input: {
     let version: CourseVersionBump | null = null;
     if (contentChanged) {
       const raiseModules = [...(written?.items?.adopted ?? []), ...published.madeMajor];
+      const raiseSections = [...(written?.items?.adoptedSections ?? []), ...published.madeMajorSections];
       version = await applyCourseVersionChange(
         tx,
         courseId,
-        { kind: "question", answer, confirmEmailRecipients: input.confirmEmailRecipients, raiseModules },
+        { kind: "question", answer, confirmEmailRecipients: input.confirmEmailRecipients, raiseModules, raiseSections },
         snapshot,
         actorId,
       );
@@ -198,10 +200,17 @@ function assertDraftItemsUsable(unusable: readonly CourseDraftItemProblem[], goe
 /** Tar lista en nyere hovedversjon i bruk enn kurset står på? (Regelen selv sjekkes når lista skrives, steg 4.) */
 async function willAdopt(tx: ContentWriteTx, courseId: string, items: CourseItemInput[]): Promise<boolean> {
   const asked = items.flatMap((item) => (item.type === "MODULE" && item.shownMajor !== undefined ? [{ moduleId: item.moduleId, major: item.shownMajor }] : []));
-  if (asked.length === 0) return false;
   const majors = await findCourseModuleMajors(tx, courseId, asked.map((entry) => entry.moduleId));
-  return asked.some(({ moduleId, major }) => {
+  const modules = asked.some(({ moduleId, major }) => {
     const shown = majors.get(moduleId)?.shownMajor ?? null;
+    return shown !== null && major > shown;
+  });
+  if (modules) return true;
+  // #1140 etappe 5b: det samme for seksjoner.
+  const askedSections = items.flatMap((item) => (item.type === "SECTION" && item.shownMajor !== undefined ? [{ sectionId: item.sectionId, major: item.shownMajor }] : []));
+  const sectionMajors = await findCourseSectionMajors(tx, courseId, askedSections.map((entry) => entry.sectionId));
+  return askedSections.some(({ sectionId, major }) => {
+    const shown = sectionMajors.get(sectionId)?.shownMajor ?? null;
     return shown !== null && major > shown;
   });
 }

@@ -932,6 +932,10 @@ model CourseVersion {
   courseId            String
   versionMajor        Int
   publishedAt         DateTime
+  // #1140 etappe 5b: sann for radene som fantes da 5b kom. Tidsregelen for lesinger (`loadSectionReadRules`) leser bare dem:
+  // et krav om ny lesing som ble stilt før 5b, står. Hovedversjoner etter 5b stiller kravet gjennom
+  // `CourseSectionRequirement.minSectionMajor`, og radene deres leses ikke av regelen.
+  legacyReadRule      Boolean  @default(false)
   sectionVersionsJson String
   // #934 skive 4b: hvor mange elementer som er nye eller endret i denne hovedversjonen (seksjoner med ny versjon,
   // elementer lagt til). Regnet ut når hovedversjonen lages, og står i e-posten til deltakerne. Null for rader

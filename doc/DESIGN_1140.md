@@ -29,7 +29,8 @@ konsistent grunnlag med gjennomgående mønstre. Notatet måler seg derfor på *
   innleveringens versjon. Gjeldende versjon leses bare når deltakeren åpner modulen og i det hen leverer. Det er seks filer.
 - En modul har én rett historie: ny versjon får alltid nummer etter den høyeste. En eldre hovedversjon kan ikke få rettelser.
 - Kurs har ingen utkast: «Lagre» skriver rett i det deltakerne ser.
-- Seksjoner publiserer ved lagring, har ikke hovedversjoner, og figurene deres er felles for alle versjoner.
+- Seksjoner publiserer ved lagring, har ikke hovedversjoner, og figurene deres er felles for alle versjoner. (Utdatert: «Lagre»
+  er et utkast fra #1163, og seksjoner har hovedversjoner fra etappe 5, 2.218.0–2.219.0.)
 
 ## Designet
 
@@ -114,6 +115,10 @@ skillet som sender fila selv 2.216.0 (4d, `scripts/send-course-update.mjs`).
 
 ### 8. Seksjoner
 
+> **Bygget** (`doc/design/PLAN_1140_E5.md`): tall, rad per kurs og versjon på lesingen i 2.218.0 (5a); mindre eller hovedversjon,
+> «Ta i bruk», regelen for lesinger, kursfila og figurene i 2.219.0 (5b og 5c). Bekymringen under om figurene stemte ikke: ingen
+> figur slettes når en ny versjon lagres. Det som deles mellom versjonene, er språk og oppsett på figuren, og det er dekket.
+
 Samme mønster, i en egen etappe til slutt: seksjoner får lagring som utkast og hovedversjoner, og kurset står på en
 hovedversjon. Før det må figurene undersøkes: de er i dag felles for alle versjoner av en seksjon, så en eldre versjon kan
 miste bildene sine. Til etappen er bygget, virker seksjoner som i dag.
@@ -151,7 +156,7 @@ Hver etappe kan rulles ut alene, endrer så lite som mulig for brukerne, og blir
 | 2 | **Kursutkast**, bak bryter: «Lagre» skriver til utkastet, «Publiser utkastet» skriver det til kurset med dagens lagring. «Publiser nye versjoner» står som egen knapp. Bryteren av i prod til etappe 3 (`doc/design/PLAN_1140_E2.md`). | Bare på stage |
 | 3 | **Vendingen og den ene publiseringen:** ny hovedversjon av en modul endrer ikke kursene; «ta i bruk» i kursbyggeren; beskjed til eierne. «Publiser» sender ut utkastet og nye versjoner samlet, med ett svar. Det gamle maskineriet fjernes. Bryteren på i prod. | Ja |
 | 4 | **Kursfil og skillet til utkast**, og ny hovedversjon av andres modul. | Ja |
-| 5 | **Seksjoner** med samme mønster. | Ja |
+| 5 | **Seksjoner** med samme mønster. Bygget: 2.218.0–2.219.0. | Ja |
 | 6 | Skillet og dokumentasjonen følger etappe 4. | |
 
 ## Størrelse og risiko

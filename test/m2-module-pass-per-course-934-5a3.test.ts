@@ -705,7 +705,8 @@ describe("#1140 etappe 3b: «Publiser» i ett kurs tar forfatterens nye versjone
     expect(preview.body).not.toHaveProperty("courses");
   });
 
-  it("en seksjon delt med et annet kurs: den går ut med A, og B får en mindre versjon. Modulene heves ikke av en seksjon", async () => {
+  // #1140 etappe 5b: seksjonen blir hovedversjon når kurset får hovedversjon, og da endres ikke B (før: B fikk en mindre versjon).
+  it("en seksjon delt med et annet kurs: den går ut med A som hovedversjon, og B endres ikke. Modulene heves ikke av en seksjon", async () => {
     const m = await publishedModule();
     const section = await prisma.courseSection.create({ data: { title: L(tag("seksjon")) }, select: { id: true } });
     const sv1 = await prisma.courseSectionVersion.create({ data: { sectionId: section.id, versionNo: 1, bodyMarkdown: L("Tekst."), publishedAt: new Date() }, select: { id: true } });
@@ -716,6 +717,8 @@ describe("#1140 etappe 3b: «Publiser» i ett kurs tar forfatterens nye versjone
           title: L(tag("kurs")), certificationLevel: "basic", publishedAt: new Date(), slug: `a3-${RUN}-${seq++}`,
           items: { create: [...(withModule ? [{ itemType: "MODULE" as const, moduleId: m.moduleId, sortOrder: 1 }] : []), { itemType: "SECTION" as const, sectionId: section.id, sortOrder: 0 }] },
           ...(withModule ? { moduleRequirements: { create: [{ moduleId: m.moduleId, minModuleMajor: 1, shownModuleMajor: 1 }] } } : {}),
+          // #1140 etappe 5a: raden per kurs og seksjon, som alle kurs har etter migreringen.
+          sectionRequirements: { create: [{ sectionId: section.id, shownSectionMajor: 1, minSectionMajor: 1 }] },
         },
         select: { id: true },
       });
@@ -729,7 +732,12 @@ describe("#1140 etappe 3b: «Publiser» i ett kurs tar forfatterens nye versjone
     const response = await publishEdition(a, { versionIds: [sv2.id], version: "major", confirmEmailRecipients: 1 });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect(await versionOf(a)).toBe("2.0");
-    expect(await versionOf(b)).toBe("1.1");
+    // B står på seksjonens hovedversjon 1 og er urørt; A har tatt hovedversjon 2 i bruk.
+    expect(await versionOf(b)).toBe("1.0");
+    expect(await prisma.courseSectionRequirement.findMany({ where: { sectionId: section.id }, orderBy: { shownSectionMajor: "asc" }, select: { courseId: true, shownSectionMajor: true, minSectionMajor: true } })).toEqual([
+      { courseId: b, shownSectionMajor: 1, minSectionMajor: 1 },
+      { courseId: a, shownSectionMajor: 2, minSectionMajor: 2 },
+    ]);
     expect(await requirementOf(a, m.moduleId)).toBe(1);
   });
 

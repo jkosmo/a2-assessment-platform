@@ -797,20 +797,20 @@ function courseItemsKey(list) {
   return (list ?? []).map((item) => `${item.type}:${item.refId}${courseItemAdopted(item) ? `@${item.shownMajor}` : ""}`).join("|");
 }
 
-/** #1140 etappe 3b: modulen er tatt i bruk på en nyere hovedversjon enn kurset viser nå. */
+/** #1140 etappe 3b: modulen er tatt i bruk på en nyere hovedversjon enn kurset viser nå. Etappe 5b: det samme for en seksjon. */
 function courseItemAdopted(item) {
-  return item?.type === "MODULE" && Number.isInteger(item.liveMajor) && Number.isInteger(item.shownMajor) && item.shownMajor > item.liveMajor;
+  return Number.isInteger(item?.liveMajor) && Number.isInteger(item.shownMajor) && item.shownMajor > item.liveMajor;
 }
 
 /** #1140 etappe 3b: modulen har en nyere hovedversjon enn den kurset står på, og den er ikke tatt i bruk. */
 function courseItemNewerMajor(item) {
-  if (item?.type !== "MODULE" || courseItemAdopted(item) || !Number.isInteger(item.liveMajor) || !Number.isInteger(item.newestMajor)) return null;
+  if (!item || courseItemAdopted(item) || !Number.isInteger(item.liveMajor) || !Number.isInteger(item.newestMajor)) return null;
   return item.newestMajor > item.liveMajor ? item.newestMajor : null;
 }
 
 /** Hovedversjonene fra `GET …/items` og `GET …/draft` (`liveShownMajor`, `shownMajor`, `newestMajor`) på en rad i skjemaet. */
 function courseItemMajors(item) {
-  if (item?.type !== "MODULE") return {};
+  if (!item) return {};
   const num = (value) => (Number.isInteger(value) ? value : null);
   return { liveMajor: num(item.liveShownMajor), shownMajor: num(item.shownMajor), newestMajor: num(item.newestMajor) };
 }
@@ -826,7 +826,10 @@ function courseItemChanges(beforeKey, afterList) {
   const beforeEntries = split(beforeKey);
   const afterEntries = split(afterKey);
   const beforeMajor = new Map(beforeEntries.map((entry) => [base(entry), entry]));
-  const adopted = afterEntries.filter((entry) => entry.includes("@") && beforeMajor.has(base(entry)) && beforeMajor.get(base(entry)) !== entry).length;
+  const adoptedEntries = afterEntries.filter((entry) => entry.includes("@") && beforeMajor.has(base(entry)) && beforeMajor.get(base(entry)) !== entry);
+  const adopted = adoptedEntries.length;
+  // #1140 etappe 5b: er en seksjon blant dem, sier dialogen «element», ikke «modul».
+  const adoptedSections = adoptedEntries.filter((entry) => entry.startsWith("SECTION:")).length;
   const before = beforeEntries.map(base);
   const after = afterEntries.map(base);
   const beforeSet = new Set(before);
@@ -845,6 +848,7 @@ function courseItemChanges(beforeKey, afterList) {
     removed: before.filter((key) => !afterSet.has(key)).length,
     moved: a.length - lcs[a.length][b.length],
     adopted,
+    adoptedSections,
   };
 }
 
@@ -867,7 +871,10 @@ function askCourseVersion(course, changes, { saveKey = "courses.version.save", a
   if (changes.added > 0) parts.push(tf("courses.version.added", { n: changes.added }));
   if (changes.removed > 0) parts.push(tf("courses.version.removed", { n: changes.removed }));
   if (changes.moved > 0) parts.push(tf("courses.version.moved", { n: changes.moved }));
-  if (changes.adopted > 0) parts.push(tf(changes.adopted === 1 ? "courses.version.adoptedOne" : "courses.version.adoptedMany", { n: changes.adopted }));
+  if (changes.adopted > 0) {
+    const key = changes.adoptedSections > 0 ? "courses.version.adoptedItems" : "courses.version.adopted";
+    parts.push(tf(`${key}${changes.adopted === 1 ? "One" : "Many"}`, { n: changes.adopted }));
+  }
   const newItems = newVersionDialogItems(newVersions);
   if (newItems.length > 0) parts.push(tf(newItems.length === 1 ? "courses.version.newVersionsOne" : "courses.version.newVersionsMany", { n: newItems.length }));
   document.getElementById("courseVersionTitle").textContent = t("courses.version.dialogTitle");
@@ -949,9 +956,12 @@ function courseRowModel(course) {
  * arkiverte. Teksten sier hva du gjør: åpne kurset og «Ta i bruk» på raden.
  */
 function newerMajorChipHtml(course) {
-  const n = Number(course?.newerModuleMajors) || 0;
+  // #1140 etappe 5b: seksjoner teller med (`newerSectionMajors`). Er en seksjon blant dem, sier teksten «element».
+  const sections = Number(course?.newerSectionMajors) || 0;
+  const n = (Number(course?.newerModuleMajors) || 0) + sections;
   if (n <= 0) return "";
-  const hint = n === 1 ? t("courses.list.newerMajorHintOne") : tf("courses.list.newerMajorHintMany", { n });
+  const key = sections > 0 ? "courses.list.newerMajorItemsHint" : "courses.list.newerMajorHint";
+  const hint = n === 1 ? t(`${key}One`) : tf(`${key}Many`, { n });
   return ` <span class="status-chip" data-newer-major="${n}" title="${escapeHtml(hint)}">${escapeHtml(t("courses.list.newerMajor"))}<span class="sr-only">. ${escapeHtml(hint)}</span></span>`;
 }
 
@@ -3595,7 +3605,7 @@ async function saveCourse(courseId, { beforePublish = false, skipTranslation = f
   // CourseModule server-side (B2) so legacy read paths stay correct.
   const items = courseModules.map(m =>
     m.type === "SECTION"
-      ? { type: "SECTION", sectionId: m.refId, discussionsEnabled: m.discussionsEnabled !== false }
+      ? { type: "SECTION", sectionId: m.refId, discussionsEnabled: m.discussionsEnabled !== false, ...(courseItemAdopted(m) ? { shownMajor: m.shownMajor } : {}) }
       // #1140 etappe 3b: «Ta i bruk» sendes som `shownMajor`; uten den står modulen på hovedversjonen kurset viser.
       : { type: "MODULE", moduleId: m.refId, discussionsEnabled: m.discussionsEnabled !== false, ...(courseItemAdopted(m) ? { shownMajor: m.shownMajor } : {}) },
   );

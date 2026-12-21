@@ -43,6 +43,7 @@ import type { AuditAction, AuditEntityType } from "../../observability/auditEven
 import { evaluateModulePublishGate } from "./modulePublishGate.js";
 import { planCourseUpdate, type CourseUpdatePlan } from "./courseUpdatePlan.js";
 import { findCourseModuleExportVersions } from "./courseModuleExportVersions.js";
+import { findCourseSectionExportVersions } from "./courseSectionExportVersions.js";
 import {
   courseDraftPayloadSchema,
   courseHasLeftoverDraftError,
@@ -705,7 +706,7 @@ async function courseUpdateBasis(
     published: course?.publishedAt != null,
     revision: course?.contentRevision ?? null,
     draft: ground.draft ? `${ground.draft.id}:${ground.draft.revision}` : null,
-    items: ground.items.map((item) => `${item.type}:${item.type === "MODULE" ? item.moduleId : item.sectionId}:${item.discussionsEnabled !== false}:${item.type === "MODULE" ? item.shownMajor ?? "-" : "-"}`),
+    items: ground.items.map((item) => `${item.type}:${item.type === "MODULE" ? item.moduleId : item.sectionId}:${item.discussionsEnabled !== false}:${item.shownMajor ?? "-"}`),
     entries,
   });
 }
@@ -906,6 +907,11 @@ export async function importCourseFromEnvelope(
       existingModuleItems,
       { userId: options.actorId, roles: options.actorRoles ?? [] },
     );
+    // #1140 etappe 5c: det samme for seksjonene kurset står på en eldre hovedversjon av (bare de er med i svaret).
+    const sectionExportVersions = await findCourseSectionExportVersions(
+      options.targetCourseId,
+      ground.items.flatMap((item) => (item.type === "SECTION" ? [{ sectionId: item.sectionId, shownMajor: item.shownMajor }] : [])),
+    );
     for (const entry of updatePlan.entries) {
       if (entry.action !== "update") continue;
       let currentVersionNo: number | null = null;
@@ -926,7 +932,9 @@ export async function importCourseFromEnvelope(
       }
       // #1140 etappe 4a: versjonen eksporten nå ville gitt (moduler), og den «uendret» sammenlignes mot. Seksjoner: den nyeste, som før.
       const exportVersion = entry.type === "MODULE" ? exportVersions.get(entry.targetId) ?? null : null;
-      const compareVersionId = exportVersion?.versionId ?? newestVersionId;
+      // #1140 etappe 5c: en seksjon kurset står på en eldre hovedversjon av: versjonen kurset viser, som eksporten gir.
+      const sectionExportVersion = entry.type === "SECTION" ? sectionExportVersions.get(entry.targetId) ?? null : null;
+      const compareVersionId = exportVersion?.versionId ?? sectionExportVersion?.versionId ?? newestVersionId;
       // #1179 (produkteier 29.11.2026, spørsmål 4): fila har med et utkast som er forkastet siden (nummeret er over det som finnes,
       // men ikke over det forkastingen slettet). Avvis, så en forkasting ikke angres ved et uhell; forfatteren eksporterer på nytt.
       const discarded = entry.exportedVersionNo !== undefined
@@ -944,10 +952,12 @@ export async function importCourseFromEnvelope(
       const stale = entry.exportedVersionNo !== undefined && !discarded && (
         entry.type === "MODULE"
           ? exportVersion !== null && exportVersion.versionNo !== entry.exportedVersionNo
-          : currentVersionNo !== null && currentVersionNo > entry.exportedVersionNo
+          : sectionExportVersion !== null
+            ? sectionExportVersion.versionNo !== entry.exportedVersionNo
+            : currentVersionNo !== null && currentVersionNo > entry.exportedVersionNo
       );
       if (stale) {
-        const nowVersionNo = exportVersion?.versionNo ?? currentVersionNo;
+        const nowVersionNo = exportVersion?.versionNo ?? sectionExportVersion?.versionNo ?? currentVersionNo;
         throw new DomainRuleError("origin_stale", `The file is out of date: ${entry.type.toLowerCase()} ${entry.targetId} is at version ${nowVersionNo}, the file was exported at version ${entry.exportedVersionNo}.`, {
           type: entry.type,
           id: entry.targetId,
@@ -984,7 +994,7 @@ export async function importCourseFromEnvelope(
         if (!(error instanceof ForbiddenError)) throw error;
         const queries = await import("./adminContentQueries.js");
         if (entry.type === "SECTION" && fileItem.type === "SECTION") {
-          const newest = newestVersionId ? await queries.buildSectionExportPayload(entry.targetId, undefined, newestVersionId) : null;
+          const newest = compareVersionId ? await queries.buildSectionExportPayload(entry.targetId, undefined, compareVersionId) : null;
           // Fila er lest gjennom skjemaet (standardverdier, ukjente nøkler); den ferske pakken må samme vei.
           // Bare det byttet faktisk BRUKER teller: tittel, brødtekst og bilder. #1163: tittelen er en del av versjonen (kopiens
           // v2 får filas tittel, deltakerne ser v1s til den er publisert), så en ren tittelendring er en endring som andre.
@@ -1038,6 +1048,16 @@ export async function importCourseFromEnvelope(
         const title = (await prisma.module.findUnique({ where: { id: entry.targetId }, select: { title: true } }))?.title ?? null;
         throw new DomainRuleError("import_module_older_line", `The course shows an older major version of module ${entry.targetId}. Adopt the newest in the course builder, export again and make the change there.`, {
           type: "MODULE",
+          id: entry.targetId,
+          title,
+        });
+      }
+      // #1140 etappe 5c: det samme for en egen seksjon fila har endret, som kurset står på en eldre hovedversjon av. En ny versjon
+      // legger seg alltid på seksjonens nyeste linje, som kurset ikke viser.
+      if (sectionExportVersion) {
+        const title = (await prisma.courseSection.findUnique({ where: { id: entry.targetId }, select: { title: true } }))?.title ?? null;
+        throw new DomainRuleError("import_section_older_line", `The course shows an older major version of section ${entry.targetId}. Adopt the newest in the course builder, export again and make the change there.`, {
+          type: "SECTION",
           id: entry.targetId,
           title,
         });
@@ -1176,7 +1196,9 @@ export async function importCourseFromEnvelope(
           const groundItems = new Map(ground.items.map((item) => [`${item.type}:${item.type === "MODULE" ? item.moduleId : item.sectionId}`, item]));
           const sectionItem = (sectionId: string, fromId = sectionId): CourseItemInput => {
             const known = groundItems.get(`SECTION:${fromId}`);
-            return { type: "SECTION", sectionId, ...(known?.discussionsEnabled === false ? { discussionsEnabled: false } : {}) };
+            // #1140 etappe 5c: «Ta i bruk» står i utkastet, som for moduler. En klon er et nytt element og arver den ikke.
+            const shownMajor = fromId === sectionId && known?.type === "SECTION" ? known.shownMajor : undefined;
+            return { type: "SECTION", sectionId, ...(known?.discussionsEnabled === false ? { discussionsEnabled: false } : {}), ...(shownMajor !== undefined ? { shownMajor } : {}) };
           };
           const moduleItem = (moduleId: string, fromId = moduleId): CourseItemInput => {
             const known = groundItems.get(`MODULE:${fromId}`);

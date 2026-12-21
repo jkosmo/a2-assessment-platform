@@ -2595,7 +2595,8 @@ Etter gjennomgangen av 2.191.0 («Dupliser kurs») avgjorde produkteier 28.11.20
 
 10. **En kopi av et kurs krever samme versjon av hver modul som kilden** (produkteier 28.11.2026: «Jeg vil anbefale det»), ikke
     modulens nåværende hovedversjon. Ellers kunne et eldre bestått telle i kilden, men ikke i kopien. Seksjonene har ingen versjon
-    per kurs ennå (#1140 etappe 5), så kopien viser alltid samme seksjon som kilden.
+    per kurs ennå (#1140 etappe 5), så kopien viser alltid samme seksjon som kilden. (Fra 2.219.0 kan de det: kopien tar
+    kildens hovedversjon av seksjonen, som for moduler.)
 
 **Sak:** #1169 · **Dato:** 2026-11-28 · **Status:** avgjort av produkteier (5–10)
 

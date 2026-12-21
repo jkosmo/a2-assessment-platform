@@ -215,9 +215,10 @@ describe("#1156: lest i ett kurs teller i de andre kursene med seksjonen", () =>
     const majorAt = new Date(Math.max(Date.now(), firstRead.readAt.getTime() + 1));
     await prisma.courseVersion.createMany({
       data: [
-        { courseId: B, versionMajor: 1, publishedAt: new Date(Date.now() - 86_400_000), sectionVersionsJson: JSON.stringify({ [s.id]: s.versionId, [t.id]: t.versionId }) },
+        // #1140 etappe 5b: tidsregelen gjelder krav stilt før 5b; radene merkes slik migreringen merker dem (`legacyReadRule`).
+        { courseId: B, versionMajor: 1, publishedAt: new Date(Date.now() - 86_400_000), sectionVersionsJson: JSON.stringify({ [s.id]: s.versionId, [t.id]: t.versionId }), legacyReadRule: true },
         // Etter lesingen, også om klokka skulle ha hoppet: ett mutasjonsløp så én gang lesingen telle i B her (ikke gjenskapt).
-        { courseId: B, versionMajor: 2, publishedAt: majorAt, sectionVersionsJson: JSON.stringify({ [s.id]: v2.id, [t.id]: t.versionId }) },
+        { courseId: B, versionMajor: 2, publishedAt: majorAt, sectionVersionsJson: JSON.stringify({ [s.id]: v2.id, [t.id]: t.versionId }), legacyReadRule: true },
       ],
     });
     await prisma.course.update({ where: { id: B }, data: { versionMajor: 2 } });

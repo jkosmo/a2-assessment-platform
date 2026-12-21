@@ -22,6 +22,7 @@ import {
 } from "./courseVersioning.js";
 import { findCourseModuleMajors, type ModuleVersionKind } from "../adminContent/moduleVersioning.js";
 import { isTextOnlyChange } from "../adminContent/moduleTextOnlyChange.js";
+import { findCourseSectionMajors, type SectionVersionKind } from "./sectionVersioning.js";
 import { moduleVersionText } from "../content/moduleTitle.js";
 import { localizeContentText } from "../../i18n/content.js";
 import type { SupportedLocale } from "../../i18n/locale.js";
@@ -647,7 +648,7 @@ export async function publishCourseCascade(
       const version = await applyCourseVersionChange(
         tx,
         courseId,
-        { kind: "question", answer: courseVersion, confirmEmailRecipients: options?.confirmEmailRecipients, raiseModules: published.madeMajor },
+        { kind: "question", answer: courseVersion, confirmEmailRecipients: options?.confirmEmailRecipients, raiseModules: published.madeMajor, raiseSections: published.madeMajorSections },
         snapshot,
         actorId,
       );
@@ -726,17 +727,18 @@ export type CourseEditionVersions = {
 export async function findCourseEditionVersions(
   reader: PublishReader,
   courseId: string,
-  items: ReadonlyArray<{ type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string }>,
+  items: ReadonlyArray<{ type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string; shownMajor?: number }>,
   actor: PendingVersionsActor,
   // 2.210.1: `locale` er leserens språk for titlene (`displayTitle`).
   options: { skipIds?: ReadonlySet<string>; locale?: SupportedLocale } = {},
 ): Promise<CourseEditionVersions> {
   const moduleIds = items.flatMap((item) => (item.type === "MODULE" ? [item.moduleId] : []));
   const sectionIds = items.flatMap((item) => (item.type === "SECTION" ? [item.sectionId] : []));
-  const [ownedModules, ownedSections, majors] = await Promise.all([
+  const [ownedModules, ownedSections, majors, sectionMajors] = await Promise.all([
     listManageableContentIds({ contentType: "MODULE", contentIds: moduleIds, actorUserId: actor.userId, roles: actor.roles, reader }),
     listManageableContentIds({ contentType: "SECTION", contentIds: sectionIds, actorUserId: actor.userId, roles: actor.roles, reader }),
     findCourseModuleMajors(reader, courseId, moduleIds),
+    findCourseSectionMajors(reader, courseId, sectionIds),
   ]);
   const out: CourseEditionVersions = { items: [], leftOut: [], publishable: true };
   for (const item of items) {
@@ -773,6 +775,15 @@ export async function findCourseEditionVersions(
       if (!evaluation.pending) continue;
       if (!ownedSections.has(id)) {
         out.leftOut.push({ type: "SECTION", id, title: evaluation.title, reason: "not_owned" });
+        continue;
+      }
+      // #1140 etappe 5b (planlesingen, MÅ 4): linja, som for moduler. Et utkast legger seg alltid på seksjonens nyeste
+      // hovedversjon; står kurset på en eldre (etter «Ta i bruk» i samme liste), går utkastet ikke ut med kurset.
+      const knownSection = sectionMajors.get(id);
+      const newestSection = knownSection?.newestMajor ?? null;
+      const shownSection = Math.max(knownSection?.shownMajor ?? newestSection ?? 1, item.shownMajor ?? 0);
+      if (!evaluation.unpublished && newestSection !== null && shownSection < newestSection) {
+        out.leftOut.push({ type: "SECTION", id, title: evaluation.title, reason: "older_line", shownMajor: shownSection, newestMajor: newestSection });
         continue;
       }
       out.items.push({
@@ -850,17 +861,31 @@ export async function publishEditionItems(
   courseKind: CourseVersionChoice,
   // #1140 etappe 3c: kurset som publiseres. Det tar en modul som blir hovedversjon i bruk selv, og eierne får ingen beskjed om den.
   courseId: string,
-): Promise<{ publishedItems: PublishedItemRef[]; madeMajor: Array<{ moduleId: string; major: number }>; minorItems: PublishedItemRef[] }> {
+): Promise<{
+  publishedItems: PublishedItemRef[];
+  madeMajor: Array<{ moduleId: string; major: number }>;
+  /** #1140 etappe 5b: seksjonene som ble hovedversjon sammen med kurset. Kurset har tatt dem i bruk; kravet heves av kalleren. */
+  madeMajorSections: Array<{ sectionId: string; major: number }>;
+  minorItems: PublishedItemRef[];
+}> {
   if (plan.length > 0 && !actorId) {
     throw new AppError("internal_error", 500, "Publishing course items requires an actor; the caller passed none.");
   }
   const publishedItems: PublishedItemRef[] = [];
   const madeMajor: Array<{ moduleId: string; major: number }> = [];
+  const madeMajorSections: Array<{ sectionId: string; major: number }> = [];
   const minorItems: PublishedItemRef[] = [];
   for (const item of plan) {
     if (item.type === "SECTION") {
-      await publishSection(item.id, actorId as string, tx, { courseVersionHandledByCaller: true });
-      minorItems.push({ type: "SECTION", id: item.id });
+      // #1140 etappe 5b: seksjonen blir hovedversjon når kurset blir det, som en modul (`editionSectionKind`). Ingen andre kurs
+      // endres da. Som mindre går den til de andre kursene på linja.
+      const kind = await editionSectionKind(tx, item.id, courseKind);
+      const before = await tx.courseSectionVersion.aggregate({ where: { sectionId: item.id }, _max: { versionMajor: true } });
+      const section = await publishSection(item.id, actorId as string, tx, { courseVersionHandledByCaller: true, versionKind: kind });
+      const major = section.activeVersion?.versionMajor ?? null;
+      // Kurset tar den i bruk når kravet heves (kalleren, `raiseSections`): seksjonen blir bare hovedversjon når kurset blir det.
+      if (kind === "major" && major !== null && major > (before._max.versionMajor ?? 0)) madeMajorSections.push({ sectionId: item.id, major });
+      else minorItems.push({ type: "SECTION", id: item.id });
     } else {
       const kind = await editionModuleKind(tx, item.id, item.versionId, courseKind);
       const before = await tx.moduleVersion.aggregate({ where: { moduleId: item.id }, _max: { versionMajor: true } });
@@ -871,7 +896,23 @@ export async function publishEditionItems(
     }
     publishedItems.push({ type: item.type, id: item.id });
   }
-  return { publishedItems, madeMajor, minorItems };
+  return { publishedItems, madeMajor, madeMajorSections, minorItems };
+}
+
+/**
+ * #1140 etappe 5b: hovedversjon eller mindre for en ny seksjonsversjon som går ut med kurset: hoved når kurset får hovedversjon,
+ * ellers mindre. En versjon som alt har tall (publiseres igjen), beholder det, og en seksjon som aldri har vært ute, blir 1.0
+ * uansett. Motstykket til `editionModuleKind`.
+ */
+export async function editionSectionKind(tx: ContentWriteTx, sectionId: string, courseKind: CourseVersionChoice): Promise<SectionVersionKind> {
+  if (courseKind !== "major") return "minor";
+  const latest = await tx.courseSectionVersion.findFirst({ where: { sectionId }, orderBy: { versionNo: "desc" }, select: { id: true, versionMajor: true } });
+  if (!latest || latest.versionMajor !== null) return "minor";
+  // Har seksjonen vært ute før? En eldre versjon med tall eller publiseringsdato (en container fra før 5a publiserer uten tall).
+  const everOut = await tx.courseSectionVersion.count({
+    where: { sectionId, id: { not: latest.id }, OR: [{ versionMajor: { not: null } }, { publishedAt: { not: null } }] },
+  });
+  return everOut > 0 ? "major" : "minor";
 }
 
 function courseItemInputsOf(

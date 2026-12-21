@@ -315,7 +315,8 @@ export async function loadActivitySources(userIds: string[], now: Date) {
   const [reads, submissions, completions] = await Promise.all([
     prisma.courseSectionRead.findMany({
       where: { userId: { in: userIds }, readAt: { lte: now } },
-      select: { userId: true, courseId: true, sectionId: true, readAt: true },
+      // #1140 etappe 5c: versjonen som ble lest (tom for lesinger fra før 5a), for ordtellingen i «Min statistikk».
+      select: { userId: true, courseId: true, sectionId: true, readAt: true, sectionVersionId: true },
     }),
     prisma.submission.findMany({
       where: { userId: { in: userIds }, submittedAt: { lte: now } },
@@ -400,6 +401,8 @@ export async function getActivityRecent(userId: string, locale: SupportedLocale,
       orderBy: { readAt: "desc" },
       // Kopierte lesinger (se distinctReads) kan ta plass; hent litt ekstra.
       take: limit * 2,
+      // #1140 etappe 5c: rapporten viser seksjonens nyeste publiserte tittel, også for en lesing av en eldre hovedversjon. Det er
+      // regelen for moduler (#1177, avgjørelse 1: rapportene viser den nyeste publiserte tittelen), og seksjoner følger den.
       select: { userId: true, courseId: true, readAt: true, section: { select: publishedSectionTitleSelect }, course: { select: { title: true } } },
     }),
     prisma.submission.findMany({

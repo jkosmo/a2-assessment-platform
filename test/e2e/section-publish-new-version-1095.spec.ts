@@ -49,7 +49,7 @@ test.describe("#1095 — publiser den nye versjonen av en publisert seksjon", ()
       route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sections: liste }) }),
     );
     const publisert: string[] = [];
-    await page.route("**/api/admin/content/sections/*/publish", (route: Route) => {
+    await page.route("**/api/admin/content/sections/*/publish*", (route: Route) => {
       const id = route.request().url().split("/").slice(-2)[0]!;
       publisert.push(id);
       liste = liste.map((s) => (s.id === id ? { ...s, lifecycle: "published" } : s));
@@ -89,7 +89,7 @@ test.describe("#1095 — publiser den nye versjonen av en publisert seksjon", ()
       }),
     );
     let publiseringer = 0;
-    await page.route("**/api/admin/content/sections/sec-ny/publish", (route: Route) => {
+    await page.route("**/api/admin/content/sections/sec-ny/publish*", (route: Route) => {
       publiseringer += 1;
       venter = false;
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ section: { id: "sec-ny", activeVersionId: "v2", archivedAt: null, hasUnpublishedChanges: false } }) });
@@ -126,7 +126,7 @@ test.describe("#1095 — publiser den nye versjonen av en publisert seksjon", ()
         : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ section: sek }) }),
     );
     const kall: string[] = [];
-    await page.route("**/api/admin/content/sections/sec-x/publish", (route: Route) => {
+    await page.route("**/api/admin/content/sections/sec-x/publish*", (route: Route) => {
       kall.push("publish");
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ section: { ...sek, activeVersionId: "v2", hasUnpublishedChanges: false } }) });
     });

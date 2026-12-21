@@ -32,6 +32,7 @@ export const courseBodySchema = z.object({
 export const courseItemListSchema = z.array(
   z.discriminatedUnion("type", [
     z.object({ type: z.literal("MODULE"), moduleId: z.string().min(1), discussionsEnabled: z.boolean().optional(), shownMajor: z.number().int().min(1).max(10000).optional() }),
-    z.object({ type: z.literal("SECTION"), sectionId: z.string().min(1), discussionsEnabled: z.boolean().optional() }),
+    // #1140 etappe 5b: `shownMajor` på en seksjon, som på en modul.
+    z.object({ type: z.literal("SECTION"), sectionId: z.string().min(1), discussionsEnabled: z.boolean().optional(), shownMajor: z.number().int().min(1).max(10000).optional() }),
   ]),
 );

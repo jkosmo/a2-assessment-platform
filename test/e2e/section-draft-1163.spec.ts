@@ -188,7 +188,7 @@ test.describe("#1163 — publiseringsdialogen", () => {
     let publisert = false;
     await mockDetail(page, () => detalj(publisert ? { versionNo: 2, publishedVersionNo: 2 } : { versionNo: 2, hasUnpublishedChanges: true, draftSavedAt: "2026-11-15T13:05:00.000Z" }));
     const kall: Array<Record<string, unknown>> = [];
-    await page.route("**/api/admin/content/sections/sec-1/publish", (route: Route) => {
+    await page.route("**/api/admin/content/sections/sec-1/publish*", (route: Route) => {
       kall.push(route.request().postDataJSON() as Record<string, unknown>);
       publisert = true;
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ section: detalj({ versionNo: 2, activeVersionId: "v2", publishedVersionNo: 2 }) }) });
@@ -211,11 +211,88 @@ test.describe("#1163 — publiseringsdialogen", () => {
     await page.locator("#sectionPublishNewBtn").click();
     await page.locator("#sectionPublishConfirmBtn").click();
     await expect.poll(() => kall.length).toBe(1);
-    expect(kall[0]).toEqual({ expectedVersionNo: 2 });
+    // #1140 etappe 5b: en publisert seksjon publiseres med valget (standard: mindre), til `publish-versioned`.
+    expect(kall[0]).toEqual({ expectedVersionNo: 2, versionKind: "minor" });
     await expect(page.locator(".toast__message").last()).toContainText("Ny versjon publisert.");
     await expect(page.locator("[data-section-draft-line]")).toHaveCount(0);
     await expect(page.locator("#sectionPublishNewBtn")).toHaveCount(0);
   });
+
+  // #1140 etappe 5b: mindre eller hovedversjon, som for moduler.
+  test("en publisert seksjon: dialogen spør mindre eller hovedversjon og sier følgen; hovedversjon sendes til `publish-versioned`", async ({ page }) => {
+    await mockBase(page);
+    const medLinje = [{ id: "course-a", title: "Kurs A", olderMajor: false }, { id: "course-b", title: "Kurs B", olderMajor: true }];
+    await page.route("**/api/admin/content/sections", (route: Route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sections: [rad({ lifecycle: "published_with_draft", latestVersionNo: 2, courses: medLinje })] }) }));
+    await mockDetail(page, () => detalj({ versionNo: 2, hasUnpublishedChanges: true, draftSavedAt: "2026-11-15T13:05:00.000Z", courses: medLinje }));
+    const kall: Array<{ url: string; body: Record<string, unknown> }> = [];
+    await page.route("**/api/admin/content/sections/sec-1/publish*", (route: Route) => {
+      kall.push({ url: new URL(route.request().url()).pathname, body: route.request().postDataJSON() as Record<string, unknown> });
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ section: detalj({ versionNo: 2, activeVersionId: "v2", publishedVersionNo: 2 }) }) });
+    });
+
+    await page.goto("/admin-content/sections?id=sec-1");
+    await page.locator("#sectionPublishNewBtn").click();
+    const dialog = page.locator("#sectionPublishDialog");
+    await expect(dialog).toBeVisible();
+    // Standard er mindre versjon: den går bare til kurset som står på seksjonens nyeste hovedversjon.
+    await expect(dialog.locator('input[name="sectionVersionKind"][value="minor"]')).toBeChecked();
+    await expect(dialog.locator("#sectionPublishKind")).toContainText("Mindre versjon (en rettelse)");
+    await expect(dialog.locator("#sectionPublishKind")).toContainText("Hovedversjon");
+    await expect(dialog.locator("#sectionPublishText")).toContainText("Seksjonen står i disse kursene (1)");
+    await expect(dialog.locator(".section-publish-courses li")).toHaveText(["Kurs A"]);
+
+    // Hovedversjon: ingen kurs endres, og lista er borte.
+    await dialog.locator('input[name="sectionVersionKind"][value="major"]').check();
+    await expect(dialog.locator("#sectionPublishText")).toHaveText("Ingen kurs endres. Kursene med seksjonen viser at det finnes en ny hovedversjon, og den kan tas i bruk der.");
+    await expect(dialog.locator("#sectionPublishCourses")).toBeHidden();
+    // Tilbake til mindre: lista kommer igjen.
+    await dialog.locator('input[name="sectionVersionKind"][value="minor"]').check();
+    await expect(dialog.locator(".section-publish-courses li")).toHaveText(["Kurs A"]);
+
+    await dialog.locator('input[name="sectionVersionKind"][value="major"]').check();
+    await page.locator("#sectionPublishConfirmBtn").click();
+    await expect.poll(() => kall.length).toBe(1);
+    expect(kall[0]).toEqual({ url: "/api/admin/content/sections/sec-1/publish-versioned", body: { expectedVersionNo: 2, versionKind: "major" } });
+  });
+
+  test("første publisering: ingen spørsmål om versjon, og den gamle ruta brukes", async ({ page }) => {
+    await mockBase(page);
+    await page.route("**/api/admin/content/sections", (route: Route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sections: [rad({ lifecycle: "draft", activeVersionId: null, courses: [], courseCount: 0 })] }) }));
+    await mockDetail(page, () => detalj({ activeVersionId: null, publishedVersionNo: null, publishedTitle: null, courses: [] }));
+    const kall: string[] = [];
+    await page.route("**/api/admin/content/sections/sec-1/publish*", (route: Route) => {
+      kall.push(new URL(route.request().url()).pathname);
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ section: detalj({ activeVersionId: "v1", publishedVersionNo: 1 }) }) });
+    });
+    await page.goto("/admin-content/sections?id=sec-1");
+    await page.locator("#sectionLifecycleBtn").click();
+    await expect(page.locator("#sectionPublishDialog")).toBeVisible();
+    await expect(page.locator("#sectionPublishKind")).toBeHidden();
+    await expect(page.locator('input[name="sectionVersionKind"]')).toHaveCount(0);
+    await page.locator("#sectionPublishConfirmBtn").click();
+    await expect.poll(() => kall).toEqual(["/api/admin/content/sections/sec-1/publish"]);
+  });
+
+  for (const width of [390, 360]) {
+    test(`${width} px: dialogen med versjonsvalget får plass`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await mockBase(page);
+      await page.route("**/api/admin/content/sections", (route: Route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sections: [rad({ lifecycle: "published_with_draft", latestVersionNo: 2 })] }) }));
+      await mockDetail(page, () => detalj({ versionNo: 2, hasUnpublishedChanges: true, draftSavedAt: "2026-11-15T13:05:00.000Z" }));
+      await page.goto("/admin-content/sections?id=sec-1");
+      await page.locator("#sectionPublishNewBtn").click();
+      const dialog = page.locator("#sectionPublishDialog");
+      await expect(dialog).toBeVisible();
+      const box = await dialog.boundingBox();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      for (const value of ["minor", "major"]) {
+        const choice = await dialog.locator(`input[name="sectionVersionKind"][value="${value}"]`).locator("xpath=..").boundingBox();
+        expect(choice!.x + choice!.width).toBeLessThanOrEqual(width);
+      }
+      expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
 
   test("en seksjon som ikke står i noe kurs: dialogen sier det", async ({ page }) => {
     await mockBase(page);
@@ -235,7 +312,7 @@ test.describe("#1163 — publiseringsdialogen", () => {
       return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sections: [rad({ lifecycle: "published_with_draft", latestVersionNo: 4 })] }) });
     });
     const kall: Array<Record<string, unknown>> = [];
-    await page.route("**/api/admin/content/sections/sec-1/publish", (route: Route) => {
+    await page.route("**/api/admin/content/sections/sec-1/publish*", (route: Route) => {
       kall.push(route.request().postDataJSON() as Record<string, unknown>);
       return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "section_changed", message: "x" }) });
     });
@@ -244,7 +321,7 @@ test.describe("#1163 — publiseringsdialogen", () => {
     await expect(page.locator("#sectionPublishDialog")).toBeVisible();
     const før = henting;
     await page.locator("#sectionPublishConfirmBtn").click();
-    await expect.poll(() => kall).toEqual([{ expectedVersionNo: 4 }]);
+    await expect.poll(() => kall).toEqual([{ expectedVersionNo: 4, versionKind: "minor" }]);
     await expect(page.locator(".toast__message").last()).toContainText("Ingenting ble endret.");
     await expect.poll(() => henting).toBeGreaterThan(før);
   });

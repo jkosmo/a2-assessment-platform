@@ -66,7 +66,8 @@ function itemBody(row: Row, index: number, shownMajor?: number) {
     title: row.title,
     discussionsEnabled: true,
     archivedAt: null,
-    ...(row.type === "MODULE" ? { liveShownMajor: live, shownMajor: shownMajor ?? live, newestMajor: row.newestMajor ?? null } : {}),
+    // #1140 etappe 5b: en seksjon har de samme tre feltene når kurset har en rad for den (her: når fiksturen gir `liveMajor`).
+    ...(row.type === "MODULE" || row.liveMajor !== undefined ? { liveShownMajor: live, shownMajor: shownMajor ?? live, newestMajor: row.newestMajor ?? null } : {}),
   };
 }
 
@@ -113,6 +114,8 @@ type Setup = {
   otherCourses?: number;
   locale?: string;
   viewport?: { width: number; height: number };
+  /** #1140 etappe 5b: kursets publiserte liste, når testen trenger en annen enn `PUBLISHED`. */
+  published?: Row[];
 };
 
 async function openBuilder(page: Page, setup: Setup = {}) {
@@ -140,7 +143,7 @@ async function openBuilder(page: Page, setup: Setup = {}) {
       contentRevision: 5,
       modules: [{ moduleId: "mod-a", sortOrder: 0, moduleTitle: "Modul A" }],
     },
-    published: PUBLISHED.map((row) => ({ ...row })),
+    published: (setup.published ?? PUBLISHED).map((row) => ({ ...row })),
     draft: setup.draft ?? null,
     newVersions: setup.newVersions ?? [],
     leftOut: setup.leftOut ?? [],
@@ -287,6 +290,60 @@ test.describe("#1140 etappe 3b — «Ta i bruk» på raden", () => {
       await expect(a.locator("[data-adopt]")).toBeVisible();
     });
   }
+});
+
+// #1140 etappe 5b: det samme for en seksjon.
+const WITH_SECTION_MAJOR: Row[] = [
+  { type: "MODULE", id: "mod-a", title: "Modul A", liveMajor: 1, newestMajor: 1 },
+  { type: "SECTION", id: "sec-b", title: "Seksjon B", liveMajor: 1, newestMajor: 2 },
+];
+
+test.describe("#1140 etappe 5b — «Ta i bruk» på en seksjonsrad", () => {
+  test("seksjonsraden sier at det finnes en nyere hovedversjon; «Ta i bruk» sendes som `shownMajor` på seksjonen", async ({ page }) => {
+    const state = await openBuilder(page, { published: WITH_SECTION_MAJOR });
+    const b = row(page, "sec-b");
+    await expect(b.locator("[data-item-newer-major]")).toHaveText(/Ny hovedversjon tilgjengelig \(v2\)/);
+    // KONTROLL: modulen står på sin nyeste og har ingen merknad.
+    await expect(row(page, "mod-a").locator("[data-item-newer-major], [data-adopt]")).toHaveCount(0);
+
+    await b.locator("[data-adopt]").click();
+    await expect(b.locator("[data-item-adopted]")).toHaveText(/Bytter til v2 når kurset publiseres \(nå v1\)/);
+    await expect(page.locator("#formPageDirty")).not.toHaveText("Alt lagret");
+    await b.locator("[data-adopt-cancel]").click();
+    await expect(b.locator("[data-item-newer-major]")).toBeVisible();
+
+    await b.locator("[data-adopt]").click();
+    await page.locator("#formSaveBtn").click();
+    await expect.poll(() => writes(state).length).toBe(1);
+    const sent = writes(state)[0];
+    expect(sent.path).toBe(`${API}/draft`);
+    const items = (sent.body as { items: Array<{ type: string; sectionId?: string; moduleId?: string; shownMajor?: number }> }).items;
+    expect(items.find((item) => item.sectionId === "sec-b")).toMatchObject({ type: "SECTION", shownMajor: 2 });
+    expect(items.find((item) => item.moduleId === "mod-a")).not.toHaveProperty("shownMajor");
+    await expect(row(page, "sec-b").locator("[data-item-adopted]")).toBeVisible();
+    await expect(publishButton(page)).toHaveText("Publiser");
+  });
+
+  test("med kursbevis: dialogen sier «1 element får ny hovedversjon» når det er en seksjon", async ({ page }) => {
+    await openBuilder(page, {
+      holders: 3,
+      published: WITH_SECTION_MAJOR,
+      draft: { id: "draft-1", revision: 2, items: [{ ...WITH_SECTION_MAJOR[0] }, { ...WITH_SECTION_MAJOR[1], shownMajor: 2 }] },
+    });
+    await expect(row(page, "sec-b").locator("[data-item-adopted]")).toBeVisible();
+    await publishButton(page).click();
+    await expect(page.locator("#courseVersionDialog")).toBeVisible();
+    await expect(page.locator("#courseVersionText")).toContainText("1 element får ny hovedversjon");
+  });
+
+  test("390 px: seksjonsraden med merknad og knapp får plass", async ({ page }) => {
+    await openBuilder(page, { published: WITH_SECTION_MAJOR, viewport: { width: 390, height: 800 } });
+    const adopt = row(page, "sec-b").locator("[data-adopt]");
+    await expect(adopt).toBeVisible();
+    const box = await adopt.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  });
 });
 
 test.describe("#1140 etappe 3b — kursets ene «Publiser»", () => {

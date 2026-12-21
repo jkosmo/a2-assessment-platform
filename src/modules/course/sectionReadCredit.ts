@@ -14,23 +14,26 @@
 //   3. Er K arkivert, teller en lesing gjort et annet sted bare når den er gjort fram til `archivedAt`. Ellers kunne et arkivert
 //      kurs bli «fullført uten kursbevis» av at noen leser en delt seksjon et annet sted, og da kan det ikke slettes (#1152). En
 //      lesing gjort i K selv teller som før: lesestien slipper ikke inn i et arkivert kurs, så den er gjort før arkiveringen.
-//   4. Den SENESTE av lesingene som er igjen, velges. Med den tidsbaserte regelen teller en senere lesing alltid i minst like
-//      mange kurs som en tidligere, så «seneste» mister aldri noe.
-//   5. Kursets regel for nåværende hovedversjon (`readCountsForCurrentVersion`, courseVersioning.ts) avgjør om den teller.
-//   6. Rapportens vindu gjelder den seneste lesingen, valgt FØR vinduet (planen, «Etter gjennomlesingen»).
+//   4. Hver lesing som er igjen, vurderes for seg (#1140 etappe 5b, `sectionReadCounts`). Den teller når
+//        a) hovedversjonen som ble lest, er MINST kursets krav for seksjonen (`CourseSectionRequirement.minSectionMajor`; en
+//           lesing uten kjent hovedversjon er av hovedversjon 1, for alt før 5a var det), og
+//        b) tidsregelen fra før 5b sier ja (`readCountsForCurrentVersion`, fryst: bare krav stilt før 5b).
+//      Seksjonen er lest når én lesing teller. Kravet er en terskel, som for moduler: en lesing av en nyere hovedversjon teller
+//      i et kurs som viser en eldre (produkteier 2026-12-20).
+//   5. Raden kurset får, er den seneste lesingen som teller, ellers den seneste.
+//   6. Rapportens vindu gjelder den raden, valgt FØR vinduet (planen, «Etter gjennomlesingen»).
 //
 // Elementlista velges av kalleren (`items`), og står i kontrakten: `participant` (det deltakeren kan lese nå) for fremdrift og
 // kursbevis, `all` (også seksjoner arkivert sammen med kurset) for #1152-vakta og rapportens «har lest i kurset».
 //
-// ⚠️ Hører til #1140 etappe 5: når hvert kurs kan velge sin egen hovedversjon av en seksjon, holder ikke den tidsbaserte regelen
-// lenger. Da må lesingen huske hvilken versjon som ble lest (`doc/DESIGN_1140.md`).
 import type { prisma } from "../../db/prisma.js";
 import type { ReportFilters } from "../reporting/types.js";
 import { findSectionItemsForCourses, type SectionItemList } from "./courseRepository.js";
 import { loadSectionReadRules, readCountsForCurrentVersion, type SectionReadRule } from "./courseVersioning.js";
 import { findLearnersSeeingCourses, type VisibilityClient } from "./learnerVisibility.js";
+import { findSectionReadRequirements } from "./sectionVersioning.js";
 
-type ReadCreditClient = Pick<typeof prisma, "course" | "courseItem" | "courseSectionRead" | "courseVersion"> & VisibilityClient;
+type ReadCreditClient = Pick<typeof prisma, "course" | "courseItem" | "courseSectionRead" | "courseVersion" | "courseSectionRequirement"> & VisibilityClient;
 
 export type { SectionItemList };
 
@@ -78,9 +81,22 @@ export type CourseForReadCredit = {
   archivedAt: Date | null;
   sectionIds: string[];
   rule: SectionReadRule | null | undefined;
+  /** #1140 etappe 5b: kravet per seksjon (laveste hovedversjon en lesing må være av). Mangler seksjonen: 1. */
+  minMajors?: ReadonlyMap<string, number>;
 };
 
-export type ReadForCredit = { userId: string; courseId: string | null; sectionId: string; readAt: Date };
+/** `readMajor`: hovedversjonen som ble lest; 0 eller utelatt når den ikke er kjent (lesinger fra før 5a). */
+export type ReadForCredit = { userId: string; courseId: string | null; sectionId: string; readAt: Date; readMajor?: number };
+
+/**
+ * #1140 etappe 5b: teller denne lesingen for seksjonen i kurset? Punkt 4 i regelen over. Ren funksjon. (`markSectionRead`
+ * spør bare tidsregelen fra før 5b: den avgjør om en gammel lesing skal få nytt tidspunkt.)
+ */
+export function sectionReadCounts(course: Pick<CourseForReadCredit, "rule" | "minMajors">, sectionId: string, read: Pick<ReadForCredit, "readAt" | "readMajor">): boolean {
+  const readMajor = read.readMajor && read.readMajor > 0 ? read.readMajor : 1;
+  if (readMajor < (course.minMajors?.get(sectionId) ?? 1)) return false;
+  return readCountsForCurrentVersion(course.rule, sectionId, read.readAt);
+}
 
 /**
  * Regelen, uten database. `sees(userId, courseId)` svarer for kurs og deltakere med en lesing gjort et annet sted; den spørres
@@ -107,7 +123,7 @@ export function creditSectionReads(input: {
   const readers = new Map<string, Set<string>>();
   for (const course of input.courses) {
     for (const sectionId of new Set(course.sectionIds)) {
-      const latest = new Map<string, ReadForCredit>();
+      const best = new Map<string, { read: ReadForCredit; counts: boolean }>();
       for (const read of readsBySection.get(sectionId) ?? []) {
         if (read.courseId !== course.id) {
           // Punkt 3: et arkivert kurs teller bare lesinger gjort et annet sted fram til arkiveringen.
@@ -115,15 +131,15 @@ export function creditSectionReads(input: {
           // Punkt 2: gjort et annet sted teller bare i et kurs deltakeren ser.
           if (!input.sees(read.userId, course.id)) continue;
         }
-        // Punkt 4: den seneste.
-        const seen = latest.get(read.userId);
-        if (!seen || read.readAt.getTime() > seen.readAt.getTime()) latest.set(read.userId, read);
+        // Punkt 4 og 5: hver lesing for seg; den seneste som teller, ellers den seneste.
+        const counts = sectionReadCounts(course, sectionId, read);
+        const seen = best.get(read.userId);
+        const better = !seen || (counts && !seen.counts) || (counts === seen.counts && read.readAt.getTime() > seen.read.readAt.getTime());
+        if (better) best.set(read.userId, { read, counts });
       }
-      for (const [userId, { readAt, courseId: readInCourseId }] of latest) {
-        // Punkt 6: vinduet etter at den seneste er valgt.
+      for (const [userId, { read: { readAt, courseId: readInCourseId }, counts }] of best) {
+        // Punkt 6: vinduet etter at raden er valgt.
         if (!inWindow(readAt)) continue;
-        // Punkt 5: kursets regel for nåværende hovedversjon.
-        const counts = readCountsForCurrentVersion(course.rule, sectionId, readAt);
         rows.push({ userId, courseId: course.id, sectionId, readAt, readInCourseId, counts });
         readers.set(course.id, (readers.get(course.id) ?? new Set()).add(userId));
         if (counts) {
@@ -157,10 +173,11 @@ export async function findSectionReadCredit(client: ReadCreditClient, input: Sec
     throw new Error("findSectionReadCredit: knownVisibleCourseIds and visibilityComplete apply to exactly one participant.");
   }
   const courseIds = [...new Set(input.courseIds)];
-  const [courses, items, rules] = await Promise.all([
+  const [courses, items, rules, minMajors] = await Promise.all([
     client.course.findMany({ where: { id: { in: courseIds } }, select: { id: true, enrollmentPolicy: true, archivedAt: true } }),
     findSectionItemsForCourses(client, courseIds, input.items),
     loadSectionReadRules(client, courseIds),
+    findSectionReadRequirements(client, courseIds),
   ]);
   const only = input.onlySectionIds ? new Set(input.onlySectionIds) : null;
   const sectionsByCourse = new Map<string, string[]>();
@@ -177,7 +194,7 @@ export async function findSectionReadCredit(client: ReadCreditClient, input: Sec
       ...(input.userIds ? { userId: { in: input.userIds } } : {}),
       ...(input.filters?.orgUnit ? { user: { department: input.filters.orgUnit } } : {}),
     },
-    select: { userId: true, courseId: true, sectionId: true, readAt: true },
+    select: { userId: true, courseId: true, sectionId: true, readAt: true, readMajor: true },
   });
 
   // Synligheten slås bare opp der den kan endre svaret: et begrenset kurs, en lesing gjort et annet sted, og (i et arkivert kurs)
@@ -211,6 +228,7 @@ export async function findSectionReadCredit(client: ReadCreditClient, input: Sec
       archivedAt: course.archivedAt,
       sectionIds: sectionsByCourse.get(course.id) ?? [],
       rule: rules.get(course.id),
+      minMajors: minMajors.get(course.id),
     })),
     reads,
     sees: (userId, courseId) =>

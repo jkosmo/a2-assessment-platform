@@ -41,7 +41,7 @@ async function claimRevisionForItemWrite(client: ContentWriteTx, courseId: strin
 }
 import { createCourseRepository } from "./courseRepository.js";
 import { adoptModuleMajorsInCourse, findModuleMajorProblems, moduleMajorInvalidError, syncModuleRequirements } from "../adminContent/moduleVersioning.js";
-import { syncSectionRequirements } from "./sectionVersioning.js";
+import { adoptSectionMajorsInCourse, findSectionMajorProblems, sectionMajorInvalidError, syncSectionRequirements } from "./sectionVersioning.js";
 
 // #934 skive 3: kursets innhold er rekkefølgen av moduler og seksjoner. Diskusjonsbryteren per element er
 // ikke innhold — å slå den av eller på gir ingen ny versjon.
@@ -214,11 +214,11 @@ export async function updateCourse(
     const snapshot = options?.items ? await createCourseRepository(tx).snapshotContent(courseId) : NO_SECTION_SNAPSHOT;
     const written = await writeCourseEditionFields(tx, courseId, input, actorId, { items: options?.items, expectedRevision: options?.expectedRevision });
     let itemsBump: CourseVersionBump | null = null;
-    if (written.items && (written.items.sequenceChanged || written.items.adopted.length > 0)) {
+    if (written.items && (written.items.sequenceChanged || written.items.adopted.length > 0 || written.items.adoptedSections.length > 0)) {
       itemsBump = await applyCourseVersionChange(
         tx,
         courseId,
-        { kind: "question", answer: options?.version, confirmEmailRecipients: options?.confirmEmailRecipients, raiseModules: written.items.adopted },
+        { kind: "question", answer: options?.version, confirmEmailRecipients: options?.confirmEmailRecipients, raiseModules: written.items.adopted, raiseSections: written.items.adoptedSections },
         snapshot,
         actorId,
       );
@@ -526,7 +526,8 @@ export async function duplicateCourse(sourceCourseId: string, actorId: string) {
 export type CourseItemInput =
   // #1140 etappe 3b: `shownMajor` er «Ta i bruk» (courseSchemas.ts). Utelatt = som nå.
   | { type: "MODULE"; moduleId: string; discussionsEnabled?: boolean; shownMajor?: number }
-  | { type: "SECTION"; sectionId: string; discussionsEnabled?: boolean };
+  // #1140 etappe 5b: det samme for en seksjon.
+  | { type: "SECTION"; sectionId: string; discussionsEnabled?: boolean; shownMajor?: number };
 
 // Sets the full ordered sequence of a course's items — modules and learning
 // sections interleaved (#486/B2). sortOrder follows array position. During the
@@ -609,12 +610,23 @@ async function relinkItemThreads(
  * #1140 etappe 3b: hva en skriving av elementlista endret i innholdet. `sequenceChanged`: rekkefølgen av moduler og seksjoner.
  * `adopted`: modulene kurset tok en nyere hovedversjon av i bruk («Ta i bruk»). Begge er endret innhold (versjonsspørsmålet).
  */
-export type CourseItemsChange = { sequenceChanged: boolean; adopted: Array<{ moduleId: string; major: number }> };
+export type CourseItemsChange = {
+  sequenceChanged: boolean;
+  adopted: Array<{ moduleId: string; major: number }>;
+  /** #1140 etappe 5b: seksjonene kurset tok en nyere hovedversjon av i bruk. */
+  adoptedSections: Array<{ sectionId: string; major: number }>;
+};
 
 /** Regelen for `shownMajor` i en liste, uten å skrive: lagringen av utkastet kaller den, så feilen kommer ved lagring. */
 export async function assertCourseItemMajorsAllowed(client: ContentWriteTx, courseId: string, items: CourseItemInput[]): Promise<void> {
   const problems = await findModuleMajorProblems(client, courseId, requestedMajors(items));
   if (problems.length > 0) throw moduleMajorInvalidError(problems);
+  const sectionProblems = await findSectionMajorProblems(client, courseId, requestedSectionMajors(items));
+  if (sectionProblems.length > 0) throw sectionMajorInvalidError(sectionProblems);
+}
+
+function requestedSectionMajors(items: CourseItemInput[]): Array<{ sectionId: string; major: number }> {
+  return items.flatMap((item) => (item.type === "SECTION" && item.shownMajor !== undefined ? [{ sectionId: item.sectionId, major: item.shownMajor }] : []));
 }
 
 function requestedMajors(items: CourseItemInput[]): Array<{ moduleId: string; major: number }> {
@@ -637,10 +649,10 @@ async function writeCourseItems(
   // #934 skive 3: øyeblikksbildet tas FØR noe skrives.
   const snapshot = await createCourseRepository(client).snapshotContent(courseId);
   const change = await writeCourseItemRows(client, courseId, items, options);
-  if (!change.sequenceChanged && change.adopted.length === 0) return null;
+  if (!change.sequenceChanged && change.adopted.length === 0 && change.adoptedSections.length === 0) return null;
   const request = options?.versionRequest ?? { kind: "question" };
-  const withAdopted: CourseVersionRequest = request.kind === "question" && change.adopted.length > 0
-    ? { ...request, raiseModules: [...(request.raiseModules ?? []), ...change.adopted] }
+  const withAdopted: CourseVersionRequest = request.kind === "question" && (change.adopted.length > 0 || change.adoptedSections.length > 0)
+    ? { ...request, raiseModules: [...(request.raiseModules ?? []), ...change.adopted], raiseSections: [...(request.raiseSections ?? []), ...change.adoptedSections] }
     : request;
   return applyCourseVersionChange(client, courseId, withAdopted, snapshot, options?.actorId);
 }
@@ -693,6 +705,8 @@ export async function writeCourseItemRows(
     await syncSectionRequirements(client, courseId, { requirementsFrom: options?.requirementsFrom });
     // #1140 etappe 3b: «Ta i bruk», etter at nye moduler har fått rad. Regelen sjekkes på nytt her, under låsen.
     const adopted = await adoptModuleMajorsInCourse(client, courseId, requestedMajors(items));
+    // #1140 etappe 5b: det samme for seksjoner.
+    const adoptedSections = await adoptSectionMajorsInCourse(client, courseId, requestedSectionMajors(items));
     await client.course.update({ where: { id: courseId }, data: { updatedAt: new Date() } });
     // #803: itemsUpdated audit commits atomically with the item rewrite.
     await recordAuditEvent(
@@ -705,7 +719,7 @@ export async function writeCourseItemRows(
       },
       client,
     );
-    return { sequenceChanged: courseItemSequenceChanged(previous, items), adopted };
+    return { sequenceChanged: courseItemSequenceChanged(previous, items), adopted, adoptedSections };
   }
 }
 

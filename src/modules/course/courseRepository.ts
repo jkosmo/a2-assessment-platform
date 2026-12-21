@@ -261,13 +261,16 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
     //
     // #1140 etappe 5a: lesingen husker versjonen kurset viste (`shown`) og hovedversjonen dens (`readMajor`; 0 når versjonen
     // mangler tall). Raden deltakeren har for kurset og seksjonen, får versjonen når hen leser på nytt. En lesing av en NYERE
-    // hovedversjon enn raden har, blir en ny rad, og den gamle står med sitt tidspunkt (kan ikke skje før 5b: alle står på 1).
-    // Hvilke lesinger som teller, avgjøres som før (tidsregelen under); den regelen byttes i 5b.
+    // hovedversjon enn raden har, blir en ny rad, og den gamle står med sitt tidspunkt.
+    // 5b: hvilke lesinger som teller, avgjøres i sectionReadCredit.ts (hovedversjonen mot kursets krav, og tidsregelen fra før
+    // 5b). Tidsregelen under gjelder bare krav stilt før 5b: en lesing som ikke oppfyller et slikt, får nytt tidspunkt.
     async markSectionRead(locked: LearnerContentTx, userId: string, courseId: string, sectionId: string, shown: ShownSectionVersion) {
       const readMajor = shown.versionMajor ?? 0;
       const rows = await locked.courseSectionRead.findMany({ where: { userId, courseId, sectionId }, orderBy: { readMajor: "desc" } });
       const newest = rows[0] ?? null;
-      if (newest && newest.readMajor > 0 && readMajor > newest.readMajor) {
+      // En rad uten kjent hovedversjon (fra før 5a) er en lesing av hovedversjon 1: alt før 5a var det. Leses en NYERE
+      // hovedversjon, står den raden som den er (tidspunktet er når hen leste den gamle), og den nye lesingen blir en ny rad.
+      if (newest && readMajor > Math.max(newest.readMajor, 1)) {
         const created = await locked.courseSectionRead.create({ data: { userId, courseId, sectionId, sectionVersionId: shown.versionId, readMajor } });
         return { read: created, changed: true };
       }
@@ -285,7 +288,8 @@ export function createCourseRepository(client: CourseRepositoryClient = prisma) 
       const courseIds = [...new Set([courseId, ...courses.map((row) => row.courseId)])];
       const rules = await loadSectionReadRules(locked, courseIds);
       if (courseIds.every((id) => readCountsForCurrentVersion(rules.get(id), sectionId, read.readAt))) {
-        return { read, changed: existing === null };
+        // `changed`: raden er ny, eller den har fått en annen versjon enn den hadde. Da sjekkes kursbevisene i de andre kursene.
+        return { read, changed: existing === null || existing.sectionVersionId !== read.sectionVersionId };
       }
       const refreshed = await locked.courseSectionRead.update({ where: { id: read.id }, data: { readAt: new Date() } });
       return { read: refreshed, changed: true };

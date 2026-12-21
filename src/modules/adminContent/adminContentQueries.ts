@@ -304,9 +304,9 @@ export async function buildCourseExportEnvelope(
   // Full mixed sequence — modules + learning sections in order (#512).
   // #958: eksporten må se ALT. En eksport som droppet det arkiverte ville stille endret kurset ved
   // import — filveien er hovedveien innhold flyttes på (doc/DECISIONS.md), så tap her er permanent.
-  type ExportItem = { type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string };
+  type ExportItem = { type: "MODULE"; moduleId: string; shownMajor?: number } | { type: "SECTION"; sectionId: string; shownMajor?: number };
   const editionItems: ExportItem[] = draftPayload
-    ? draftPayload.items.map((item) => (item.type === "MODULE" ? { type: "MODULE" as const, moduleId: item.moduleId, shownMajor: item.shownMajor } : { type: "SECTION" as const, sectionId: item.sectionId }))
+    ? draftPayload.items.map((item) => (item.type === "MODULE" ? { type: "MODULE" as const, moduleId: item.moduleId, shownMajor: item.shownMajor } : { type: "SECTION" as const, sectionId: item.sectionId, shownMajor: item.shownMajor }))
     : [...(await courseRepo.findAllCourseItems(courseId))]
         .sort((a, b) => a.sortOrder - b.sortOrder)
         .map((item): ExportItem => {
@@ -327,6 +327,11 @@ export async function buildCourseExportEnvelope(
     { userId: exportedBy.userId, roles: exportedBy.roles ?? [] },
   );
 
+  // #1140 etappe 5c: en seksjon kurset står på en ELDRE hovedversjon av, reiser med versjonen kurset viser (samme regel som
+  // importens sjekk av utdatert fil). De andre som før.
+  const { findCourseSectionExportVersions } = await import("./courseSectionExportVersions.js");
+  const sectionVersions = await findCourseSectionExportVersions(courseId, editionItems.flatMap((item) => (item.type === "SECTION" ? [item] : [])));
+
   // #749 (Layer A): running budget for inlined section-asset bytes across the whole envelope.
   // Enforced inside buildSectionExportPayload; throws a ValidationError if the total exceeds the cap.
   const assetBudget = { total: 0 };
@@ -334,7 +339,7 @@ export async function buildCourseExportEnvelope(
   const itemPayloads = await Promise.all(
     editionItems.map(async (item, sortOrder) => {
         if (item.type === "SECTION") {
-          const sectionVersion = await buildSectionExportPayload(item.sectionId, assetBudget);
+          const sectionVersion = await buildSectionExportPayload(item.sectionId, assetBudget, sectionVersions.get(item.sectionId)?.versionId);
           // #1095: identiteten følger med, så fila kan komme tilbake som en oppdatering. `versionNo` er
           // nummeret på versjonen fila FAKTISK BÆRER (seksjon: nyeste; modul: se under). Er det en annen
           // når fila kommer tilbake — noen justerte elementet — er fila utdatert, og oppdateringen
@@ -421,7 +426,10 @@ export async function buildSectionExportPayload(
   // ga v1, og en pakke fra «det jeg nettopp skrev» inneholdt det gamle. `versions` er sortert nyeste
   // først; den aktive er reserve for en seksjon uten versjoner i lista.
   const sourceVersion = versionId
-    ? (section.versions.find((v) => v.id === versionId) ?? (section.activeVersion?.id === versionId ? section.activeVersion : null))
+    ? (section.versions.find((v) => v.id === versionId)
+      ?? (section.activeVersion?.id === versionId ? section.activeVersion : null)
+      // #1140 etappe 5c: en eldre hovedversjon et kurs står på, er verken den nyeste eller den levende.
+      ?? (await prisma.courseSectionVersion.findFirst({ where: { id: versionId, sectionId } })))
     : (section.versions[0] ?? section.activeVersion ?? null);
   if (!sourceVersion) {
     throw new Error("Section has no versions to export.");

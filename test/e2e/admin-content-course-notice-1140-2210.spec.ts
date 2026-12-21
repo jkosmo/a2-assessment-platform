@@ -131,6 +131,21 @@ test.describe("2.210.0 — merket «Ny hovedversjon» i kurslista", () => {
     await expect(rowOf("Kurs uten").locator("[data-newer-major]")).toHaveCount(0);
   });
 
+  // #1140 etappe 5b: seksjoner teller med, og teksten sier «element» når en seksjon er blant dem.
+  test("seksjoner teller med i merket: «element» i stedet for «modul»", async ({ page }) => {
+    await setup(page, {
+      courses: [
+        baseCourse({ id: "c-sec", title: "Kurs seksjon", publishedAt: "2026-12-01T12:00:00.000Z", newerModuleMajors: 0, newerSectionMajors: 1 }),
+        baseCourse({ id: "c-both", title: "Kurs begge", publishedAt: "2026-12-01T12:00:00.000Z", newerModuleMajors: 2, newerSectionMajors: 1 }),
+      ],
+    });
+    const rowOf = (title: string) => page.locator("#coursesTableBody tr").filter({ hasText: title });
+    await expect(rowOf("Kurs seksjon").locator("[data-newer-major]")).toHaveAttribute("data-newer-major", "1");
+    await expect(rowOf("Kurs seksjon").locator("[data-newer-major]")).toHaveAttribute("title", "1 element har en ny hovedversjon som kurset ikke bruker ennå. Åpne kurset og trykk «Ta i bruk» på raden.");
+    await expect(rowOf("Kurs begge").locator("[data-newer-major]")).toHaveAttribute("data-newer-major", "3");
+    await expect(rowOf("Kurs begge").locator("[data-newer-major]")).toHaveAttribute("title", "3 elementer har en ny hovedversjon som kurset ikke bruker ennå. Åpne kurset og trykk «Ta i bruk» på radene.");
+  });
+
   test("390 px: merket bryter ikke sida", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await setup(page, { courses: [baseCourse({ id: "c-one", title: "Et kurs med en lang tittel som må brytes over flere linjer", newerModuleMajors: 2 })] });

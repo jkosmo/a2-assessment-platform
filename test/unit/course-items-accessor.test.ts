@@ -322,6 +322,8 @@ describe("#958 bevisporten og deltakersekvensen får radene fra samme dør", () 
       },
       // #934 skive 3: ingen hovedversjon er laget — alle lesinger teller.
       courseVersion: { findMany: async () => [] },
+      // #1140 etappe 5b: kravet per kurs og seksjon. Ingen rader: kravet er 1.
+      courseSectionRequirement: { findMany: async () => [] },
       courseCompletion: {
         findUnique: async ({ where }: { where: { userId_courseId_versionMajor?: { versionMajor?: unknown } } }) => {
           // #934: oppslaget skal bære kursets hovedversjon; ekte Prisma avviser `undefined` her.

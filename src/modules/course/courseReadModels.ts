@@ -104,6 +104,8 @@ export interface AdminCourseListItem {
    * kurs forfatteren ikke forvalter og for arkiverte.
    */
   newerModuleMajors: number;
+  /** #1140 etappe 5b: antall seksjoner med en nyere hovedversjon enn kurset står på. */
+  newerSectionMajors: number;
   /** #1152 skive 4b: bare på arkiverte kurs. «Slettes <dato>», «beholdes» med koden, eller ukjent (content/archivedRetention.ts). */
   retention?: ArchivedRetention;
 }

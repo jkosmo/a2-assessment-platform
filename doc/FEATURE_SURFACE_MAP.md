@@ -2253,7 +2253,28 @@ alltid den levende; regelen blir virksom i 5b.
 | Tall på versjonen | `sectionVersioning.ts` `activateSectionVersion` (opprettet publisert, publisert, gjenopprettet med kurset) | samme |
 | Raden per kurs og seksjon | `sectionVersioning.ts` `syncSectionRequirements` (kalt der elementradene skrives) | samme |
 
-**Ikke gjennom regelen ennå (5b og 5c):** hvilke lesinger som teller (`sectionReadCredit.ts`, tidsregelen), publiseringen av en
-seksjon (går til alle kurs), kurseksporten og importen, figurenes språk, aktivitetsrapportens tittel og «Min statistikk».
+**5b (2.219.0):**
+
+| Flate | Hvor | Test |
+|---|---|---|
+| Mindre eller hovedversjon, seksjonssida | `admin-content-sections.js` `openSectionPublishDialog`; `POST …/publish-versioned` | `section-draft-1163.spec`, `m2-section-majors-1140-e5b` |
+| Hvilke kurs en mindre versjon når | `courseVersioning.ts` `findMinorVersionReach` → `filterCoursesOnSectionLine` | `m2-section-majors-1140-e5b` |
+| «Ta i bruk» på seksjonsraden | `admin-content-courses.js` (`courseItemAdopted`, `courseItemNewerMajor`); `adoptSectionMajorsInCourse` | `admin-content-course-adopt-1140-e3b.spec`, `m2-section-majors-1140-e5b` |
+| Merket i kurslista | `newerSectionMajors` (`countSectionsBehindPerCourse`) | `admin-content-course-notice-1140-2210.spec` |
+| Kravet ved hovedversjon av kurset | `applyCourseVersionChange` → `raiseSectionRequirementInCourse` | `m2-section-majors-1140-e5b` |
+| Hvilke lesinger som teller | `sectionReadCredit.ts` `sectionReadCounts` | samme |
+| Kursets «Publiser» (linja, og hovedversjon med kurset) | `coursePublishService.ts` `findCourseEditionVersions`, `editionSectionKind` | samme |
+
+**5c (2.219.0):**
+
+| Flate | Hvor | Test |
+|---|---|---|
+| Kurseksporten | `adminContentQueries.ts` `buildCourseExportEnvelope` → `findCourseSectionExportVersions` | `m2-section-majors-1140-e5c` |
+| Importen («utdatert», «uendret», eldre linje) | `contentImportService.ts` (samme funksjon) | samme |
+| Figurenes språk og oppsett | `assetCommands.ts` `publishedAssetRefs` | samme |
+| Aktivitetsrapportens tittel | `activityReport.ts` `getActivityRecent`: den nyeste publiserte, som for moduler (#1177) | samme, `m2-section-draft-1163` |
+| Ordene i «Min statistikk» | `myStats.ts` `wordsForRead` | ikke egen test (kjent mangel) |
+
+**Fortsatt felles for alle kurs:** om seksjonen er tilgjengelig (`sectionAvailableWhere`), og tilgangen til bildene.
 
 **Vakt:** `test/section-version-guard.test.js`.

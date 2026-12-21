@@ -21,6 +21,7 @@ import type { DbTransactionClient } from "../../db/transaction.js";
 import type { ContentWriteTx } from "../../db/contentLock.js";
 import { AppError, ConflictError, NotFoundError } from "../../errors/AppError.js";
 import { filterCoursesOnModuleLine, raiseModuleRequirementInCourse } from "../adminContent/moduleVersioning.js";
+import { filterCoursesOnSectionLine, raiseSectionRequirementInCourse } from "./sectionVersioning.js";
 import { assertNoCourseDraftBlocksWrite } from "./courseDraft.js";
 import { assertNotArchived } from "../content/archivedGuard.js";
 
@@ -211,7 +212,14 @@ export type CourseVersionBump = {
  * kurset, heves kravet deres her. Blir det mindre, skjer ingenting. Slik kan ikke kursets versjon og kravet komme fra to svar.
  */
 export type CourseVersionRequest =
-  | { kind: "question"; answer?: CourseVersionChoice; confirmEmailRecipients?: number; raiseModules?: Array<{ moduleId: string; major: number }> }
+  | {
+      kind: "question";
+      answer?: CourseVersionChoice;
+      confirmEmailRecipients?: number;
+      raiseModules?: Array<{ moduleId: string; major: number }>;
+      /** #1140 etappe 5b: seksjonene kurset tok en ny hovedversjon av i bruk med denne endringen. Som `raiseModules`. */
+      raiseSections?: Array<{ sectionId: string; major: number }>;
+    }
   | { kind: "minor" };
 
 /**
@@ -290,26 +298,35 @@ export async function applyCourseVersionChange(
       );
     }
     const now = new Date();
-    const after = await snapshot.after();
     // #934 skive 5a-3: kravet heves i samme transaksjon, i kursene som fikk hovedversjon. Det er ingen glipe (sannhetstabellen).
     for (const raise of request.kind === "question" ? (request.raiseModules ?? []) : []) {
       if (await raiseModuleRequirementInCourse(client, courseId, raise.moduleId, raise.major)) raisedModuleIds.push(raise.moduleId);
     }
+    // #1140 etappe 5b: det samme for seksjoner. Lesinger av en eldre hovedversjon teller ikke lenger i dette kurset.
+    for (const raise of request.kind === "question" ? (request.raiseSections ?? []) : []) {
+      await raiseSectionRequirementInCourse(client, courseId, raise.sectionId, raise.major);
+    }
+    // Øyeblikksbildet «etter» tas etter at kravene er hevet: en seksjon som blir hovedversjon sammen med kurset, tas i bruk av
+    // kravhevingen over, og først da viser kurset den. Tatt før, ville e-posten sagt at ingenting var endret.
+    const after = await snapshot.after();
     const changedItemCount = countChangedItems(before, after, snapshot.modulesBefore, await snapshot.modulesAfter(), raisedModuleIds);
     // Raden for versjonen som slutter: det som gjaldt rett før endringen. Fantes den (kurset har hatt en
     // hovedversjon før), skrives slutten av den over starten — regelen sammenligner slutten av N−1 med
     // starten av N, så en seksjon som fikk ny versjon INNENFOR N−1 (mindre versjon, #1095) ikke telles
     // som endret en gang til.
-    await client.courseVersion.upsert({
+    // #1140 etappe 5b: en rad fra før 5b (`legacyReadRule`) røres ikke. Tidsregelen er fryst på den, og skrevet over ville et
+    // krav om ny lesing kunne forsvinne. En nyere rad skrives over som før (ingen regel leser den lenger).
+    const ending = await client.courseVersion.findUnique({
       where: { courseId_versionMajor: { courseId, versionMajor: from.major } },
-      update: { sectionVersionsJson: JSON.stringify(before) },
-      create: {
-        courseId,
-        versionMajor: from.major,
-        publishedAt: course.publishedAt ?? now,
-        sectionVersionsJson: JSON.stringify(before),
-      },
+      select: { id: true, legacyReadRule: true },
     });
+    if (!ending) {
+      await client.courseVersion.create({
+        data: { courseId, versionMajor: from.major, publishedAt: course.publishedAt ?? now, sectionVersionsJson: JSON.stringify(before) },
+      });
+    } else if (!ending.legacyReadRule) {
+      await client.courseVersion.update({ where: { id: ending.id }, data: { sectionVersionsJson: JSON.stringify(before) } });
+    }
     await client.courseVersion.create({
       data: { courseId, versionMajor: to.major, publishedAt: now, sectionVersionsJson: JSON.stringify(after), changedItemCount },
     });
@@ -394,18 +411,23 @@ export async function applyMinorVersionToCoursesContaining(
  * publiseringen (`countEditionOtherCourses`), med SAMME utvalg, så tallet forfatteren ser, er kursene som får versjonen.
  */
 export async function findMinorVersionReach(
-  client: Pick<DbTransactionClient, "course" | "module" | "courseModuleRequirement">,
+  client: Pick<DbTransactionClient, "course" | "module" | "courseModuleRequirement" | "courseSection" | "courseSectionRequirement">,
   refs: ReadonlyArray<{ sectionId: string } | { moduleId: string }>,
   exceptCourseId?: string,
 ): Promise<string[]> {
   const reached = new Set<string>();
-  const sectionRefs = refs.filter((one): one is { sectionId: string } => "sectionId" in one);
-  if (sectionRefs.length > 0) {
+  // #1140 etappe 5b: en seksjon når kursene som står på linja til den levende versjonen, som en modul. Uten tall på den levende
+  // (publisert av en container fra før 5a) er linja ukjent: alle kurs med seksjonen, som før.
+  for (const { sectionId } of refs.filter((one): one is { sectionId: string } => "sectionId" in one)) {
     const courses = await client.course.findMany({
-      where: { OR: sectionRefs.map((one) => ({ items: { some: one } })), ...(exceptCourseId ? { id: { not: exceptCourseId } } : {}) },
+      where: { items: { some: { sectionId } }, ...(exceptCourseId ? { id: { not: exceptCourseId } } : {}) },
       select: { id: true },
     });
-    for (const course of courses) reached.add(course.id);
+    const withSection = courses.map((course) => course.id);
+    const section = await client.courseSection.findUnique({ where: { id: sectionId }, select: { activeVersion: { select: { versionMajor: true } } } });
+    const line = section?.activeVersion?.versionMajor ?? null;
+    const onLine = line === null ? withSection : await filterCoursesOnSectionLine(client, sectionId, line, withSection);
+    for (const id of onLine) reached.add(id);
   }
   for (const { moduleId } of refs.filter((one): one is { moduleId: string } => "moduleId" in one)) {
     const module = await client.module.findUnique({ where: { id: moduleId }, select: { activeVersion: { select: { versionMajor: true } } } });
@@ -444,9 +466,9 @@ export function sameLocalizedText(a: string | null | undefined, b: string | null
 export type SectionReadRule = { since: Date; unchanged: Set<string> };
 
 /**
- * Regelen for kursenes NÅVÆRENDE hovedversjon, per kurs. Et kurs uten rader har ingen regel (`null`):
- * alle lesinger teller, som før skive 3. Raden med høyest hovedversjon er den nåværende — rader lages
- * bare når en hovedversjon lages, i samme transaksjon som kursets versjon økes.
+ * Tidsregelen, per kurs: kravet om ny lesing fra kursets siste hovedversjon FØR #1140 etappe 5b. Et kurs uten slike rader har
+ * ingen regel (`null`). Raden med høyest hovedversjon blant dem er den som gjaldt da 5b kom. Regelen er fryst: nye
+ * hovedversjoner endrer den ikke (og fjerner ikke et krav som ikke er oppfylt, slik regelen gjorde før 5b).
  */
 export async function loadSectionReadRules(
   client: Pick<DbTransactionClient, "courseVersion">,
@@ -454,8 +476,10 @@ export async function loadSectionReadRules(
 ): Promise<Map<string, SectionReadRule | null>> {
   const rules = new Map<string, SectionReadRule | null>();
   if (courseIds.length === 0) return rules;
+  // #1140 etappe 5b: bare radene fra før 5b. Kravene om ny lesing som ble stilt da, står; hovedversjoner etter 5b stiller
+  // kravet gjennom seksjonens hovedversjon (sectionReadCredit.ts), og radene deres leses ikke her.
   const rows = await client.courseVersion.findMany({
-    where: { courseId: { in: courseIds } },
+    where: { courseId: { in: courseIds }, legacyReadRule: true },
     select: { courseId: true, versionMajor: true, publishedAt: true, sectionVersionsJson: true },
   });
   const byCourse = new Map<string, typeof rows>();
