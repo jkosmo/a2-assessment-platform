@@ -61,7 +61,9 @@ describe("#1079 — skillets forside", () => {
   });
 
   it("beskrivelsen sier hva skillet gjør OG når det skal brukes, i tredje person", () => {
-    expect(beskrivelse).toMatch(/^Builds /);
+    // 2.220.0: versjonen står først, så den synes i ferdighetsoversikten (test/unit/skill-version-sync.test.ts). Rett etter
+    // kommer verbet i tredje person, som før.
+    expect(beskrivelse).toMatch(/^v\d+\.\d+\.\d+ – Builds /);
     expect(beskrivelse).toContain("Use when");
     // Ordene en forfatter faktisk bruker — uten dem velges ikke skillet når en presentasjon lastes opp.
     for (const ord of ["PowerPoint", ".pptx", "presentasjon", "kurs", "test"]) expect(beskrivelse).toContain(ord);

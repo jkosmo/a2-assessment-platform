@@ -10,11 +10,12 @@
 // måling er det godt nok. Til noe som skal ha rettsvirkning er det ikke det; da må API-veien med
 // agent-token brukes, der plattformen selv ser hvem som skrev.
 //
-// SKILL_VERSION følger plattformens package.json (testen `skill-provenance-1033` håndhever det), så
-// «hvilken versjon av skillet laget dette?» kan besvares fra revisjonsraden.
+// SKILL_VERSION følger plattformens package.json, så «hvilken versjon av skillet laget dette?» kan besvares fra
+// revisjonsraden. Tallet settes av `scripts/sync-skill-version.mjs` i repoet (aldri for hånd), sammen med de to
+// stedene i SKILL.md; testen `skill-version-sync` feiler når de ikke er like.
 
 export const SKILL_NAME = "a2-authoring-api";
-export const SKILL_VERSION = "2.219.0";
+export const SKILL_VERSION = "2.220.0";
 
 /**
  * @param {{ agentRunId?: string }} [options]  agentRunId når kjøringen har en (samme id som API-veien bruker)

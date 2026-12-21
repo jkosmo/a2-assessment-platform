@@ -104,6 +104,9 @@ node skills/a2-authoring-api/scripts/import-package.mjs --file skills/a2-authori
 The fixture creates a course with 2 learning sections + one module of each assessment mode
 (FREETEXT_ONLY / MCQ_ONLY / FREETEXT_PLUS_MCQ) as **drafts**, and prints admin links + an
 `agentRunId`. Package the skill as a distributable zip with `npm run skill:package`.
+The skill's version is never edited by hand: `scripts/sync-skill-version.mjs` copies it from `package.json` into the
+`description` and the body of `SKILL.md` and into `SKILL_VERSION`, before every build and before packaging
+(`npm run skill:sync` to run it yourself, `npm run skill:check` to only compare).
 
 - Agent-authoring integration tests (native Postgres, no Docker):
   `npm run test:integration:native -- test/agent-authoring-validate.test.ts test/agent-authoring-orchestration.test.ts test/agent-authoring-audit.test.ts test/agent-authoring-token.test.ts test/agent-authoring-skill-import.test.ts`

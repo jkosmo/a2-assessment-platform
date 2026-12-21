@@ -1,12 +1,12 @@
 ---
 name: a2-authoring-api
 description: >
-  Builds draft courses, learning sections and test modules for A-2 læringsplattform (the A-2 learning platform) from
-  source material, in a stepwise dialogue with approval gates. Use when the user wants a course,
+  v2.220.0 – Builds draft courses, learning sections and test modules for A-2 læringsplattform (the A-2 learning
+  platform) from source material, stepwise with approval gates. Use when the user wants a course,
   section, module or test made for the platform — from a PowerPoint presentation (.pptx, slides,
   lysark, presentasjon), from documents, notes or a transcript, from web sources, or from their own
   description (e.g. "lag et kurs av denne presentasjonen", "lag et kurs for prosjektledere i
-  agentisk KI", "lag en test til denne seksjonen") — or ADJUSTS a course that is already on the
+  agentisk KI", "lag en test til denne seksjonen") — or ADJUSTS a course already on the
   platform from its export file ("juster kurset", "oppdater seksjon 3", "bytt ut testen"), changing
   only what the author asks for. Reads the presentation file itself, keeps its graphics (figures,
   cards, callouts, icons, screenshots), writes multiple-choice and free-text tests, translates to
@@ -22,6 +22,19 @@ you make is an unpublished **draft**; a human reviews and publishes it in the ad
 
 A course is an ordered path of **sections** (teaching text with figures and pictures — no
 assessment) and **modules** (tests: multiple choice, free text, or both).
+
+## Version
+
+This is **a2-authoring-api v2.220.0**. The number is set from the platform's release; never edit it by hand.
+
+- Asked which version you are, answer with this number. You need no script, file or GitHub access for that.
+- Use the scripts that came with this skill (`scripts/`). If you have to fetch a script from somewhere else
+  (GitHub, for example), fetch the same version: `SKILL_VERSION` in the fetched `scripts/skill-provenance.mjs`
+  must equal the number above. Never assume the `main` branch is the right version; it is usually newer than
+  the installed skill.
+- On a mismatch, tell the author both numbers and wait for their answer **before** you produce an import file.
+- When you deliver an import file, say which skill version produced it. It is the number the file carries in
+  `provenance.toolVersion`; if those two differ, say so.
 
 ## Rules that always hold
 
@@ -123,7 +136,7 @@ Both are described in [references/check-and-produce.md](references/check-and-pro
 A new course — created through the API or imported as a new course — is **restricted**: only the
 participants it is assigned to see it until the author opens it to everyone. Tell the author.
 
-Close every delivery with what was made, which checks ran, where the author imports it, and:
+Close every delivery with what was made, which checks ran, the skill version, where the author imports it, and:
 *"Alt er opprettet som utkast — gjennomgå og publiser manuelt i admin-UI."*
 
 An adjusted course you **sent yourself** (`SENT`) is not imported by the author: leave out where

@@ -2,6 +2,40 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.220.0 - 2026-12-21
+
+**Skillets versjon er synlig, og følger `package.json` av seg selv.** Flere utgaver av `a2-authoring-api` var i omløp (GitHub,
+personlig installert, publisert til hele arbeidsområdet i ChatGPT), og ingen kunne se i ferdighetsoversikten hvilken som lå
+hvor. Tallet sto bare i `scripts/skill-provenance.mjs`. Bare skillet, pakkingen, tester og dokumenter; plattformens kode er
+uendret fra 2.219.0.
+
+- **Versjonen står først i beskrivelsen** (`description` i `SKILL.md`): «v2.220.0 – Builds draft courses …». Det er feltet
+  ferdighetsoversikten viser. Det tekniske navnet (`a2-authoring-api`) er uendret, så en ny zip oppdaterer ferdigheten.
+- **Versjonen står i hovedteksten**, i et nytt avsnitt «Version»: «This is **a2-authoring-api v2.220.0**.» En agent kan svare
+  på hvilken versjon den er, bare ved å lese `SKILL.md`. Avsnittet sier også: bruk skriptene som fulgte med; må et skript
+  hentes utenfra, skal `SKILL_VERSION` der være lik tallet, og `main` skal aldri antas å være riktig; ved avvik sies begge
+  tallene, og agenten venter før importfila lages; ved levering sies versjonen som laget fila.
+- **Én kilde:** `package.json`. Nytt skript `scripts/sync-skill-version.mjs` setter tallet i beskrivelsen, i hovedteksten og i
+  `SKILL_VERSION`. Det kjøres av seg selv tre steder: før hvert bygg (`prebuild`), før pakking (`npm run skill:package`) og av
+  `npm version`. For hånd: `npm run skill:sync`; bare sjekk: `npm run skill:check`.
+- **Byggesteget stopper aldri et bygg:** mangler skillmappa eller selve skriptet (et bygg som bare har med `src/`), hoppes det
+  stille over.
+- **Gjennomlesing** (uavhengig Claude-agent; Codex hadde nådd forbruksgrensen): GO, ingen stoppende funn. Rettet etter den:
+  byggesteget tåler at skriptet mangler, kommentarene navngir riktig test, og leveringslista i `SKILL.md` nevner versjonen.
+- **I CI skrives ingenting** (bygget skal ikke endre filer der). Porten er testen: `test/unit/skill-version-sync.test.ts`
+  feiler når ett av de tre stedene, eller de pakkede filene i zip-fila, sier noe annet enn `package.json`. Et merke som er
+  fjernet for hånd, gir feil i stedet for en stille halv synkronisering.
+- **Zip-fila:** `npm run skill:package` synkroniserer først, og nekter å skrive en zip der de pakkede filene sier et annet tall
+  enn filnavnet.
+- **Beskrivelsen er strammet med 21 tegn** for å få plass til versjonen innenfor grensen på 1024 tegn («in a stepwise
+  dialogue with approval gates» → «stepwise with approval gates», «a course that is already on» → «a course already on»).
+  Ordene som utløser skillet, er de samme.
+- **⚠️ Ny skill-zip må ut:** `dist/skills/a2-authoring-api-v2.220.0.zip`. Først fra denne utgaven viser oversikten versjonen.
+- **Ikke verifisert:** hva ChatGPTs ferdighetsoversikt faktisk viser (personlig og for arbeidsområdet), og om en lang
+  beskrivelse kuttes der. Versjonen står aller først nettopp for å tåle kutting. Må ses i ChatGPT etter opplasting.
+- **Andre ferdigheter:** de interne i `.claude/skills/` distribueres ikke og trenger ikke dette. Ferdigheter utenfor dette
+  repoet (for eksempel CV-spissing og usikkerhetsanalyse) har samme behov, men trenger sin egen versjonskilde.
+
 ## 2.219.0 - 2026-12-21
 
 **#1140 etappe 5b og 5c: seksjoner følger modulene. Et kurs står på en hovedversjon av hver seksjon.** Plan:

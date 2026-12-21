@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 import { exportEnvelopeSchema, exportProvenanceSchema } from "../../src/modules/adminContent/adminContentSchemas.js";
 import { agentAuthoringAuditMetadata, envelopeProvenanceAuditMetadata } from "../../src/observability/auditEvents.js";
 import { SKILL_NAME, SKILL_VERSION, skillProvenance } from "../../skills/a2-authoring-api/scripts/skill-provenance.mjs";
+// @ts-expect-error — .mjs-skript brukt som bibliotek
+import { syncSkillVersion } from "../../scripts/sync-skill-version.mjs";
 import {
   synthesizeModuleEnvelope,
   synthesizeSectionEnvelope,
@@ -27,6 +29,17 @@ describe("#1033 skill provenance", () => {
   it("SKILL_VERSION follows package.json", () => {
     const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
     expect(SKILL_VERSION).toBe(pkg.version);
+  });
+
+  // 2.220.0: versjonen står også i SKILL.md (først i beskrivelsen, og i hovedteksten). Alle tre settes av
+  // scripts/sync-skill-version.mjs; test/unit/skill-version-sync.test.ts har resten av testene.
+  it("the version in SKILL.md (description and body) is the one the files are stamped with", async () => {
+    const { targets } = (await syncSkillVersion({ write: false })) as { targets: { key: string; found: string | null }[] };
+    expect(targets.map((t) => [t.key, t.found])).toEqual([
+      ["description", SKILL_VERSION],
+      ["body", SKILL_VERSION],
+      ["provenance", SKILL_VERSION],
+    ]);
   });
 
   it("section and module emitters write provenance that the real import schema accepts", () => {

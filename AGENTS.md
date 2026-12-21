@@ -354,3 +354,6 @@ description, read its `SKILL.md` and follow it before improvising.
   pointer. The canonical `skills/` copy is the source of truth — regenerate pointers from it,
   never fork the content. Distributable zip (ChatGPT institution deploy / claude.ai upload):
   `npm run skill:package` → `dist/skills/a2-authoring-api-v<version>.zip`.
+  The skill's version is never edited by hand: `scripts/sync-skill-version.mjs` copies it from
+  `package.json` into `SKILL.md` (first in `description`, and in the body) and into `SKILL_VERSION`,
+  before every build and before packaging. `test/unit/skill-version-sync.test.ts` fails CI on a mismatch.

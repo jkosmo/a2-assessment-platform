@@ -357,6 +357,9 @@ pointers in `.claude/skills/`. The `skills/` copy is the source of truth — edi
   context via the Agent Authoring API (EPIC #647). Validate-first, draft-only, returns
   admin-UI links; NEVER calls publish endpoints. Distributable zip:
   `npm run skill:package` → `dist/skills/a2-authoring-api-v<version>.zip`.
+  The skill's version is never edited by hand: `scripts/sync-skill-version.mjs` copies it from
+  `package.json` into `SKILL.md` (first in `description`, and in the body) and into `SKILL_VERSION`,
+  before every build and before packaging. `test/unit/skill-version-sync.test.ts` fails CI on a mismatch.
 
 Claude Code-only skills (not for Codex; AGENTS.md keeps its own copy where relevant):
 

@@ -1,6 +1,6 @@
 {
   "name": "a2-assessment-platform",
-  "version": "2.219.0",
+  "version": "2.220.0",
   "private": true,
   "description": "Internal assessment platform backend bootstrap (M0 foundation).",
   "type": "module",
@@ -15,6 +15,10 @@
     "dev": "npm run postgres:setup && dotenv -e .env.postgres.local -- tsx watch src/index.ts",
     "dev:local": "dotenv -e .env.postgres.local -- tsx watch src/index.ts",
     "skill:package": "node scripts/package-authoring-skill.mjs",
+    "skill:sync": "node scripts/sync-skill-version.mjs",
+    "skill:check": "node scripts/sync-skill-version.mjs --check",
+    "prebuild": "node -e \"import('./scripts/sync-skill-version.mjs').then(m=>m.buildSync(),()=>{})\"",
+    "version": "node scripts/sync-skill-version.mjs && git add skills/a2-authoring-api/SKILL.md skills/a2-authoring-api/scripts/skill-provenance.mjs",
     "icons:vendor": "node scripts/icons/vendor-lucide.mjs",
     "mascot:check": "tsx src/scripts/mascotCheck.ts",
     "mascot:preview": "tsx src/scripts/mascotPreview.ts",

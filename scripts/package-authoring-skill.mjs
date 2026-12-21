@@ -4,6 +4,8 @@
 // deploy, per-user install) and claude.ai (capabilities upload) expect.
 //
 // Usage: npm run skill:package
+// 2.220.0: setter først versjonen fra package.json inn i skillet (scripts/sync-skill-version.mjs), og nekter å pakke
+// en mappe der SKILL.md eller skill-provenance.mjs sier noe annet enn filnavnet.
 // Output: dist/skills/a2-authoring-api-v<package.json version>.zip
 //
 // jszip (devDependency) is used instead of PowerShell Compress-Archive because
@@ -12,8 +14,9 @@
 import { readFile, readdir, mkdir, writeFile, stat } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import JSZip from "jszip";
+import { SKILL_VERSION_TARGETS, readSkillVersion, syncSkillVersion } from "./sync-skill-version.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SKILL_DIR = path.join(ROOT, "skills", "a2-authoring-api");
@@ -38,12 +41,33 @@ async function addDirectory(zip, absoluteDir, zipPrefix) {
   }
 }
 
+/** Pakker skillmappa slik den ligger. Eksportert så testen kan lese det som faktisk havner i zip-fila. */
+export async function buildSkillZip(skillDir = SKILL_DIR) {
+  const zip = new JSZip();
+  await addDirectory(zip, skillDir, "a2-authoring-api");
+  return zip;
+}
+
+/** Versjonene zip-fila bærer, lest fra de pakkede filene: beskrivelsen, hovedteksten og SKILL_VERSION. */
+export async function readZipSkillVersions(zip) {
+  const versions = {};
+  for (const target of SKILL_VERSION_TARGETS) {
+    const text = await zip.file(`a2-authoring-api/${target.file}`).async("string");
+    versions[target.key] = readSkillVersion(target, text);
+  }
+  return versions;
+}
+
 async function main() {
   await stat(path.join(SKILL_DIR, "SKILL.md")); // fail fast if layout changed
-  const version = JSON.parse(await readFile(path.join(ROOT, "package.json"), "utf8")).version;
+  const { version } = await syncSkillVersion({ write: true });
 
-  const zip = new JSZip();
-  await addDirectory(zip, SKILL_DIR, "a2-authoring-api");
+  const zip = await buildSkillZip();
+  const packed = await readZipSkillVersions(zip);
+  const wrong = Object.entries(packed).filter(([, found]) => found !== version);
+  if (wrong.length > 0) {
+    throw new Error(`Zip-fila ville båret feil versjon (${wrong.map(([key, found]) => `${key}: ${found}`).join(", ")}), package.json sier ${version}.`);
+  }
 
   await mkdir(OUT_DIR, { recursive: true });
   const outFile = path.join(OUT_DIR, `a2-authoring-api-v${version}.zip`);
@@ -55,7 +79,9 @@ async function main() {
   console.log("Deploy: ChatGPT admin (institusjons-skill) / claude.ai capabilities — same zip.");
 }
 
-main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+  });
+}
