@@ -181,22 +181,20 @@ describe("workeren kjører den nye pakken etter utrulling", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("CI kjører der arbeidet skjer", () => {
-  it("⚠️ CI utløses av pushes til dev, ikke bare til main", () => {
+  // Én gren fra 2026-12-21 (doc/DECISIONS.md, «Én gren»): arbeidet skjer på `main`, og `dev` er lagt ned. Vakta krevde før
+  // at CI også kjørte på `dev`; nå krever den at ingen annen arbeidsgren står i lista, så en ny `dev` ikke kommer tilbake
+  // uten at avgjørelsen tas opp igjen.
+  it("⚠️ CI utløses av pushes til main, og main er den eneste grenen", () => {
     const yml = les("../../.github/workflows/ci.yml");
     const start = yml.indexOf("on:");
     const slutt = yml.indexOf("\nenv:", start);
     expect(start, "fant ikke on-blokken — kontrollcase").toBeGreaterThanOrEqual(0);
 
     const blokk = yml.slice(start, slutt);
-    expect(
-      blokk,
-      "CI må kjøre på dev. Uten det står porten bare ved main, og feil kan ligge rødt i ukevis " +
-        "mens arbeidet fortsetter — slik jsdom-feilen gjorde i to uker.",
-    ).toMatch(/^\s*-\s*dev\s*$/m);
+    expect(blokk, "main skal utløse CI: det er der arbeidet skjer").toMatch(/^\s*-\s*main\s*$/m);
 
-    // ⚠️ Kontrollcase: main skal fortsatt være der. Uten denne kunne noen byttet ut main med dev
-    // og testen ville sett like grønn ut, mens porten på standardgrenen forsvant.
-    expect(blokk, "main skal fortsatt utløse CI").toMatch(/^\s*-\s*main\s*$/m);
+    const grener = [...blokk.matchAll(/^\s*-\s*(\S+)\s*$/gm)].map((treff) => treff[1]);
+    expect(grener, "bare main: en gren til betyr to sannheter om hva som er i prod (doc/DECISIONS.md, «Én gren»)").toEqual(["main"]);
   });
 
   it("⚠️ eldre CI-kjøringer avbrytes, så køen ikke tester mellomtilstander", () => {

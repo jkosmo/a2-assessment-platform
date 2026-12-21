@@ -4,19 +4,12 @@ on:
   pull_request:
   push:
     branches:
+      # Én gren fra 2026-12-21 (doc/DECISIONS.md, «Én gren»): alt arbeid skjer på `main`, og `dev` er lagt ned.
+      # Porten skal stå der arbeidet er: da arbeidet lå på `dev` og CI bare kjørte på `main`, sto `npm test` RØD i
+      # to uker uten at noen så det (elleve DOM-tester falt på «document is not defined»).
       - main
-      # ⚠️ `dev` LAGT TIL 2026-09-09. Porten sto ikke der arbeidet skjer.
-      #
-      # CI kjørte bare på pull request og på push til `main`. Alt utviklingsarbeid skjer på `dev`,
-      # og PR-er til main åpnes med uker mellomrom — sist 25. august. Resultatet var at `npm test`
-      # sto RØD i to uker uten at noen så det: elleve DOM-tester falt på «document is not defined»
-      # fordi den delte konfigen kjørte dem i `node` uten jsdom.
-      #
-      # Den ble oppdaget først da dev → main ble åpnet som #1050, altså to uker etter at den oppsto.
-      # En port som ikke står der arbeidet er, fanger ingenting.
-      - dev
 
-# ⚠️ Eldre kjøringer avbrytes. Uten dette ville hver push til `dev` legge seg i kø bak den
+# ⚠️ Eldre kjøringer avbrytes. Uten dette ville hver push til `main` legge seg i kø bak den
 # forrige, og en serie raske pushes ville brukt runner-tid på å teste mellomtilstander ingen
 # bryr seg om. Vi vil vite om SISTE tilstand er grønn.
 #

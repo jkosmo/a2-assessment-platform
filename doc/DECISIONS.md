@@ -2768,3 +2768,19 @@ Produkteier 26.11.2026, etter at en SME så flere kurs i «Mine kurs» enn klass
 - **Rekkefølgen:** #1197 og #1198 før #1169/#1171, fordi de rører de samme skjermene.
 
 **Sak:** #1197, #1198 · **Dato:** 2026-11-26 · **Status:** avgjort av produkteier
+
+## Én gren: alt arbeid skjer på `main` (2026-12-21)
+
+Produkteier 21.12.2026, etter at `main` hadde stått 98 commits bak `dev` i en måned:
+
+- **`dev` er lagt ned.** Alt arbeid pushes til `main`. Arbeidskopier og korte grener brukes som før, men de pushes til `main`.
+- **Hvorfor:** to grener har bare verdi når `main` betyr «det som er i prod». Sammenslåingen var et steg som måtte huskes, og
+  den sluttet å skje da utrullingene begynte å peke på en bestemt commit (`git_ref`). Da ble `main` en felle: en utrulling uten
+  `git_ref` ville rullet prod mange versjoner tilbake, og en full infrastrukturutrulling ville brukt en gammel `main.bicep`.
+- **Det som beskytter prod, er uendret:** ingen push ruller ut noe, hver utrulling peker på en full commit (`git_ref`), og prod
+  krever godkjenning i GitHub. `main` er dermed «det nyeste», ikke «det som er i prod»; det siste svarer `/version` på.
+- **Vakt:** `test/unit/deploy-verification-guard.test.ts` krever at CI bare lister `main`.
+
+Eldre dokumenter og kommentarer som nevner `dev`, beskriver tiden før denne avgjørelsen og er ikke rettet.
+
+**Dato:** 2026-12-21 · **Status:** avgjort av produkteier
