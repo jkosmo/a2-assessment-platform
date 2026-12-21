@@ -2235,3 +2235,25 @@ Tjeneren avgjør (`discardableDraft`, `src/modules/content/draftDiscard.ts`); kl
 | Seksjonens redigerer, «Mer» | `admin-content-sections.js` `discardSectionDraftInEditor` | samme |
 | Tjeneren | `discardModuleDraft`, `discardSectionDraft`; nummeret: `getNextVersionNo`, `nextSectionVersionNo` | `m2-module-discard-draft-1179`, `m2-section-discard-draft-1179`, `section-version-number-guard` |
 | «Oppdater kurs» | `origin_discarded` i `contentImportService.ts` | `m2-module-discard-draft-1179` |
+
+## 42. «Hvilken versjon av seksjonen viser dette kurset?» — ett hjem (#1140 etappe 5a, 2.218.0)
+
+Regelen bor i `src/modules/course/participantSectionVersion.ts` (se toppen av fila og `doc/design/PLAN_1140_E5.md`): kurset
+står på en hovedversjon av seksjonen (`CourseSectionRequirement.shownSectionMajor`) og viser den nyeste publiserte versjonen i
+den. Uten rad, eller når den levende versjonen mangler tall: seksjonens levende versjon. I 5a står alle kurs på 1, så svaret er
+alltid den levende; regelen blir virksom i 5b.
+
+| Flate | Hvor | Test |
+|---|---|---|
+| Seksjonsteksten og tittelen til deltakeren | `routes/courses.ts` `GET …/sections/:id` → `findSectionShownInCourse` | `m2-section-majors-1140-e5a` |
+| «Merk lest» (versjonen deltakeren så) | `routes/courses.ts` `POST …/read` → `findShownSectionVersion` | samme |
+| Tittelen i kursets elementliste | `courseRepository.ts` `findCourseItemsForParticipant` | samme |
+| Øyeblikksbildet ved kursversjon | `courseRepository.ts` `findSectionVersions` | samme |
+| Versjonen på lesingen | `courseRepository.ts` `markSectionRead` | samme |
+| Tall på versjonen | `sectionVersioning.ts` `activateSectionVersion` (opprettet publisert, publisert, gjenopprettet med kurset) | samme |
+| Raden per kurs og seksjon | `sectionVersioning.ts` `syncSectionRequirements` (kalt der elementradene skrives) | samme |
+
+**Ikke gjennom regelen ennå (5b og 5c):** hvilke lesinger som teller (`sectionReadCredit.ts`, tidsregelen), publiseringen av en
+seksjon (går til alle kurs), kurseksporten og importen, figurenes språk, aktivitetsrapportens tittel og «Min statistikk».
+
+**Vakt:** `test/section-version-guard.test.js`.

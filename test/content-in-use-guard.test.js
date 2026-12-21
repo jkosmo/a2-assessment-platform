@@ -66,6 +66,10 @@ const LESERE = {
       "#934: findModulePlacements (hvilke kurs en ny modulversjon gjelder i — også arkiverte og avpubliserte, med vilje) og "
       + "syncModuleRequirements (modulene i ETT kurs). Ikke «er modulen i bruk».",
   },
+  "modules/course/sectionVersioning.ts": {
+    count: 1,
+    reason: "#1140 etappe 5a: syncSectionRequirements (seksjonene i ETT kurs, for raden per kurs og seksjon). Ikke «er seksjonen i bruk».",
+  },
   "modules/course/courseAssignmentNotice.ts": {
     count: 1,
     reason:

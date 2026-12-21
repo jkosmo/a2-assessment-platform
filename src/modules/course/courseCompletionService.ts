@@ -1,5 +1,6 @@
 import { prisma } from "../../db/prisma.js";
 import { createCourseRepository } from "./courseRepository.js";
+import type { ShownSectionVersion } from "./participantSectionVersion.js";
 import { recordAuditEvent } from "../../services/auditService.js";
 import { auditActions, auditEntityTypes } from "../../observability/auditEvents.js";
 import { AppError } from "../../errors/AppError.js";
@@ -259,9 +260,10 @@ export async function checkAndIssueCourseCompletionsForSection(input: { userId: 
  */
 export async function recordSectionRead(
   tx: LearnerContentTx,
-  input: { userId: string; courseId: string; sectionId: string },
+  // #1140 etappe 5a: `shown` er versjonen kurset viste, den deltakeren leste (participantSectionVersion.ts).
+  input: { userId: string; courseId: string; sectionId: string; shown: ShownSectionVersion },
 ) {
-  const { changed } = await createCourseRepository(tx).markSectionRead(tx, input.userId, input.courseId, input.sectionId);
+  const { changed } = await createCourseRepository(tx).markSectionRead(tx, input.userId, input.courseId, input.sectionId, input.shown);
   // Ruta har slått fast at deltakeren ser kurset (`findCourseForParticipant`, med innloggingen): ingenting slås opp under låsene.
   await evaluateCourseCompletionLocked(tx, input.userId, input.courseId, { knownVisibleCourseIds: [input.courseId] });
   if (changed) {

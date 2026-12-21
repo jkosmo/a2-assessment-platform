@@ -18,6 +18,7 @@ import {
 } from "./contentLifecycle.js";
 import { firstDeleteBlock, type DeleteCheck } from "../content/deleteCheck.js";
 import { applyMinorVersionToCoursesContaining, sameLocalizedText } from "./courseVersioning.js";
+import { activateSectionVersion } from "./sectionVersioning.js";
 import { randomUUID } from "node:crypto";
 import {
   stageSectionAssets,
@@ -142,16 +143,12 @@ export async function createSection(input: {
     // #931 pkt 4: `versions` (nyeste først) må med, ellers faller `toDetail` tilbake til den aktive
     // versjonen — den gaten nettopp nektet å flytte — og svaret på en tilbakeholdt lagring viser
     // gammelt (eller tomt) innhold rett etter at forfatteren skrev en side tekst.
-    const result = keepAsDraft
-      ? await client.courseSection.findUniqueOrThrow({
-          where: { id: section.id },
-          include: { activeVersion: true, versions: { orderBy: { versionNo: "desc" }, take: 1 } },
-        })
-      : await client.courseSection.update({
-          where: { id: section.id },
-          data: { activeVersionId: version.id },
-          include: { activeVersion: true, versions: { orderBy: { versionNo: "desc" }, take: 1 } },
-        });
+    // #1140 etappe 5a: en seksjon som opprettes publisert, blir 1.0.
+    if (!keepAsDraft) await activateSectionVersion(client, section.id, version.id);
+    const result = await client.courseSection.findUniqueOrThrow({
+      where: { id: section.id },
+      include: { activeVersion: true, versions: { orderBy: { versionNo: "desc" }, take: 1 } },
+    });
     await recordAuditEvent(
       {
         entityType: auditEntityTypes.courseSection,
@@ -566,11 +563,9 @@ async function publishSectionLocked(
         data: { publishedAt: new Date(), ...(actorId ? { publishedBy: actorId } : {}) },
       });
     }
-    const section = await tx.courseSection.update({
-      where: { id: sectionId },
-      data: { activeVersionId: latest.id },
-      include: { activeVersion: true },
-    });
+    // #1140 etappe 5a: versjonen blir levende og får tall (mindre versjon; valget mindre eller hoved kommer i 5b).
+    await activateSectionVersion(tx, sectionId, latest.id);
+    const section = await tx.courseSection.findUniqueOrThrow({ where: { id: sectionId }, include: { activeVersion: true } });
     await recordAuditEvent(
       {
         entityType: auditEntityTypes.courseSection,
@@ -737,8 +732,10 @@ export async function restoreSectionWithCourse(
     : { activeVersionId: null, asDraft: versionId === null ? "was_unpublished" : "version_missing" };
   await tx.courseSection.update({
     where: { id: sectionId },
-    data: { archivedAt: null, archivedWithCourseId: null, activeVersionIdBeforeArchive: null, activeVersionId: result.activeVersionId },
+    data: { archivedAt: null, archivedWithCourseId: null, activeVersionIdBeforeArchive: null, activeVersionId: null },
   });
+  // #1140 etappe 5a: versjonen blir levende igjen gjennom den ene skriveren (den har tall fra før, og beholder det).
+  if (result.activeVersionId) await activateSectionVersion(tx, sectionId, result.activeVersionId);
   await recordAuditEvent(
     {
       entityType: auditEntityTypes.courseSection,

@@ -41,6 +41,7 @@ async function claimRevisionForItemWrite(client: ContentWriteTx, courseId: strin
 }
 import { createCourseRepository } from "./courseRepository.js";
 import { adoptModuleMajorsInCourse, findModuleMajorProblems, moduleMajorInvalidError, syncModuleRequirements } from "../adminContent/moduleVersioning.js";
+import { syncSectionRequirements } from "./sectionVersioning.js";
 
 // #934 skive 3: kursets innhold er rekkefølgen av moduler og seksjoner. Diskusjonsbryteren per element er
 // ikke innhold — å slå den av eller på gir ingen ny versjon.
@@ -688,6 +689,8 @@ export async function writeCourseItemRows(
     if (linkedThreads.length > 0) await relinkItemThreads(client, courseId, previous, linkedThreads);
     // #934 skive 5a-2: krav for nye moduler, sletting for dem som er tatt ut, i samme transaksjon som elementene.
     await syncModuleRequirements(client, courseId, { requirementsFrom: options?.requirementsFrom });
+    // #1140 etappe 5a: det samme for seksjoner (hovedversjonen kurset viser).
+    await syncSectionRequirements(client, courseId, { requirementsFrom: options?.requirementsFrom });
     // #1140 etappe 3b: «Ta i bruk», etter at nye moduler har fått rad. Regelen sjekkes på nytt her, under låsen.
     const adopted = await adoptModuleMajorsInCourse(client, courseId, requestedMajors(items));
     await client.course.update({ where: { id: courseId }, data: { updatedAt: new Date() } });
@@ -781,6 +784,8 @@ export async function setCourseModules(
     if (linkedThreads.length > 0) await relinkItemThreads(client, courseId, previous, linkedThreads);
     // #934 skive 5a-2: samme som i `writeCourseItems`.
     await syncModuleRequirements(client, courseId);
+    // #1140 etappe 5a: seksjonene er de samme som før, men radene skal finnes for et kurs gammel kode skrev.
+    await syncSectionRequirements(client, courseId);
     await client.course.update({
       where: { id: courseId },
       data: { updatedAt: new Date() },

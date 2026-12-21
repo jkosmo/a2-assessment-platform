@@ -47,6 +47,12 @@ const RAW_READ = /\.courseItem\s*\.\s*findMany\b/g;
  */
 const EXCEPTIONS = [
   {
+    file: "modules/course/sectionVersioning.ts",
+    reason:
+      "#1140 etappe 5a: raden per kurs og seksjon (`syncSectionRequirements`). Hvilke seksjoner kurset har, for å skrive raden. "
+      + "Også arkiverte og avpubliserte teller, og ingenting går til en deltaker.",
+  },
+  {
     file: "modules/adminContent/moduleVersioning.ts",
     reason:
       "#934 skive 5a-2: kravet per kurs og modul. Hvilke kurs modulen ligger i, og hvilke moduler kurset har, for å skrive "

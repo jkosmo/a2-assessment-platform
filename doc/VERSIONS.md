@@ -2,6 +2,50 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.218.0 - 2026-12-20
+
+**#1140 etappe 5a: seksjonsversjoner får tall, kurset får en rad per seksjon, og lesingen husker versjonen.** Plan:
+`doc/design/PLAN_1140_E5.md` («Slik ble 5a»). Ingen regel er endret, og ingenting er synlig for brukerne: alle kurs står på
+hovedversjon 1, og da viser kurset seksjonens levende versjon, som før. Grunnlaget for 5b (seksjoner publiseres som mindre eller
+hovedversjon, og kurset tar en ny hovedversjon i bruk).
+
+- **Migrering `20261220090000_section_majors_e5a`, bare utvidelse:**
+  - `CourseSectionVersion.versionMajor` og `versionMinor`. Versjonene som har vært ute, er fylt som 1.0, 1.1, … etter løpenummer.
+  - Ny tabell `CourseSectionRequirement` (kurs, seksjon, `shownSectionMajor`, `minSectionMajor`), fylt med 1 og 1 for alle
+    seksjoner i kurs. Motstykket til `CourseModuleRequirement`.
+  - `CourseSectionRead.sectionVersionId` og `readMajor` (0 for rader fra før). Den unike nøkkelen har fått `readMajor` med.
+- **Tall gis ett sted:** `activateSectionVersion` (`sectionVersioning.ts`) er den eneste som gjør en versjon levende, og gir den
+  tall i samme skriving. Alt er mindre versjoner i 5a. En versjon en container fra før 5a publiserte uten tall, får tall ved
+  neste publisering av seksjonen.
+- **Raden per kurs og seksjon** skrives bare av `syncSectionRequirements`, kalt fra de to stedene elementradene skrives. Ny
+  seksjon i kurset: seksjonens nåværende hovedversjon. «Dupliser kurs»: kildens rad.
+- **Én funksjon sier hvilken versjon et kurs viser** (`participantSectionVersion.ts`). Seksjonsteksten og tittelen til
+  deltakeren, sjekken ved «merk lest», tittelen i kursets elementliste og øyeblikksbildet ved kursversjon går gjennom den.
+  Uten rad, eller for en levende versjon uten tall: den levende.
+- **Lesingen** (`markSectionRead`) skriver versjonen kurset viste. En rad fra før 5a får versjonen når deltakeren leser på nytt
+  (samme rad, samme tidspunkt). En lesing av en nyere hovedversjon blir en ny rad (kan ikke skje før 5b).
+- **Ikke endret, med vilje:** hvilke lesinger som teller (tidsregelen står til 5b), om en seksjon er tilgjengelig (felles for
+  alle kurs, som før), publiseringsdialogene, eksport og import.
+- **Tester:** `test/m2-section-majors-1140-e5a.test.ts` (tall på hver vei inn, raden følger elementlista, kurset på en eldre
+  hovedversjon viser den, lesingen får versjonen) og vakta `test/section-version-guard.test.js` (én skriver og én leser av raden,
+  én vei til levende versjon, deltakerrutene leser ikke den levende versjonen selv).
+- **Kontroller:** 21 av 21 mutasjoner fanget. Bygg, enhet, DOM, integrasjon (206 filer) og nettleserrunden (1473 av 1473) grønne
+  etter rettingene. I første runde var én nettlesertest rød (`admin-content-course-draft-1140.spec.ts:612`, kursbyggeren, som 5a
+  ikke rører); den gikk 87 av 87 alene og er ført som ustabil.
+- **Fire vakter så de nye stedene** og er oppdatert: `course-items-accessor-guard`, `content-in-use-guard`,
+  `archived-is-readonly-guard` og `unit-suite-coverage-guard`.
+- **QA-porten: NO-GO i første runde**, ett stoppende funn: oppslaget av en eldre hovedversjon krevde publiseringsdato, som eldre
+  rader kan mangle. Rettet (tallet er beviset på at versjonen har vært ute), med test. **Rotårsak:** jeg skrev migreringen slik
+  at den gir tall til versjoner uten dato, og regelen slik at den krevde dato; de to ble aldri lest mot hverandre. Testen min
+  laget alle versjoner gjennom rutene, som alltid setter dato (pre-flight 4: fiksturen sa ikke alt regelen leser).
+- **QA-porten, andre runde: GO**, to kjente mangler. (1) En container fra før 5a kan legge en seksjon i et kurs under
+  utrullingen uten rad per kurs og seksjon; migreringen i 5b fyller radene en gang til (ført i planen). (2) Den gamle unike
+  nøkkelen på lesinger fjernes i samme migrering som den nye legges til. Det er en lemping som må komme før 5b lager en rad
+  nummer to; begrunnelsen står i migreringen, og laveste versjon å rulle tilbake til etter 5b er 5a.
+- **Under utrullingen:** en gammel container publiserer uten tall og skriver lesinger uten versjon; ny kode tåler begge.
+  **Tilbakerulling:** koden til 2.217.0 uten opprydding; kolonnene og tabellen kan stå.
+- **Skill-zip:** uendret innhold; `a2-authoring-api-v2.217.0.zip` gjelder fortsatt (bare stempelet er nytt i 2.218.0).
+
 ## 2.217.0 - 2026-12-17
 
 **#1140 etappe 4e: to lister som alltid var tomme, er ute av svaret fra kursimporten.** Plan: `doc/design/PLAN_1140_E4.md`,

@@ -140,11 +140,19 @@ const EXPECTED = new Map([
   ...each(by(`${SC}#loadSectionForDraft`), [`${SC}#updateSectionTitle courseSection.update`, 1], [`${SC}#writeSectionDraft courseSectionVersion.create`, 1], [`${SC}#writeSectionDraft courseSection.update`, 1]),
   // #1163 skive 2: figurene lagringen oversatte, skrives i `saveSection`s transaksjon etter `loadSectionForDraft`.
   ...each(by(`${SC}#loadSectionForDraft`), [`${AS}#applyDraftFigureTranslations sectionAsset.updateMany`, 1]),
-  ...each(by(`${SC}#publishSectionLocked`), [`${SC}#publishSectionLocked courseSection.update`, 1], [`${SC}#publishSectionLocked courseSectionVersion.update`, 1]),
+  ...each(by(`${SC}#publishSectionLocked`), [`${SC}#publishSectionLocked courseSectionVersion.update`, 1]),
+  // #1140 etappe 5a: den ene som gjør en seksjonsversjon levende og gir den tall. Den har ingen egen vakt; de tre kallerne har
+  // regelen: `publishSectionLocked` (assertNotArchived), `createSection` (ny seksjon) og `restoreSectionWithCourse`
+  // (gjenopprettingen). Vakt for kallerne: test/section-version-guard.test.js.
+  ...each(
+    unntak("gjør en versjon levende og gir den tall. Skriveren arver regelen fra de tre kallerne (publiseringen har vakta; ny seksjon og gjenopprettingen med kurset er unntak over)"),
+    ["modules/course/sectionVersioning.ts#activateSectionVersion courseSection.update", 1],
+    ["modules/course/sectionVersioning.ts#activateSectionVersion courseSectionVersion.update", 1],
+  ),
   ...each(by(`${SC}#unpublishSection`), [`${SC}#unpublishSection courseSection.update`, 1]),
   // #1152 skive 4b: reglene er `sectionDeleteRules` (se `moduleDeleteRules` over).
   ...each(by(`${SC}#sectionDeleteRules`), [`${SC}#deleteSectionInTx courseSection.delete`, 1], [`${SC}#deleteSectionInTx courseSection.update`, 1], [`${SC}#deleteSectionInTx courseSectionVersion.deleteMany`, 1]),
-  ...each(unntak(NY), [`${SC}#createSection courseSection.create`, 1], [`${SC}#createSection courseSection.update`, 1], [`${SC}#createSection courseSectionVersion.create`, 1], [`${SC}#createSectionWithAssets sectionAsset.create`, 1]),
+  ...each(unntak(NY), [`${SC}#createSection courseSection.create`, 1], [`${SC}#createSection courseSectionVersion.create`, 1], [`${SC}#createSectionWithAssets sectionAsset.create`, 1]),
   ...each(unntak(ARKIVERING), [`${SC}#archiveSection courseSection.update`, 1], [`${SC}#archiveSectionWithCourse courseSection.update`, 1]),
   ...each(unntak(GJENOPPRETTING), [`${SC}#restoreSection courseSection.update`, 1], [`${SC}#restoreSectionWithCourse courseSection.update`, 1]),
 

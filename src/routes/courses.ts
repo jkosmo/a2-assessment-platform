@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { z } from "zod";
-import { courseRepository, createCourseRepository, computeCourseStatus, getSection, recordSectionRead, reconcileCourseCompletionsForUser } from "../modules/course/index.js";
+import { courseRepository, createCourseRepository, computeCourseStatus, recordSectionRead, reconcileCourseCompletionsForUser } from "../modules/course/index.js";
 import { findSectionReadCredit } from "../modules/course/sectionReadCredit.js";
-import { publishedSectionTitle } from "../modules/course/sectionTitle.js";
+import { sectionVersionTitle } from "../modules/course/sectionTitle.js";
+import { findSectionShownInCourse, findShownSectionVersion, sectionLiveVersionSelect } from "../modules/course/participantSectionVersion.js";
 import { prisma } from "../db/prisma.js";
 import { pairKey } from "../modules/course/learnerVisibility.js";
 import { runContentReadForLearner } from "../db/contentLock.js";
@@ -428,19 +429,20 @@ coursesRouter.get("/:courseId/sections/:sectionId", async (request, response, ne
     if (!item) {
       throw new NotFoundError("CourseSection", "section_not_found", "Section not found in this course.");
     }
-    const section = await getSection(request.params.sectionId);
+    // #1140 etappe 5a: versjonen KURSET viser (tekst og tittel), ikke seksjonens felles levende versjon.
+    const section = await findSectionShownInCourse(prisma, course.id, request.params.sectionId);
     if (!section) {
       throw new NotFoundError("CourseSection", "section_not_found", "Section not found.");
     }
     // #1163: tittelen fra den publiserte versjonen, som teksten under. Arbeidstittelen kan være et upublisert utkast.
-    const participantTitle = publishedSectionTitle(section);
+    const participantTitle = sectionVersionTitle(section.version, section.sectionTitle);
     const localizedTitle = localizeContentText(locale, participantTitle) ?? participantTitle;
-    const localizedBody = localizeContentText(locale, section.activeVersion?.bodyMarkdown ?? "") ?? "";
+    const localizedBody = localizeContentText(locale, section.version?.bodyMarkdown ?? "") ?? "";
     // #934 skive 5a-1: `sectionVersionId` er versjonen teksten kom fra. Siden sender den tilbake når deltakeren har lest.
     response.json({
       title: localizedTitle,
       html: renderSectionMarkdown(localizedBody, locale),
-      sectionVersionId: section.activeVersion?.id ?? null,
+      sectionVersionId: section.version?.id ?? null,
     });
   } catch (error) {
     next(error);
@@ -499,13 +501,15 @@ coursesRouter.post("/:courseId/sections/:sectionId/read", async (request, respon
       if (!seenVersionId) {
         throw new ConflictError("client_outdated", "This page is out of date. Nothing was recorded; reload the page.", { sectionId: request.params.sectionId });
       }
-      const section = await tx.courseSection.findUnique({ where: { id: request.params.sectionId }, select: { activeVersionId: true } });
-      if (section?.activeVersionId !== seenVersionId) {
+      // #1140 etappe 5a: sammenlignes med versjonen KURSET viser, lest under låsene.
+      const live = await tx.courseSection.findUnique({ where: { id: request.params.sectionId }, select: sectionLiveVersionSelect });
+      const shown = live ? await findShownSectionVersion(tx, course.id, live) : null;
+      if (!shown || shown.versionId !== seenVersionId) {
         throw new ConflictError("section_version_changed", "The text has changed since this page was opened. Nothing was recorded; reload the page.", { sectionId: request.params.sectionId });
       }
       // Reading the final section can be the last gate for certification (#476/#525) — re-check.
       // #1156: lesingen og beviset i dette kurset i samme transaksjon; de andre kursene med seksjonen gjennom utboksen.
-      await recordSectionRead(tx, { userId, courseId: course.id, sectionId: request.params.sectionId });
+      await recordSectionRead(tx, { userId, courseId: course.id, sectionId: request.params.sectionId, shown });
     });
     response.status(204).send();
   } catch (error) {
