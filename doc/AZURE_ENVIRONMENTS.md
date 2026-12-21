@@ -166,6 +166,9 @@ deploy rewrites the worker's app settings and removes them):
   report the new version on `/version`. Needs `PARTICIPANT_NOTIFICATION_CHANNEL` to be on.
 - `COURSE_MAJOR_EMAIL_INTERVAL_MS` (optional, default `60000`) — how often the job runs; each run queues at most 20
   e-mails, three seconds apart.
+- `COURSE_MAJOR_EMAIL_DELAY_MS` (optional, default `3600000`, #1201) — how long the e-mail about a new major version
+  waits after the publish, so a major version published by mistake can be undone before anyone is e-mailed. Not a
+  switch and not in Bicep; it exists for the tests. If set, set it on BOTH the web app and the worker.
 
 Worker settings for the weekly e-mail from the boat (#1139, `doc/design/PLAN_1139.md`). They ARE in the Bicep template and come
 from the GitHub Environment variables of the same name, so an infra deploy keeps them:

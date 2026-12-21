@@ -604,7 +604,8 @@ tallet i dialogen og antall e-poster ikke stemmer.
   (kursrepositoriet), som alle fire veiene med spørsmål bruker.
 - **Jobben:** `CourseMajorEmailMonitor` → `runCourseMajorEmailSchedule` (`courseMajorVersionEmail.ts`), hvert minutt,
   bare med `COURSE_MAJOR_EMAIL_ENABLED=true` og en varselkanal som er på. Høyst 20 per runde, tre sekunder imellom
-  (`availableAt`). Nyere hovedversjon eller personen borte → `skipped`; avpublisert eller arkivert → venter. En rad
+  (`availableAt`). Nyere hovedversjon eller personen borte → `skipped`; avpublisert eller arkivert → venter. Fra 2.221.0
+  (#1201) venter sendingen én time etter publiseringen, og en rad for en hovedversjon høyere enn kursets blir `skipped`. En rad
   som har stått i `sending` i over 30 minutter (outboxen ga opp etter sin tidsgrense), blir `uncertain`.
 - **Behandleren:** `deliverCourseMajorVersionNotice`. `queued → sending` betinget, så samme regel (`judgeNotice`) en
   gang til. `sending` funnet → `uncertain`, ikke sendt. Avbrutt underveis → `uncertain`; sikker feil → `queued` og nytt

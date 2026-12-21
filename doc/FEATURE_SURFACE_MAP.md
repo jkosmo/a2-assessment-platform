@@ -198,7 +198,8 @@ with `findLearnersSeeingCourses` — otherwise `skipped`/`not_visible`, so the d
 require a tick (`courseVersionAnswer`) and send `confirmEmailRecipients` — the server recounts and answers `409
 major_email_confirm_required` without it. Sending: `CourseMajorEmailMonitor` → `runCourseMajorEmailSchedule` →
 outbox `course_major_version_notification` → `deliverCourseMajorVersionNotice` (`courseMajorVersionEmail.ts`), only
-with `COURSE_MAJOR_EMAIL_ENABLED=true` on the worker. The e-mail uses the shared illustrated template
+with `COURSE_MAJOR_EMAIL_ENABLED=true` on the worker. From 2.221.0 (#1201) the job waits one hour after the publish
+(`COURSE_MAJOR_EMAIL_DELAY_MS`) before it queues a row, and the dialogs say so (`courses.version.majorEmailOne/Many`). The e-mail uses the shared illustrated template
 (`renderIllustratedEmail` / `deliverIllustratedEmail`, `src/modules/certification/illustratedEmail.ts`, image
 `kurs-ny-versjon.jpg` from the mascot pack, `mascots/seilbat/images/`, as a CID attachment; see §29) that all e-mails to people using the platform go through
 (#1141, 2.138.0). The template inserts our own link (`emailLinks.ts`, on when `PUBLIC_APP_BASE_URL` is set on both app

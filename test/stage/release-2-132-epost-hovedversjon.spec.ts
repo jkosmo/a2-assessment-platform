@@ -17,7 +17,7 @@ import { arkiverKurs } from "./arkiver.js";
 //
 // Hva testen IKKE kan se: radene i `CourseVersionNotice` (ingen rute viser dem) og 200-regelen (den krever 201 med
 // kursbevis). Begge er dekket av integrasjonstesten. Er COURSE_MAJOR_EMAIL_ENABLED på på stage-workeren, får
-// testkontoens adresse e-posten innen et par minutter — sjekk den for hånd (bilde, ingen lenker, språk).
+// testkontoens adresse e-posten én time senere (fra 2.221.0 venter den, #1201) — sjekk den for hånd (bilde, språk).
 //
 // Det testen skriver på stage: tre seksjoner og ett kurs («Stage-test 2.132 …»), og et kursbevis for testkontoen.
 // Kurset arkiveres etterpå (beviset står; et utstedt bevis slettes aldri).

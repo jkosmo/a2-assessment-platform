@@ -37,3 +37,14 @@ describe("modellinnstillingene for vurdering og forfatting", () => {
     expect(env.AZURE_OPENAI_AUTHORING_DEPLOYMENT).toBeUndefined();
   });
 });
+
+// #1201 skive A: fristen før e-posten om ny hovedversjon. En tom app-innstilling skal gi standarden (én time), ikke 0: med 0
+// ville fristen stille vært slått av, og e-posten gått straks.
+describe("fristen før e-posten om ny hovedversjon (COURSE_MAJOR_EMAIL_DELAY_MS)", () => {
+  it("ikke satt eller tom = én time; et tall brukes — kontrollcase: 0 er lov når det står der", async () => {
+    expect((await lesEnv({ COURSE_MAJOR_EMAIL_DELAY_MS: undefined })).COURSE_MAJOR_EMAIL_DELAY_MS).toBe(3_600_000);
+    expect((await lesEnv({ COURSE_MAJOR_EMAIL_DELAY_MS: "" })).COURSE_MAJOR_EMAIL_DELAY_MS).toBe(3_600_000);
+    expect((await lesEnv({ COURSE_MAJOR_EMAIL_DELAY_MS: "120000" })).COURSE_MAJOR_EMAIL_DELAY_MS).toBe(120_000);
+    expect((await lesEnv({ COURSE_MAJOR_EMAIL_DELAY_MS: "0" })).COURSE_MAJOR_EMAIL_DELAY_MS).toBe(0);
+  });
+});

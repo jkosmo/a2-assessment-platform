@@ -108,7 +108,7 @@ describe("#1142 skive 3 — prod → stage-kopi: det som venter i prod, sendes a
     expect(summary.settledNow).toBeGreaterThanOrEqual(4);
     expect(rows.every((r) => r.settledAt !== null), "alle rader regnes som varslet nå").toBe(true);
     expect(await runCourseAssignmentEmailSchedule({ now: later, onlyCourseIds: [course.id] })).toMatchObject({ created: 0, reset: 0, queued: 0, requeued: 0 });
-    expect(await runCourseMajorEmailSchedule({ now: later, onlyCourseIds: [course.id] })).toMatchObject({ queued: 0 });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, now: later, onlyCourseIds: [course.id] })).toMatchObject({ queued: 0 });
     const send = vi.fn<CourseAssignmentDigestSend>(async () => ({ delivered: true, channel: "log", subject: "", nextStepGuidance: "" }));
     for (const id of [batchId, `${batchId}-s`]) await deliverCourseAssignmentDigest(id, { send });
     expect(send).not.toHaveBeenCalled();

@@ -336,7 +336,7 @@ describe("#934 skive 4b — jobben i workeren", () => {
     const f = await courseWithHolders("jobb", 3);
     expect((await majorViaForm(f.courseId)).status).toBe(200);
     const now = new Date();
-    const runde = await runCourseMajorEmailSchedule({ now, onlyCourseIds: [f.courseId] });
+    const runde = await runCourseMajorEmailSchedule({ delayMs: 0, now, onlyCourseIds: [f.courseId] });
     expect(runde).toMatchObject({ queued: 3, skipped: 0 });
     const rader = await notices(f.courseId);
     expect(rader.every((r) => r.status === "queued" && r.queuedAt !== null)).toBe(true);
@@ -344,7 +344,7 @@ describe("#934 skive 4b — jobben i workeren", () => {
     expect(hendelser).toHaveLength(3);
     expect(hendelser.map((h) => h.availableAt.getTime() - now.getTime())).toEqual([0, COURSE_MAJOR_EMAIL_SPACING_MS, 2 * COURSE_MAJOR_EMAIL_SPACING_MS]);
     // En runde til legger ingenting inn to ganger.
-    expect(await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0 });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0 });
     expect(await outboxEventsFor(rader.map((r) => r.id))).toHaveLength(3);
   });
 
@@ -352,8 +352,8 @@ describe("#934 skive 4b — jobben i workeren", () => {
     const f = await courseWithHolders("to-runder", 4);
     expect((await majorViaForm(f.courseId)).status).toBe(200);
     const [a, b] = await Promise.all([
-      runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] }),
-      runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] }),
+      runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] }),
+      runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] }),
     ]);
     expect(a.queued + b.queued).toBe(4);
     const rader = await notices(f.courseId);
@@ -367,19 +367,19 @@ describe("#934 skive 4b — jobben i workeren", () => {
   it("høyst 20 per runde; resten venter til neste", async () => {
     const f = await courseWithHolders("tak", 23);
     expect((await majorViaForm(f.courseId)).status).toBe(200);
-    expect(await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 20, deferred: 3 });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 20, deferred: 3 });
     expect(await prisma.courseVersionNotice.count({ where: { courseId: f.courseId, status: "waiting" } })).toBe(3);
-    expect(await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 3, deferred: 0 });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 3, deferred: 0 });
   });
 
   it("avpublisert kurs: raden venter; publisert igjen: den legges i køen", async () => {
     const f = await courseWithHolders("avpublisert", 1);
     expect((await majorViaForm(f.courseId)).status).toBe(200);
     expect((await request(app).post(`/api/admin/content/courses/${f.courseId}/unpublish`).set(admin)).status).toBe(200);
-    expect(await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0, skipped: 0 });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0, skipped: 0 });
     expect((await notices(f.courseId)).map((r) => r.status)).toEqual(["waiting"]);
     expect((await request(app).post(`/api/admin/content/courses/${f.courseId}/publish`).set(admin).send({})).status).toBe(200);
-    expect(await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 1 });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 1 });
   });
 
   it("to hovedversjoner etter hverandre: bare den nyeste sendes; den eldre blir `skipped`", async () => {
@@ -389,7 +389,7 @@ describe("#934 skive 4b — jobben i workeren", () => {
     await giveCertificates(f.courseId, [f.active[0]], 2);
     expect((await majorViaForm(f.courseId)).status).toBe(200);
     expect(await version(f.courseId)).toEqual({ versionMajor: 3, versionMinor: 0 });
-    const runde = await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] });
+    const runde = await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] });
     expect(runde).toMatchObject({ queued: 2, skipped: 2 });
     const rader = await notices(f.courseId);
     expect(rader.filter((r) => r.versionMajor === 2).map((r) => [r.status, r.reason])).toEqual([["skipped", "newer_version"], ["skipped", "newer_version"]]);
@@ -401,7 +401,7 @@ describe("#934 skive 4b — jobben i workeren", () => {
     expect((await majorViaForm(f.courseId)).status).toBe(200);
     await prisma.user.update({ where: { id: f.active[0] }, data: { activeStatus: false } });
     await prisma.user.update({ where: { id: f.active[1] }, data: { isAnonymized: true } });
-    expect(await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0, skipped: 2 });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0, skipped: 2 });
     expect((await notices(f.courseId)).map((r) => r.reason)).toEqual(["recipient_unreachable", "recipient_unreachable"]);
   });
 
@@ -412,9 +412,9 @@ describe("#934 skive 4b — jobben i workeren", () => {
     // `sending` som teller — ellers ville feiingen tatt en sending som pågår nå.
     await prisma.$executeRaw`UPDATE "CourseVersionNotice" SET "updatedAt" = now() - interval '2 hours' WHERE "courseId" = ${f.courseId}`;
     await prisma.courseVersionNotice.updateMany({ where: { courseId: f.courseId }, data: { status: "sending" } });
-    expect(await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] })).toMatchObject({ uncertain: 0 });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] })).toMatchObject({ uncertain: 0 });
     const senere = new Date(Date.now() + COURSE_MAJOR_EMAIL_STUCK_SENDING_MS + 60_000);
-    expect(await runCourseMajorEmailSchedule({ now: senere, onlyCourseIds: [f.courseId] })).toMatchObject({ uncertain: 1 });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, now: senere, onlyCourseIds: [f.courseId] })).toMatchObject({ uncertain: 1 });
     expect((await notices(f.courseId)).map((r) => [r.status, r.reason])).toEqual([["uncertain", "interrupted"]]);
   });
 });
@@ -423,7 +423,7 @@ describe("#934 skive 4b — behandleren i outboxen", () => {
   async function queuedNotices(tag: string, holders: number) {
     const f = await courseWithHolders(tag, holders);
     expect((await majorViaForm(f.courseId)).status).toBe(200);
-    await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] });
+    await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] });
     return { ...f, rader: await notices(f.courseId) };
   }
 
@@ -533,7 +533,7 @@ describe("#934 skive 4b — behandleren i outboxen", () => {
     expect(send).not.toHaveBeenCalled();
     expect((await notices(f.courseId))[0].status).toBe("waiting");
 
-    const summary = await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] });
+    const summary = await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] });
     expect(summary.queued).toBe(1);
     await deliverCourseMajorVersionNotice(f.rader[0].id, { send });
     expect(send).toHaveBeenCalledTimes(1);
@@ -558,5 +558,68 @@ describe("#934 skive 4b — behandleren i outboxen", () => {
     await Promise.all([deliverCourseMajorVersionNotice(f.rader[0].id, { send: treg }), deliverCourseMajorVersionNotice(f.rader[0].id, { send: treg })]);
     expect(calls).toBe(1);
     expect(["sent", "uncertain"]).toContain((await notices(f.courseId))[0].status);
+  });
+});
+
+// #1201 skive A (doc/design/PLAN_1201.md): e-posten venter én time etter publiseringen, så en hovedversjon publisert ved en feil
+// kan angres før noen har fått e-post. Testene over kjører jobben med `delayMs: 0`; her brukes standarden (innstillingen).
+describe("#1201 skive A — angrefristen før e-posten", () => {
+  const MINUTT = 60_000;
+
+  it("raden lages i samme øyeblikk som hovedversjonen, så `createdAt` er publiseringstidspunktet", async () => {
+    const f = await courseWithHolders("frist-tid", 1);
+    expect((await majorViaForm(f.courseId)).status).toBe(200);
+    const [rad] = await notices(f.courseId);
+    const versjon = await prisma.courseVersion.findUniqueOrThrow({ where: { courseId_versionMajor: { courseId: f.courseId, versionMajor: 2 } } });
+    expect(Math.abs(rad.createdAt.getTime() - versjon.publishedAt.getTime())).toBeLessThan(5_000);
+  });
+
+  it("innenfor timen sendes ingenting; etter timen sendes alle — kontrollcase: samme rader, bare klokka er flyttet", async () => {
+    const f = await courseWithHolders("frist", 2);
+    expect((await majorViaForm(f.courseId)).status).toBe(200);
+    const [rad] = await notices(f.courseId);
+
+    expect(await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0, skipped: 0, deferred: 0 });
+    const nesten = new Date(rad.createdAt.getTime() + 59 * MINUTT);
+    expect(await runCourseMajorEmailSchedule({ now: nesten, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0, skipped: 0 });
+    expect((await notices(f.courseId)).map((r) => r.status)).toEqual(["waiting", "waiting"]);
+    expect(await outboxEventsFor((await notices(f.courseId)).map((r) => r.id))).toHaveLength(0);
+
+    // Raden er rørt etter publiseringen (behandleren la den tilbake til `waiting`): timen regnes fortsatt fra `createdAt`.
+    await prisma.$executeRaw`UPDATE "CourseVersionNotice" SET "updatedAt" = ${new Date(rad.createdAt.getTime() + 50 * MINUTT)} WHERE id = ${rad.id}`;
+    const etter = new Date(rad.createdAt.getTime() + 61 * MINUTT);
+    expect(await runCourseMajorEmailSchedule({ now: etter, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 2 });
+    expect((await notices(f.courseId)).map((r) => r.status)).toEqual(["queued", "queued"]);
+  });
+
+  it("en person som er borte, hoppes over med en gang — bare sendingen venter", async () => {
+    const f = await courseWithHolders("frist-borte", 2);
+    expect((await majorViaForm(f.courseId)).status).toBe(200);
+    await prisma.user.update({ where: { id: f.active[0] }, data: { activeStatus: false } });
+    expect(await runCourseMajorEmailSchedule({ onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0, skipped: 1 });
+    const rader = await notices(f.courseId);
+    expect(rader.map((r) => r.status).sort()).toEqual(["skipped", "waiting"]);
+    expect(rader.find((r) => r.status === "skipped")?.reason).toBe("recipient_unreachable");
+  });
+
+  it("jobben: en rad for en hovedversjon HØYERE enn kursets (angret) sendes aldri", async () => {
+    const f = await courseWithHolders("frist-angret-jobb", 2);
+    expect((await majorViaForm(f.courseId)).status).toBe(200);
+    // Kurset står på 1 igjen, mens radene for 2 er igjen (det en angring som ikke fikk slettet dem, ville etterlatt).
+    await prisma.course.update({ where: { id: f.courseId }, data: { versionMajor: 1, versionMinor: 1 } });
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 0, skipped: 2 });
+    expect((await notices(f.courseId)).map((r) => [r.status, r.reason])).toEqual([["skipped", "version_undone"], ["skipped", "version_undone"]]);
+  });
+
+  it("behandleren: en rad som alt ligger i køen når hovedversjonen angres, sendes ikke", async () => {
+    const f = await courseWithHolders("frist-angret-ko", 1);
+    expect((await majorViaForm(f.courseId)).status).toBe(200);
+    expect(await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [f.courseId] })).toMatchObject({ queued: 1 });
+    await prisma.course.update({ where: { id: f.courseId }, data: { versionMajor: 1, versionMinor: 1 } });
+    const send = vi.fn<CourseMajorVersionSend>(async (input) => ({ delivered: true, channel: "log", subject: input.courseTitle, nextStepGuidance: "" }));
+    const [rad] = await notices(f.courseId);
+    await deliverCourseMajorVersionNotice(rad.id, { send });
+    expect(send).not.toHaveBeenCalled();
+    expect((await notices(f.courseId)).map((r) => [r.status, r.reason])).toEqual([["skipped", "version_undone"]]);
   });
 });

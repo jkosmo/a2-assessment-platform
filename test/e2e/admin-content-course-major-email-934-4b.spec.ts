@@ -82,6 +82,8 @@ test.describe("#934 skive 4b — kursskjemaet", () => {
     const dialog = await askMajor(page);
     const konsekvens = dialog.locator("[data-version-consequence]");
     await expect(konsekvens).toContainText("12 deltakere får en e-post om versjon 4.0.");
+    // #1201 skive A: e-posten venter én time, og dialogen sier det.
+    await expect(konsekvens).toContainText("De sendes om én time.");
     // Under 200: ikke noe ekstra «ja».
     await expect(konsekvens.locator("[data-email-confirm]")).toHaveCount(0);
     // Mindre versjon: ingen e-post nevnt.
@@ -96,7 +98,7 @@ test.describe("#934 skive 4b — kursskjemaet", () => {
   test("én mottaker i entall", async ({ page }) => {
     await openCourse(page, { majorEmailRecipients: 1 });
     const dialog = await askMajor(page);
-    await expect(dialog.locator("[data-version-consequence]")).toContainText("1 deltaker får en e-post om versjon 4.0.");
+    await expect(dialog.locator("[data-version-consequence]")).toContainText("1 deltaker får en e-post om versjon 4.0. Den sendes om én time.");
   });
 
   test("mindre versjon sender ikke tallet", async ({ page }) => {

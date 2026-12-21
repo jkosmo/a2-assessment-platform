@@ -15,7 +15,7 @@
 // stedene i SKILL.md; testen `skill-version-sync` feiler når de ikke er like.
 
 export const SKILL_NAME = "a2-authoring-api";
-export const SKILL_VERSION = "2.220.0";
+export const SKILL_VERSION = "2.221.0";
 
 /**
  * @param {{ agentRunId?: string }} [options]  agentRunId når kjøringen har en (samme id som API-veien bruker)

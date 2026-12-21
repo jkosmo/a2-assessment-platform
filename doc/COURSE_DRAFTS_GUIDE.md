@@ -136,6 +136,7 @@ ingenting. Raden for modulen i kursbyggeren sier da **«Ny hovedversjon tilgjeng
   skal gjøre: åpne kurset og trykk «Ta i bruk» på raden. Merket står bare på kurs du forvalter og som ikke er arkivert. På et
   publisert kurs forsvinner det først når utkastet med «Ta i bruk» er publisert; så lenge endringen bare ligger i utkastet,
   bruker kurset fortsatt den gamle versjonen, og merket står.
+- **Deltakerne** får e-posten om en ny hovedversjon av kurset én time etter publiseringen (fra 2.221.0). Dialogen sier det.
 - Hver eier av kurset får én e-post per kurs. Får flere moduler i kurset en ny hovedversjon før e-posten går, nevner den
   samme e-posten alle. Den som publiserte modulen, får ingen. Et kurs som tar den nye versjonen i bruk i samme publisering,
   får heller ingen. E-posten har en lenke til kurset.

@@ -2,6 +2,33 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.221.0 - 2026-12-21
+
+**#1201 skive A: e-posten om ny hovedversjon av et kurs venter én time.** Plan: `doc/design/PLAN_1201.md` (planlest). Første
+halvdel av «angre hovedversjon»: uten ventetid finnes det ingenting å angre. Selve angringen kommer i skive B.
+
+- **Ventetiden:** `runCourseMajorEmailSchedule` sender bare rader som er minst én time gamle. Raden lages i samme transaksjon
+  som hovedversjonen, og bare der, så `createdAt` er publiseringstidspunktet (testet). Et kurs som avpubliseres og publiseres
+  igjen, sender straks når timen er ute, som før.
+- **Bare e-posten venter.** En person som er inaktiv eller anonymisert, hoppes over med en gang; en rad for en eldre
+  hovedversjon hoppes over når timen er ute (ingenting sendes imens). Alt annet ved en hovedversjon
+  skjer straks, som før: kursbeviset vises som utdatert, og rapportene og mandagseposten regner med den nye hovedversjonen.
+- **Sikkerhetsnett for skive B:** en rad som gjelder en hovedversjon HØYERE enn kursets (hovedversjonen er angret), blir
+  `skipped` med grunnen `version_undone`, både i jobben og rett før sending. I skive A kan det ikke oppstå av seg selv.
+- **Innstilling:** `COURSE_MAJOR_EMAIL_DELAY_MS` (standard 3 600 000). Ingen bryter; den finnes for testene og står ikke i
+  Bicep. Appen (angrefristen i skive B) og workeren skal lese samme verdi.
+- **Dialogen sier det:** «12 deltakere får en e-post om versjon 4.0. De sendes om én time.» (tre språk, alle tre
+  dialogene bruker samme tekst fra `course-version-choice.js`).
+- **Tester:** fem nye i `m2-course-major-email-934-4b` (tidspunktet, innenfor og etter timen, bortfalt person, angret
+  versjon i jobben og i behandleren). De eldre testene kjører jobben med `delayMs: 0`. Nettlesertesten for dialogen sjekker
+  den nye setningen. Mutasjoner: 4 av 4 fanget.
+- **Kjent mangel:** teksten «om én time» er fast; settes innstillingen til noe annet, stemmer den ikke. På stage betyr
+  ventetiden at e-posten etter `release-2-132-epost-hovedversjon` kommer en time senere.
+- **Gjennomlesing** (uavhengig Claude-agent; Codex har nådd forbruksgrensen): GO, ingen stoppende funn. Rettet etter den: en
+  tom innstilling gir standarden (ikke 0, som stille ville slått fristen av), og testen fanger nå om timen regnes fra
+  `updatedAt` i stedet for `createdAt`.
+- **Ingen migrering, ingen endring i API-et.**
+
 ## 2.220.0 - 2026-12-21
 
 **Skillets versjon er synlig, og følger `package.json` av seg selv.** Flere utgaver av `a2-authoring-api` var i omløp (GitHub,

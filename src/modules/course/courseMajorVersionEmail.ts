@@ -5,6 +5,11 @@
 //
 //   1. JOBBEN i workeren (`runCourseMajorEmailSchedule`, kjørt av `CourseMajorEmailMonitor`), bare når
 //      COURSE_MAJOR_EMAIL_ENABLED=true. Den går gjennom radene som venter:
+//        - raden er yngre enn angrefristen (én time, #1201) → venter. Raden lages i samme transaksjon som hovedversjonen, og
+//          bare der, så `createdAt` er publiseringstidspunktet (`updatedAt` endres når behandleren legger raden tilbake, og
+//          ville startet timen på nytt). Det å hoppe over en person som er borte, venter ikke; det å hoppe over en rad for en
+//          annen hovedversjon enn kursets, skjer først når timen er ute (raden står `waiting` imens, og ingenting sendes);
+//        - raden gjelder en hovedversjon HØYERE enn kursets (hovedversjonen er angret, #1201) → `skipped`;
 //        - kurset har fått en nyere hovedversjon → `skipped` (e-posten om den nyeste gjelder);
 //        - personen er inaktiv eller anonymisert nå → `skipped`;
 //        - personen ser ikke kurset lenger (fjernet fra klassen, #1196) → `skipped` med «not_visible»: lenken ville gitt 404;
@@ -24,6 +29,7 @@
 //          `uncertain` og sendes ikke på nytt (samme valg som #1115);
 //        - sendt → `sent`. Sikker feil → tilbake til `queued`, og outboxen prøver igjen; siste forsøk → `failed`.
 //          Avbrutt underveis (kan ha gått) → `uncertain`, ikke prøvd igjen.
+import { env } from "../../config/env.js";
 import { prisma } from "../../db/prisma.js";
 import { runInTransaction } from "../../db/transaction.js";
 import { localizeContentText } from "../../i18n/content.js";
@@ -56,7 +62,7 @@ const SCAN_LIMIT = 500;
  */
 export const COURSE_MAJOR_EMAIL_STUCK_SENDING_MS = 30 * 60_000;
 
-type NoticeVerdict = { kind: "send" } | { kind: "wait" } | { kind: "skip"; reason: "newer_version" | "recipient_unreachable" | "course_gone" | "not_visible" };
+type NoticeVerdict = { kind: "send" } | { kind: "wait" } | { kind: "skip"; reason: "newer_version" | "version_undone" | "recipient_unreachable" | "course_gone" | "not_visible" };
 
 /**
  * ⚠️ DEN ENE REGELEN for om en rad skal sendes nå. Jobben og behandleren bruker begge denne, så det som ble sjekket
@@ -72,6 +78,9 @@ function judgeNotice(
 ): NoticeVerdict {
   if (!course) return { kind: "skip", reason: "course_gone" };
   if (course.versionMajor > notice.versionMajor) return { kind: "skip", reason: "newer_version" };
+  // #1201: raden gjelder en hovedversjon kurset ikke står på lenger (den er angret). Angringen sletter radene som venter; dette
+  // er sikkerhetsnettet for en rad som likevel er igjen, i jobben og rett før sendingen: e-posten skal aldri gå.
+  if (course.versionMajor < notice.versionMajor) return { kind: "skip", reason: "version_undone" };
   if (!user || !isReachableParticipant(user)) return { kind: "skip", reason: "recipient_unreachable" };
   if (course.publishedAt === null || course.archivedAt !== null) return { kind: "wait" };
   // Etter ventingen: et avpublisert kurs vises ikke for noen, og synligheten avgjøres først når det er publisert igjen.
@@ -91,10 +100,12 @@ export type CourseMajorEmailScheduleSummary = {
 
 /**
  * Én runde av jobben. `onlyCourseIds` avgrenser den til noen kurs — for testene, som deler database med andre tester
- * (uten avgrensning ville en test legge andres rader i køen).
+ * (uten avgrensning ville en test legge andres rader i køen). `delayMs` er angrefristen (#1201); standarden er innstillingen.
  */
-export async function runCourseMajorEmailSchedule(input?: { now?: Date; onlyCourseIds?: string[] }): Promise<CourseMajorEmailScheduleSummary> {
+export async function runCourseMajorEmailSchedule(input?: { now?: Date; onlyCourseIds?: string[]; delayMs?: number }): Promise<CourseMajorEmailScheduleSummary> {
   const now = input?.now ?? new Date();
+  // #1201: bare rader eldre enn fristen sendes. `lte`, så en frist på 0 (testene) tar en rad laget i samme millisekund.
+  const sendableBefore = new Date(now.getTime() - (input?.delayMs ?? env.COURSE_MAJOR_EMAIL_DELAY_MS));
   const scope = input?.onlyCourseIds ? { courseId: { in: input.onlyCourseIds } } : {};
   const summary: CourseMajorEmailScheduleSummary = { asOf: now.toISOString(), queued: 0, skipped: 0, uncertain: 0, deferred: 0 };
 
@@ -104,14 +115,15 @@ export async function runCourseMajorEmailSchedule(input?: { now?: Date; onlyCour
   });
   summary.uncertain = stuck.count;
 
-  // Bare rader det er noe å gjøre med: kurset er publisert (send, eller hopp over en eldre versjon), eller personen
-  // er borte (hopp over). Rader for et avpublisert kurs venter og ses ikke på — ellers kunne de fylt hele runden.
+  // Bare rader det er noe å gjøre med: kurset er publisert og fristen er ute (send, eller hopp over en eldre versjon), eller
+  // personen er borte (hopp over, uten å vente på fristen). Rader for et avpublisert kurs, og rader innenfor fristen, venter og
+  // ses ikke på — ellers kunne de fylt hele runden.
   const candidates = await prisma.courseVersionNotice.findMany({
     where: {
       ...scope,
       status: COURSE_NOTICE_STATUS.waiting,
       OR: [
-        { course: { publishedAt: { not: null }, archivedAt: null } },
+        { createdAt: { lte: sendableBefore }, course: { publishedAt: { not: null }, archivedAt: null } },
         { user: { OR: [{ activeStatus: false }, { isAnonymized: true }] } },
       ],
     },

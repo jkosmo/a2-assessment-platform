@@ -57,7 +57,7 @@ describe("#1196 — e-posten om ny hovedversjon går bare til den som ser kurset
     // Fjernet: tildelingen er trukket tilbake.
     await prisma.courseEnrollment.create({ data: { userId: fjernet, courseId, source: "INDIVIDUAL", revokedAt: new Date() } });
 
-    await runCourseMajorEmailSchedule({ onlyCourseIds: [courseId] });
+    await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [courseId] });
 
     expect(await status(courseId, tildelt)).toMatchObject({ status: COURSE_NOTICE_STATUS.queued, reason: null });
     expect(await status(courseId, fjernet)).toMatchObject({ status: COURSE_NOTICE_STATUS.skipped, reason: "not_visible" });
@@ -74,7 +74,7 @@ describe("#1196 — e-posten om ny hovedversjon går bare til den som ser kurset
     await prisma.classMember.create({ data: { classId: klasse.id, userId: iKlassen } });
     // fjernetFraKlassen sto i klassen da hen fullførte, og er tatt ut siden: ingen medlemsrad.
 
-    await runCourseMajorEmailSchedule({ onlyCourseIds: [courseId] });
+    await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [courseId] });
 
     expect((await status(courseId, iKlassen)).status).toBe(COURSE_NOTICE_STATUS.queued);
     expect(await status(courseId, fjernetFraKlassen)).toMatchObject({ status: COURSE_NOTICE_STATUS.skipped, reason: "not_visible" });
@@ -84,7 +84,7 @@ describe("#1196 — e-posten om ny hovedversjon går bare til den som ser kurset
     const a = await bruker("aapen-a");
     const b = await bruker("aapen-b");
     const courseId = await kursMedRader("OPEN", [a, b]);
-    await runCourseMajorEmailSchedule({ onlyCourseIds: [courseId] });
+    await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [courseId] });
     expect((await status(courseId, a)).status).toBe(COURSE_NOTICE_STATUS.queued);
     expect((await status(courseId, b)).status).toBe(COURSE_NOTICE_STATUS.queued);
   });
@@ -93,7 +93,7 @@ describe("#1196 — e-posten om ny hovedversjon går bare til den som ser kurset
     const person = await bruker("mister");
     const courseId = await kursMedRader("RESTRICTED", [person]);
     const enrollment = await prisma.courseEnrollment.create({ data: { userId: person, courseId, source: "INDIVIDUAL" }, select: { id: true } });
-    await runCourseMajorEmailSchedule({ onlyCourseIds: [courseId] });
+    await runCourseMajorEmailSchedule({ delayMs: 0, onlyCourseIds: [courseId] });
     const rad = await status(courseId, person);
     expect(rad.status).toBe(COURSE_NOTICE_STATUS.queued);
 

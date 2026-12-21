@@ -126,6 +126,14 @@ const envSchema = z.object({
   // Hvor ofte jobben ser etter rader som venter. Hver runde legger høyst 20 i outboxen, med tre sekunders mellomrom
   // (om lag 20 i minuttet, så Azure ikke struper, #900).
   COURSE_MAJOR_EMAIL_INTERVAL_MS: z.coerce.number().int().positive().default(60_000),
+  // #1201 skive A (doc/design/PLAN_1201.md): e-posten om ny hovedversjon venter så lenge etter publiseringen. Én time, og ingen
+  // bryter: variabelen finnes for testene. Appen (angrefristen, skive B) og workeren (sendingen) skal lese samme verdi; er de
+  // ulike, er følgen bare at en angring avvises.
+  // En tom verdi (en app-innstilling uten innhold) gir standarden, ikke 0: ellers ville fristen stille blitt slått av.
+  COURSE_MAJOR_EMAIL_DELAY_MS: z.preprocess(
+    (v) => (v === "" || v == null ? undefined : v),
+    z.coerce.number().int().nonnegative().default(3_600_000),
+  ),
   // #1139 (doc/design/PLAN_1139.md, punkt 9 og 12.1): den ukentlige e-posten fra båten. Av som standard; slås på først når app
   // og worker viser samme nye versjon. Står på WORKEREN (jobben og behandleren), i Bicep, så en infrastrukturutrulling ikke visker
   // den. Behandleren sjekker den også rett før sending (nødstopp, 12.8).
