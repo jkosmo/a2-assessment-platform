@@ -282,7 +282,7 @@ export async function adoptSectionMajorsInCourse(
 
 /**
  * 5b: kurset fikk hovedversjon og har tatt en ny hovedversjon av seksjonen i bruk. Kravet (hvilke lesinger som teller) heves i
- * dette kurset, og bare her. Det senkes aldri. Den viste løftes først (CHECK-en: vist er minst kravet). Kalles fra
+ * dette kurset, og bare her. Det senkes aldri (ett unntak: `lowerSectionRequirementAfterUndo`, #1201). Den viste løftes først (CHECK-en: vist er minst kravet). Kalles fra
  * `applyCourseVersionChange`, i transaksjonen som lager hovedversjonen. Svarer om kravet faktisk ble hevet.
  */
 export async function raiseSectionRequirementInCourse(locked: ContentWriteTx, courseId: string, sectionId: string, major: number): Promise<boolean> {
@@ -294,6 +294,23 @@ export async function raiseSectionRequirementInCourse(locked: ContentWriteTx, co
   await setShownSectionMajor(locked, courseId, [{ sectionId, major }]);
   const raised = await locked.courseSectionRequirement.updateMany({ where: { courseId, sectionId, minSectionMajor: { lt: major } }, data: { minSectionMajor: major } });
   return raised.count > 0;
+}
+
+/** #1201: kravet slik det står i kurset nå (`null`: ingen rad). Leses rett før hevingen, så en angret hovedversjon kan sette det tilbake. */
+export async function findSectionRequirementInCourse(locked: ContentWriteTx, courseId: string, sectionId: string): Promise<number | null> {
+  const row = await locked.courseSectionRequirement.findFirst({ where: { courseId, sectionId }, select: { minSectionMajor: true } });
+  return row?.minSectionMajor ?? null;
+}
+
+/**
+ * #1201 (doc/design/PLAN_1201.md): DET ENE UNNTAKET fra «kravet senkes aldri», som `lowerModuleRequirementAfterUndo`. Betinget på
+ * at raden finnes og fortsatt har kravet hevingen satte; den viste hovedversjonen røres ikke. Kalles bare fra
+ * `undoCourseMajorVersion`. Svarer om kravet ble senket.
+ */
+export async function lowerSectionRequirementAfterUndo(locked: ContentWriteTx, courseId: string, sectionId: string, raisedTo: number, backTo: number): Promise<boolean> {
+  if (backTo >= raisedTo) return false;
+  const lowered = await locked.courseSectionRequirement.updateMany({ where: { courseId, sectionId, minSectionMajor: raisedTo }, data: { minSectionMajor: backTo } });
+  return lowered.count > 0;
 }
 
 /**

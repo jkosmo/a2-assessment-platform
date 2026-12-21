@@ -2784,3 +2784,24 @@ Produkteier 21.12.2026, etter at `main` hadde stått 98 commits bak `dev` i en m
 Eldre dokumenter og kommentarer som nevner `dev`, beskriver tiden før denne avgjørelsen og er ikke rettet.
 
 **Dato:** 2026-12-21 · **Status:** avgjort av produkteier
+
+## Angre hovedversjon av kurs (#1201, 2026-12-21)
+
+Produkteier 21.12.2026 (plan: `doc/design/PLAN_1201.md`):
+
+1. **«Angre» gjør hovedversjonen om til en mindre versjon.** Innholdet som ble publisert, blir stående; bare nummeret, kravene,
+   e-postene og kursbevisene settes tilbake. Å rulle innholdet tilbake ble valgt bort: det krever at hele kurset lagres en
+   gang til, og målet er å rette et feilvalg i dialogen, ikke å angre en endring.
+2. **E-posten om ny hovedversjon venter én time**, for alle kurs. Uten ventetid finnes det ingenting å angre.
+3. **Kursets eier og administrator kan angre**, de samme som kan velge hovedversjon. Eieren som gjorde feilen, er oftest den
+   som oppdager den, og en administrator er ikke alltid tilgjengelig innen en time.
+4. **Etter fristen finnes ingen angring.** E-posten er sendt, og en rettelse på e-post er ikke bygget.
+5. **«Kravet senkes aldri» får ett unntak:** angringen setter kravene tilbake til det de var før hovedversjonen. Regelen står
+   ellers som før (`doc/DESIGN_934.md`, `doc/design/PLAN_1140_E5.md`).
+6. **Et kursbevis utstedt automatisk på den angrede versjonen slettes** når innehaveren har beviset fra før. Det er det eneste
+   stedet plattformen sletter et kursbevis utenom sletting av kurs og personer.
+
+Angring for moduler og seksjoner er ikke med: en hovedversjon av en modul eller seksjon endrer ingen kurs før kurseieren tar
+den i bruk og publiserer kurset.
+
+**Sak:** #1201 · **Dato:** 2026-12-21 · **Status:** avgjort av produkteier

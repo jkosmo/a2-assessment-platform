@@ -591,6 +591,9 @@ const PROGRESS_READERS = new Map([
       // #1140 etappe 1: hovedversjonen kurset VISER (`shownModuleMajor`). Ikke fremdrift: hvilken versjon en deltaker får,
       // avgjøres i participantModuleVersion.ts. Vakt: participant-module-version-guard.test.js.
       "modules/adminContent/moduleVersioning.ts:findShownModuleMajors",
+      // #1201: kravet rett før en hovedversjon hever det, så hovedversjonen kan angres. Ikke fremdrift: verdien lagres bare
+      // (`CourseVersion.undoJson`) og brukes av `lowerModuleRequirementAfterUndo`.
+      "modules/adminContent/moduleVersioning.ts:findModuleRequirementInCourse",
     ]),
   ],
 ]);

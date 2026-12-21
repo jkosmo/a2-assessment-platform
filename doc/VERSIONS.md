@@ -2,6 +2,56 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.222.0 - 2026-12-21
+
+**#1201 skive B: en hovedversjon av et kurs kan angres innen én time.** Plan: `doc/design/PLAN_1201.md` («Slik ble B»);
+avgjørelsene: `doc/DECISIONS.md`, «Angre hovedversjon av kurs». Forutsetter 2.221.0 (ventetiden før e-posten). Med dette er
+#1201 ferdig bygget.
+
+- **«Angre hovedversjon» i kursbyggeren.** Mens fristen løper, sier hodet «Hovedversjon 3.0 ble publisert … E-posten til 42
+  deltakere sendes … Fram til da kan du angre.», med knappen. Bare for kursets eier og administrator. Linja vises ikke etter
+  fristen, for et arkivert kurs, eller når en e-post alt er lagt i kø.
+- **Hva angringen gjør:** hovedversjonen blir en mindre versjon (3.0 blir 2.(m+1); mindre versjoner publisert i timen telles
+  med, så 3.2 blir 2.(m+3)). Innholdet som ble publisert, blir stående. E-postene som venter, slettes. Kravene som ble hevet
+  for moduler og seksjoner, settes tilbake; det kurset VISER, røres ikke. Kursbevisene fra før gjelder igjen av seg selv.
+- **Kursbevis utstedt på den angrede versjonen:** en innehaver som fortsatt oppfylte kravene, fikk et nytt bevis automatisk.
+  Det slettes (det gamle gjelder igjen). Den som ikke hadde bevis fra før, beholder sitt, flyttet til hovedversjonen før.
+- **Ny rute** `POST /api/admin/content/courses/:courseId/undo-major-version` (`requireContentOwnership`; ikke i agent-tokenets
+  hviteliste). Svar `{ undone: { from, to, emailsStopped, certificatesDeleted, certificatesMoved } }`. Avvises med
+  `409 major_undo_window_closed` (fristen er ute, eller hovedversjonen er fra før 2.222.0) og `409 major_undo_email_sent` (en
+  e-post er lagt i kø eller sendt). Ved avvisning er ingenting endret.
+- **Kursdetaljen** (`GET …/courses/:courseId`) har `majorUndo`: `{ version, backTo, publishedAt, until, emailRecipients }`
+  eller `null`.
+- **Migrering** `20261222090000_course_major_undo_1201`: én kolonne, `CourseVersion.undoJson` (kan være tom). Raden for en ny
+  hovedversjon husker versjonen før, kravene som ble hevet, og raden for versjonen som sluttet. Bare en utvidelse.
+- **Rekkefølgen som stopper e-posten:** angringen sletter radene som venter FØRST og teller det som er igjen ETTERPÅ, i samme
+  transaksjon. E-postjobben tar en rad med en betinget oppdatering i sin egen transaksjon; radlåsen gjør at raden enten er
+  slettet før jobben tar den, eller står som lagt i kø når angringen teller, og da avvises alt. I tillegg sendes aldri en
+  e-post for en hovedversjon høyere enn kursets (2.221.0).
+- **«Kravet senkes aldri» har ett unntak**, med én kaller: `lowerModuleRequirementAfterUndo` og
+  `lowerSectionRequirementAfterUndo`, bare fra `undoCourseMajorVersion`. Betinget: bare en rad som fortsatt har kravet
+  hevingen satte. En kravrad hevingen laget for en modul, blir stående; for en seksjon får den kravet 1. Ingen rad slettes.
+- **Dialogen** sier nå «… De sendes om én time. Fram til da kan du angre hovedversjonen.» (tre språk).
+- **Sporet:** `course_major_version_undone` i revisjonsloggen, med fra, til, antall e-poster stoppet, bevis slettet og flyttet,
+  og hvilke krav som ble senket.
+- **Vakter:** `course-version-write-guard` (kravet senkes bare av angringen, og angringen kalles bare av kommandoen),
+  `archived-is-readonly-guard` og `content-lock-write-guard` (de nye skrive- og lesestedene).
+- **Kjente mangler (godtatt i planen):** en frist eller tildeling satt i timen bruker publiseringstidspunktet til den angrede
+  hovedversjonen, og en påminnelse kan utebli. Utskriftslenka til et slettet bevis gir 404. Moduler og seksjoner som ble
+  hovedversjon sammen med kurset, beholder numrene sine, og e-posten til eiere av andre kurs om ny hovedversjon av en modul
+  går som før. Etter fristen finnes ingen angring. To hovedversjoner innen én time kan angres etter tur, den siste først, så
+  lenge fristen for hver av dem løper.
+- **Gjennomlesing** (uavhengig Claude-agent; Codex har nådd forbruksgrensen): GO, ingen stoppende funn. Rettet etter den:
+  hevingene angres baklengs (samme modul hevet to ganger i én publisering ville ellers stått ett trinn for høyt), sporet sier
+  hvem som fikk et bevis slettet eller flyttet, sida sier fra når fristen gikk ut mens den sto åpen, og feilteksten er nøytral.
+- **Fullrunden** fant én ting: dekningsvakta for skriveruter (#1165) manglet den nye ruta. Lagt til.
+- **Mutasjoner:** 22 kjørt. 20 fanget i første gyldige runde. Én overlevde fordi ingen test endret en seksjons krav i timen
+  (test lagt til, fanget). Én overlevde fordi et skille for rader fra før 5b var uten virkning (skillet er tatt ut).
+- **Rotårsak, to egne feil underveis:** (1) første mutasjonsrunde var ugyldig: en ny test forventet feil statuskode og var rød
+  i hver kjøring, så alle mutasjonene så fanget ut. Kontrollkjøringen etter gjenoppretting viste det; den sjekken kjører alltid
+  og gjorde jobben. (2) En enlinjes retting gjennom PowerShell (`Get-Content`/`Set-Content`) ødela æøå i testfila; testene var
+  like grønne. Oppdaget da et søk etter norsk tekst bommet. Kildefiler skrives ikke om med PowerShell.
+
 ## 2.221.0 - 2026-12-21
 
 **#1201 skive A: e-posten om ny hovedversjon av et kurs venter én time.** Plan: `doc/design/PLAN_1201.md` (planlest). Første

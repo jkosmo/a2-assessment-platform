@@ -96,6 +96,23 @@ describe("#934: kursets versjon endres bare gjennom applyCourseVersionChange", (
     expect(callArguments(text, /\.courseVersionNotice\s*\.\s*createMany\s*\(/g)).toHaveLength(1);
   });
 
+  // #1201: «kravet senkes aldri» har ETT unntak, og det har én kaller. En ny kaller ville senket kravet uten fristen, uten
+  // sjekken av e-postene og uten sporet. Det samme gjelder angringen selv: bare kommandoen bak ruta kaller den.
+  it("#1201: kravet senkes bare av undoCourseMajorVersion, og angringen kalles bare av kommandoen", () => {
+    const callers = (name) =>
+      walk(SRC)
+        .filter((file) => new RegExp(`\\b${name}\\s*\\(`).test(readFileSync(file, "utf8").replace(new RegExp(`export async function ${name}\\s*\\(`), "")))
+        .map(relative)
+        .sort();
+    expect(callers("lowerModuleRequirementAfterUndo")).toEqual([OWNER]);
+    expect(callers("lowerSectionRequirementAfterUndo")).toEqual([OWNER]);
+    expect(callers("undoCourseMajorVersion")).toEqual(["modules/course/courseCommands.ts"]);
+    // Kontrollcase: de tre finnes, ellers måler linjene over ingenting.
+    const owner = readFileSync(join(SRC, OWNER), "utf8");
+    expect(owner).toMatch(/export async function undoCourseMajorVersion\(/);
+    expect(owner.match(/lower(Module|Section)RequirementAfterUndo\(client/g)).toHaveLength(2);
+  });
+
   it("KONTROLLCASE: mønsteret fanger en skriving over flere linjer", () => {
     const sample = "await tx.course\n  .update({ where: { id }, data: { versionMinor: 2 } });";
     const calls = callArguments(sample, /\.course\s*\.\s*(update|updateMany|upsert|create|createMany)\s*\(/g);

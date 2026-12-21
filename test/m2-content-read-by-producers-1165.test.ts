@@ -211,6 +211,8 @@ const courseRows: Row[] = [
   { route: "PUT /:courseId/items", call: async () => other.put(K(courseId, "/items"), await withRevision(courseId, { items: [] })) },
   { route: "POST /:courseId/publish", call: () => other.post(K(courseId, "/publish"), { publishItems: true }) },
   { route: "POST /:courseId/unpublish", call: () => other.post(K(courseId, "/unpublish")) },
+  // #1201: angre hovedversjon. Samme tilgang som å velge den.
+  { route: "POST /:courseId/undo-major-version", call: () => other.post(K(courseId, "/undo-major-version")) },
   { route: "POST /:courseId/archive", call: () => other.post(K(courseId, "/archive")) },
   { route: "POST /:courseId/restore", call: () => other.post(K(courseId, "/restore")) },
   { route: "DELETE /:courseId", call: () => other.del(K(courseId)) },

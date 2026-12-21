@@ -125,6 +125,8 @@ export const auditActions = {
     completionRegisteredExternal: "course_completion_registered_external",
     // #934 skive 3: kursets versjon økte (mindre eller hoved), med fra/til og hva forfatteren ba om.
     versionChanged: "course_version_changed",
+    // #1201: en hovedversjon av kurset ble angret innen fristen, og gjort om til en mindre versjon.
+    majorVersionUndone: "course_major_version_undone",
     // #1140 etappe 2: utkastet til et publisert kurs ble lagret, forkastet eller publisert. Det publiseringen skrev til
     // kurset, spores i tillegg som `updated` (og `itemsUpdated`, `versionChanged`), i samme transaksjon.
     draftSaved: "course_draft_saved",
@@ -480,6 +482,18 @@ export type AuditMetadataByAction = {
     requested: "major" | "minor";
     from: string;
     to: string;
+  }>;
+  [auditActions.course.majorVersionUndone]: EventMetadata<{
+    courseId: string;
+    from: string;
+    to: string;
+    emailsStopped: number;
+    certificatesDeleted: number;
+    certificatesMoved: number;
+    loweredModuleIds: string[];
+    loweredSectionIds: string[];
+    deletedCertificates: Array<{ userId: string; certificateId: string | null }>;
+    movedCertificates: Array<{ userId: string; certificateId: string | null }>;
   }>;
   // #497: frist-påminnelse sendt/feilet. `daysBefore` er kun satt for kind="due_soon".
   [auditActions.course.reminderSent]: EventMetadata<{

@@ -941,6 +941,10 @@ model CourseVersion {
   // elementer lagt til). Regnet ut når hovedversjonen lages, og står i e-posten til deltakerne. Null for rader
   // fra før 4b, og for raden som avslutter forrige hovedversjon.
   changedItemCount    Int?
+  // #1201: det som trengs for å angre hovedversjonen innen fristen (versjonen før, kravene som ble hevet, raden for versjonen
+  // som sluttet). Skrives av `applyCourseVersionChange` og leses av `undoCourseMajorVersion` (courseVersioning.ts). Null for
+  // rader fra før 2.222.0 og for raden som avslutter forrige hovedversjon: de kan ikke angres.
+  undoJson            String?
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
   course              Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)

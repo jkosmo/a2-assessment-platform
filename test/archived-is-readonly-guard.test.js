@@ -122,6 +122,14 @@ const EXPECTED = new Map([
   // (kursets versjon, VERSJONENE_A) og «Ta i bruk» (`adoptModuleMajorsInCourse`, fra elementskrivingen). Nye rader får feltet i
   // innsettingen over (2.211.0, #1140 3d). Vakt for kallerne: test/participant-module-version-guard.test.js.
   ...each(unntak(`${VERSJONENE_A}. Skriveren arver regelen fra de to kallerne`), [`${MV}#setShownModuleMajor courseModuleRequirement.updateMany`, 1]),
+  // #1201: angring av en hovedversjon innen fristen. `undoCourseMajorVersion` kaller `assertNotArchived` selv, før noe skrives;
+  // kravsenkingen kalles bare derfra (vakt: test/course-version-write-guard.test.js).
+  ...each(
+    by(`${CV}#undoCourseMajorVersion`),
+    [`${CV}#undoCourseMajorVersion courseVersion.delete`, 1], [`${CV}#undoCourseMajorVersion courseVersion.deleteMany`, 1],
+    [`${CV}#undoCourseMajorVersion courseVersion.updateMany`, 1], [`${CV}#undoCourseMajorVersion course.update`, 1],
+    [`${MV}#lowerModuleRequirementAfterUndo courseModuleRequirement.updateMany`, 1],
+  ),
 
   // ── Import ──
   ...each(by(`${CI}#appendInactiveSectionVersion`), [`${CI}#appendInactiveSectionVersion courseSection.update`, 1], [`${CI}#appendInactiveSectionVersion courseSectionVersion.create`, 1], [`${CI}#appendInactiveSectionVersion sectionAsset.create`, 1]),

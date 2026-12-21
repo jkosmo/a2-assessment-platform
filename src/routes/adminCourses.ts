@@ -10,6 +10,7 @@ import {
   duplicateCourse,
   updateCourse,
   unpublishCourse,
+  undoCourseMajor,
   archiveCourse,
   restoreCourse,
   setCourseModules,
@@ -51,7 +52,7 @@ import { localizeCourseCopy } from "../modules/adminContent/llmContentGeneration
 import { NotFoundError, AppError, ConflictError } from "../errors/AppError.js";
 import type { AdminCourseListItem, AdminCourseDetail } from "../modules/course/index.js";
 import { countCourseInProgressParticipants } from "../modules/course/contentLifecycle.js";
-import { countMajorVersionRecipients } from "../modules/course/courseVersioning.js";
+import { countMajorVersionRecipients, findMajorUndoOffer } from "../modules/course/courseVersioning.js";
 import {
   courseDraftPayloadSchema,
   discardCourseDraft,
@@ -559,6 +560,7 @@ adminCoursesRouter.get("/:courseId", async (request, response, next) => {
       versionMinor: course.versionMinor,
       certificateHolders: await courseRepository.countCertificateHolders(course.id, course.versionMajor),
       majorEmailRecipients: await countMajorVersionRecipients(prisma, course.id),
+      majorUndo: await findMajorUndoOffer(prisma, course.id),
       contentRevision: course.contentRevision,
       hasDraft,
       canManage: manageable.has(course.id),
@@ -1120,6 +1122,19 @@ adminCoursesRouter.post("/:courseId/publish",requireContentOwnership("COURSE", "
 // (`newVersions`) og i `GET …/draft`.
 
 // #705: avpubliser et kurs (motstykke til publish). G3-vakt (påbegynt deltaker) i kommandolaget.
+// #1201 (doc/design/PLAN_1201.md): angre kursets nåværende hovedversjon. Bare innen fristen (én time, den samme som e-posten
+// venter), og bare så lenge ingen e-post er lagt i kø: ellers `409 major_undo_window_closed` eller `409 major_undo_email_sent`.
+// Hovedversjonen gjøres om til en mindre versjon; innholdet blir stående. Samme tilgang som å velge hovedversjon: kursets eier
+// og administrator. Agent-tokenet når den ikke (ikke i hvitelista).
+adminCoursesRouter.post("/:courseId/undo-major-version", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
+  try {
+    const undone = await undoCourseMajor(request.params.courseId, request.context?.userId);
+    response.json({ undone });
+  } catch (error) {
+    next(error);
+  }
+});
+
 adminCoursesRouter.post("/:courseId/unpublish", requireContentOwnership("COURSE", "courseId"), async (request, response, next) => {
   try {
     const course = await unpublishCourse(request.params.courseId, request.context?.userId);

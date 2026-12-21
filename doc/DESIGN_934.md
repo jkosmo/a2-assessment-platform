@@ -675,7 +675,7 @@ Med valg per kurs kan modulen være hovedversjon i kurs A og mindre versjon i ku
 - **Kravet per kurs og modul:** for hvert kurs C og hver modul M lagres den laveste hovedversjonen av M som teller i C
   (ny tabell `CourseModuleRequirement`, unik `(courseId, moduleId)`, feltet `minModuleMajor`).
   - Kravet **heves** bare når C får en hovedversjon på grunn av en ny versjon av M. Da blir det Ms nye hovedversjon.
-  - Kravet **senkes aldri.** Det står gjennom senere hovedversjoner av kurset til deltakeren har bestått. Den som
+  - Kravet **senkes aldri** (ett unntak fra 2.222.0, #1201: hovedversjonen som hevet det, angres innen én time). Det står gjennom senere hovedversjoner av kurset til deltakeren har bestått. Den som
     hoppet over en hovedversjon, er dermed dekket.
   - Når M legges inn i C, settes kravet til Ms nåværende hovedversjon. Det er som i dag: etter en #997-revisjon
     teller eldre beståtte ikke noe sted.

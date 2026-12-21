@@ -2508,7 +2508,7 @@ function getCourseFormPage() {
     // #1140 etappe 2: med utkast «Publisert» + «Nyere utkast» (det felles merket), og linja om hvem som lagret det.
     statusHtml: () => {
       const course = courseDetail?.course ?? null;
-      return course ? lifecycleBadge(course, t, { versionChip: courseVersionChipHtml(course) }) + courseDraftStateHtml(course) + courseArchivedNoticeHtml() : "";
+      return course ? lifecycleBadge(course, t, { versionChip: courseVersionChipHtml(course) }) + courseDraftStateHtml(course) + courseMajorUndoHtml(course) + courseArchivedNoticeHtml() : "";
     },
     t,
     actions: () => courseDetailActions(),
@@ -2601,6 +2601,65 @@ function courseIsReadOnly() {
 /** Feltene, elementlista og Lagre er sperret: kurset er arkivert, eller den som ser det, kan ikke endre det. */
 function courseIsLocked() {
   return courseIsArchived() || courseIsReadOnly();
+}
+
+/**
+ * #1201: mens fristen løper etter en ny hovedversjon, sier hodet når e-posten sendes, og eieren kan angre. Serveren sender
+ * `majorUndo` bare når det fortsatt går (innen fristen, og ingen e-post lagt i kø). Fristen sjekkes også her, så en side som har
+ * stått åpen over timen, ikke tilbyr noe serveren vil avvise. Bare for den som kan endre kurset.
+ */
+function courseMajorUndoOffer(course) {
+  const offer = course?.majorUndo ?? null;
+  if (!offer || courseIsLocked()) return null;
+  const until = Date.parse(offer.until);
+  return Number.isFinite(until) && until > Date.now() ? offer : null;
+}
+
+function courseMajorUndoHtml(course) {
+  const offer = courseMajorUndoOffer(course);
+  if (!offer) return "";
+  const n = Number(offer.emailRecipients) || 0;
+  const values = { version: offer.version, published: formatDateTime(offer.publishedAt), until: formatDateTime(offer.until), n };
+  const text = n === 0 ? tf("courses.majorUndo.lineNone", values) : n === 1 ? tf("courses.majorUndo.lineOne", values) : tf("courses.majorUndo.lineMany", values);
+  return `<p class="course-draft-line course-major-undo" role="status" data-course-major-undo><span>${escapeHtml(text)}</span>
+    <button type="button" class="btn-secondary course-major-undo-button" data-major-undo>${escapeHtml(t("courses.majorUndo.button"))}</button></p>`;
+}
+
+let courseMajorUndoRunning = false;
+
+/**
+ * «Angre hovedversjon»: hovedversjonen gjøres om til en mindre versjon. Innholdet blir stående; nummeret, kravene og e-postene
+ * settes tilbake. Skjemaet lastes på nytt etterpå, så ulagrede endringer må forlates først (samme spørsmål som ellers).
+ */
+async function undoCourseMajorFromForm(button) {
+  const courseId = courseDetail?.courseId ?? null;
+  const offer = courseMajorUndoOffer(courseDetail?.course ?? null);
+  if (courseMajorUndoRunning || !courseId) return;
+  if (!offer) {
+    // Fristen gikk ut mens sida sto åpen. Uten dette ble klikket bare borte.
+    if (!getCourseFormPage().confirmLeave()) return;
+    await renderDetailView(courseId);
+    showCourseFormError(`<div class="error-banner" data-course-draft-error>${escapeHtml(t("errors.api.major_undo_window_closed"))}</div>`);
+    return;
+  }
+  if (!getCourseFormPage().confirmLeave()) return;
+  if (!window.confirm(tf("courses.majorUndo.confirm", { version: offer.version, backTo: offer.backTo }))) return;
+  courseMajorUndoRunning = true;
+  if (button) button.disabled = true;
+  try {
+    const body = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/undo-major-version`, getHeaders, { method: "POST" });
+    getCourseFormPage().markClean();
+    showToast(tf("courses.majorUndo.done", { to: body?.undone?.to ?? offer.backTo }), "success");
+    await renderDetailView(courseId);
+  } catch (err) {
+    // Fristen er ute, eller e-posten er alt på vei: last kurset på nytt så linja forsvinner, og vis hvorfor.
+    const closed = ["major_undo_window_closed", "major_undo_email_sent"].includes(apiErrorCode(err));
+    if (closed) await renderDetailView(courseId);
+    showCourseDraftError(err);
+    if (button && !closed) button.disabled = false;
+  } finally {
+    courseMajorUndoRunning = false;
+  }
 }
 
 function courseArchivedNoticeHtml() {
@@ -3311,6 +3370,12 @@ function bindHeaderActions() {
     // 2.121.0: delingslenka står i skjemaet, som tegnes om — derfor her, delegert, og ikke på knappen.
     if (e.target.closest("#courseShareLinkCopy")) {
       copyCourseShareLink();
+      return;
+    }
+    // #1201: «Angre hovedversjon» står i hodets statuslinje, som også tegnes om.
+    const undo = e.target.closest("[data-major-undo]");
+    if (undo) {
+      undoCourseMajorFromForm(undo);
       return;
     }
     const btn = e.target.closest(".form-page-actions [data-action]");

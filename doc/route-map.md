@@ -74,6 +74,11 @@ count of all courses that lose the theme, archived ones separately. No new page.
 `POST /api/admin/content/sections/:sectionId/publish-versioned`. Section items in `GET/PUT …/courses/:courseId/items` and
 `…/draft` carry `shownMajor`. See `doc/API_REFERENCE.md` and `doc/COURSE_DRAFTS_GUIDE.md`.
 
+**#1201 — undo a course's major version (2.222.0).** No new page. For one hour after a course is published as a major version,
+the course builder's header says when the e-mail goes out and shows «Angre hovedversjon» (owner or administrator). New route:
+`POST /api/admin/content/courses/:courseId/undo-major-version`; the course detail carries `majorUndo`. See
+`doc/API_REFERENCE.md` and `doc/COURSE_DRAFTS_GUIDE.md`.
+
 **#896 S5 — version history.** **Innstillinger** lists the module's saved versions with a
 «Gjenopprett» action on each one that is not currently loaded. Restoring copies that version
 forward as a new **draft** — history is append-only — and the workspace switches to **Rediger** so

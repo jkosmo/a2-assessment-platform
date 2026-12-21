@@ -1,6 +1,7 @@
 import type { LocalizedTheme } from "./courseThemeService.js";
 import type { ContentLifecycle } from "../content/lifecycle.js";
 import type { ArchivedRetention } from "../content/archivedRetention.js";
+import type { MajorUndoOffer } from "./courseVersioning.js";
 
 export type CourseStatus = "NOT_STARTED" | "IN_PROGRESS" | "COMPLETED";
 
@@ -136,6 +137,9 @@ export interface AdminCourseDetail {
   /** #934 skive 4b: hvor mange en ny hovedversjon sender e-post til (`findMajorVersionRecipients`): alle med
    *  kursbevis for kurset, aktive og ikke anonymiserte. Kan være høyere enn `certificateHolders`. */
   majorEmailRecipients: number;
+  /** #1201: kan kursets nåværende hovedversjon angres nå, og til når? `null` når den ikke kan det. Kursbyggeren viser fristen og
+   *  knappen «Angre hovedversjon» mens den løper. */
+  majorUndo: MajorUndoOffer | null;
   /** #934 skive 4a: telleren kursskjemaet sender tilbake når det lagrer (`expectedRevision`). Har noen andre
    *  lagret kurset siden, avvises lagringen med 409 `course_changed`. */
   contentRevision: number;

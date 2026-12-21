@@ -12,7 +12,7 @@ import { checkCourseDelete, lockCourseDeleteLearners } from "./courseDeleteGuard
 import { setCourseThemes } from "./courseThemeService.js";
 import { assignCourseSlugIfMissing } from "./courseSlug.js";
 import { assertCourseTextComplete } from "./courseTextGate.js";
-import { applyCourseVersionChange, claimCourseRevision, isCourseEverPublished, NO_SECTION_SNAPSHOT, sameLocalizedText, type CourseVersionBump, type CourseVersionChoice, type CourseVersionRequest } from "./courseVersioning.js";
+import { applyCourseVersionChange, undoCourseMajorVersion, claimCourseRevision, isCourseEverPublished, NO_SECTION_SNAPSHOT, sameLocalizedText, type CourseVersionBump, type CourseVersionChoice, type CourseVersionRequest } from "./courseVersioning.js";
 
 /**
  * #934 skive 4a: hvordan en lagring av kursets elementer forholder seg til telleren (`Course.contentRevision`).
@@ -349,6 +349,14 @@ export async function publishCourse(courseId: string, actorId: string | undefine
 // Bevisst UTEN G3-lås: avpublisering er reversibel (republiser når som helst) og er den «myke»
 // måten å ta et kurs ned på mens noen er midt i det. Den harde G3-låsen gjelder kun arkivering
 // (som er pensjonering). Frontend bekrefter avpublisering med en advarsel.
+/**
+ * #1201: angrer kursets nåværende hovedversjon innen fristen (doc/design/PLAN_1201.md). Alt skjer i `undoCourseMajorVersion`,
+ * under innholdslåsen; her bare transaksjonen.
+ */
+export async function undoCourseMajor(courseId: string, actorId?: string) {
+  return runContentWrite((tx) => undoCourseMajorVersion(tx, courseId, actorId));
+}
+
 export async function unpublishCourse(courseId: string, actorId?: string) {
   // #803: unpublish + audit commit atomically. #934 skive 4a: innholdslåsen først, så sjekken.
   return runContentWrite(async (tx) => {

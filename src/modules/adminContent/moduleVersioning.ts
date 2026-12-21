@@ -229,7 +229,7 @@ export async function resolvePublishNumber(
 
 /**
  * #934 skive 5a-3: kurset fikk hovedversjon på grunn av en ny versjon av modulen. Kravet heves i dette kurset, og bare her: et
- * kurs som valgte mindre, beholder sitt. Det senkes aldri. Svarer om det faktisk ble hevet. Kalles fra
+ * kurs som valgte mindre, beholder sitt. Det senkes aldri (ett unntak: `lowerModuleRequirementAfterUndo`, #1201). Svarer om det faktisk ble hevet. Kalles fra
  * `applyCourseVersionChange`, i transaksjonen som lager hovedversjonen.
  *
  * #1140 etappe 3 (planlesingen, MÅ 2): den viste hovedversjonen løftes i samme skriving, og FØR kravet: CHECK-en (vist ≥ krav)
@@ -250,6 +250,25 @@ export async function raiseModuleRequirementInCourse(locked: ContentWriteTx, cou
     data: { minModuleMajor: major },
   });
   return raised.count > 0;
+}
+
+/** #1201: kravet slik det står i kurset nå (`null`: ingen rad). Leses rett før hevingen, så en angret hovedversjon kan sette det tilbake. */
+export async function findModuleRequirementInCourse(locked: ContentWriteTx, courseId: string, moduleId: string): Promise<number | null> {
+  const row = await locked.courseModuleRequirement.findFirst({ where: { courseId, moduleId }, select: { minModuleMajor: true } });
+  return row?.minModuleMajor ?? null;
+}
+
+/**
+ * #1201 (doc/design/PLAN_1201.md): DET ENE UNNTAKET fra «kravet senkes aldri». Hovedversjonen av kurset som hevet kravet, er angret
+ * innen fristen, og kravet settes tilbake til det som gjaldt før. Betinget: bare en rad som finnes og fortsatt har kravet hevingen
+ * satte. En rad som er endret eller borte (en mindre versjon i timen kan lage rader på nytt), røres ikke. Den viste hovedversjonen
+ * røres aldri: innholdet blir stående, og «vist er minst kravet» holder når kravet bare går ned. Kalles bare fra
+ * `undoCourseMajorVersion`. Svarer om kravet ble senket.
+ */
+export async function lowerModuleRequirementAfterUndo(locked: ContentWriteTx, courseId: string, moduleId: string, raisedTo: number, backTo: number): Promise<boolean> {
+  if (backTo >= raisedTo) return false;
+  const lowered = await locked.courseModuleRequirement.updateMany({ where: { courseId, moduleId, minModuleMajor: raisedTo }, data: { minModuleMajor: backTo } });
+  return lowered.count > 0;
 }
 
 /**

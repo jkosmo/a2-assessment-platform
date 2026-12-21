@@ -20,8 +20,19 @@ import { auditActions, auditEntityTypes } from "../../observability/auditEvents.
 import type { DbTransactionClient } from "../../db/transaction.js";
 import type { ContentWriteTx } from "../../db/contentLock.js";
 import { AppError, ConflictError, NotFoundError } from "../../errors/AppError.js";
-import { filterCoursesOnModuleLine, raiseModuleRequirementInCourse } from "../adminContent/moduleVersioning.js";
-import { filterCoursesOnSectionLine, raiseSectionRequirementInCourse } from "./sectionVersioning.js";
+import { env } from "../../config/env.js";
+import {
+  filterCoursesOnModuleLine,
+  findModuleRequirementInCourse,
+  lowerModuleRequirementAfterUndo,
+  raiseModuleRequirementInCourse,
+} from "../adminContent/moduleVersioning.js";
+import {
+  filterCoursesOnSectionLine,
+  findSectionRequirementInCourse,
+  lowerSectionRequirementAfterUndo,
+  raiseSectionRequirementInCourse,
+} from "./sectionVersioning.js";
 import { assertNoCourseDraftBlocksWrite } from "./courseDraft.js";
 import { assertNotArchived } from "../content/archivedGuard.js";
 
@@ -299,12 +310,23 @@ export async function applyCourseVersionChange(
     }
     const now = new Date();
     // #934 skive 5a-3: kravet heves i samme transaksjon, i kursene som fikk hovedversjon. Det er ingen glipe (sannhetstabellen).
+    // #1201: kravet rett før hevingen huskes, så hovedversjonen kan angres innen fristen (`undoCourseMajorVersion`).
+    const undo: MajorUndoRecord = { from, modules: [], sections: [], ending: { created: false, sectionVersionsJson: null } };
     for (const raise of request.kind === "question" ? (request.raiseModules ?? []) : []) {
-      if (await raiseModuleRequirementInCourse(client, courseId, raise.moduleId, raise.major)) raisedModuleIds.push(raise.moduleId);
+      const before = await findModuleRequirementInCourse(client, courseId, raise.moduleId);
+      if (await raiseModuleRequirementInCourse(client, courseId, raise.moduleId, raise.major)) {
+        raisedModuleIds.push(raise.moduleId);
+        // En rad hevingen LAGET, har ikke noe krav å gå tilbake til: den blir stående ved angring (uten rad teller ingen beståelse).
+        if (before !== null) undo.modules.push({ moduleId: raise.moduleId, before, after: raise.major });
+      }
     }
     // #1140 etappe 5b: det samme for seksjoner. Lesinger av en eldre hovedversjon teller ikke lenger i dette kurset.
     for (const raise of request.kind === "question" ? (request.raiseSections ?? []) : []) {
-      await raiseSectionRequirementInCourse(client, courseId, raise.sectionId, raise.major);
+      const before = await findSectionRequirementInCourse(client, courseId, raise.sectionId);
+      if (await raiseSectionRequirementInCourse(client, courseId, raise.sectionId, raise.major)) {
+        // En seksjon uten rad hadde kravet 1 (`sectionReadCounts`), så det er det en rad hevingen laget, går tilbake til.
+        undo.sections.push({ sectionId: raise.sectionId, before: before ?? 1, after: raise.major });
+      }
     }
     // Øyeblikksbildet «etter» tas etter at kravene er hevet: en seksjon som blir hovedversjon sammen med kurset, tas i bruk av
     // kravhevingen over, og først da viser kurset den. Tatt før, ville e-posten sagt at ingenting var endret.
@@ -318,8 +340,11 @@ export async function applyCourseVersionChange(
     // krav om ny lesing kunne forsvinne. En nyere rad skrives over som før (ingen regel leser den lenger).
     const ending = await client.courseVersion.findUnique({
       where: { courseId_versionMajor: { courseId, versionMajor: from.major } },
-      select: { id: true, legacyReadRule: true },
+      select: { id: true, legacyReadRule: true, sectionVersionsJson: true },
     });
+    // #1201: raden slik den sto, så en angring kan legge den tilbake. En rad fra før 5b skrives ikke over under, så for den er
+    // teksten som huskes, den som blir stående, og angringen endrer ingenting.
+    undo.ending = !ending ? { created: true, sectionVersionsJson: null } : { created: false, sectionVersionsJson: ending.sectionVersionsJson };
     if (!ending) {
       await client.courseVersion.create({
         data: { courseId, versionMajor: from.major, publishedAt: course.publishedAt ?? now, sectionVersionsJson: JSON.stringify(before) },
@@ -328,7 +353,7 @@ export async function applyCourseVersionChange(
       await client.courseVersion.update({ where: { id: ending.id }, data: { sectionVersionsJson: JSON.stringify(before) } });
     }
     await client.courseVersion.create({
-      data: { courseId, versionMajor: to.major, publishedAt: now, sectionVersionsJson: JSON.stringify(after), changedItemCount },
+      data: { courseId, versionMajor: to.major, publishedAt: now, sectionVersionsJson: JSON.stringify(after), changedItemCount, undoJson: JSON.stringify(undo) },
     });
     await client.course.update({ where: { id: courseId }, data: { versionMajor: to.major, versionMinor: 0 } });
     // #934 skive 4b: e-posten, én rad per mottaker, i samme transaksjon som hovedversjonen.
@@ -355,6 +380,197 @@ export async function applyCourseVersionChange(
     client,
   );
   return { kind, from, to, ...(raisedModuleIds.length > 0 ? { raisedModuleIds } : {}) };
+}
+
+// ---------------------------------------------------------------------------
+// #1201: angre en hovedversjon innen fristen (doc/design/PLAN_1201.md)
+// ---------------------------------------------------------------------------
+
+/**
+ * Det raden for en ny hovedversjon husker (`CourseVersion.undoJson`): versjonen før, kravene som ble hevet (med kravet før og
+ * etter), og raden for versjonen som sluttet. Skrives av `applyCourseVersionChange` og leses av `undoCourseMajorVersion`.
+ */
+export type MajorUndoRecord = {
+  from: { major: number; minor: number };
+  modules: Array<{ moduleId: string; before: number; after: number }>;
+  sections: Array<{ sectionId: string; before: number; after: number }>;
+  /** `created`: raden for versjonen som sluttet, ble laget ved publiseringen (da er teksten `null`). Ellers teksten den hadde. */
+  ending: { created: boolean; sectionVersionsJson: string | null };
+};
+
+function parseMajorUndo(raw: string | null): MajorUndoRecord | null {
+  if (!raw) return null;
+  try {
+    const value = JSON.parse(raw) as MajorUndoRecord;
+    return Number.isInteger(value?.from?.major) && Number.isInteger(value?.from?.minor) && Array.isArray(value.modules) && Array.isArray(value.sections) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Fristen for å angre: den samme som e-posten venter (`COURSE_MAJOR_EMAIL_DELAY_MS`). Appen og workeren leser samme innstilling. */
+export function majorUndoWindowMs(): number {
+  return env.COURSE_MAJOR_EMAIL_DELAY_MS;
+}
+
+/** E-postradene som ennå ikke kan ha gått: de venter, eller er hoppet over. Alt annet er lagt i kø, på vei eller sendt. */
+const UNDOABLE_NOTICE_STATUSES = ["waiting", "skipped"];
+
+export type MajorUndoOffer = {
+  /** Hovedversjonen som kan angres, og det kurset blir stående på etterpå. */
+  version: string;
+  backTo: string;
+  publishedAt: string;
+  /** Fristen: etter dette er e-posten sendt (eller på vei), og angring avvises. */
+  until: string;
+  /** Hvor mange e-poster som venter, og stoppes av en angring. */
+  emailRecipients: number;
+};
+
+/**
+ * Det kursbyggeren viser mens fristen løper: kan kursets nåværende hovedversjon angres, og til når? `null` når den ikke kan det
+ * (ingen hovedversjon etter 2.222.0, fristen er ute, eller en e-post er alt lagt i kø). Bare lesing; angringen sjekker alt på nytt
+ * under låsen.
+ */
+export async function findMajorUndoOffer(
+  client: Pick<DbTransactionClient, "course" | "courseVersion" | "courseVersionNotice">,
+  courseId: string,
+  now: Date = new Date(),
+): Promise<MajorUndoOffer | null> {
+  const course = await client.course.findUnique({ where: { id: courseId }, select: { versionMajor: true, versionMinor: true, archivedAt: true } });
+  if (!course || course.archivedAt) return null;
+  const row = await client.courseVersion.findUnique({
+    where: { courseId_versionMajor: { courseId, versionMajor: course.versionMajor } },
+    select: { publishedAt: true, undoJson: true },
+  });
+  const undo = parseMajorUndo(row?.undoJson ?? null);
+  if (!row || !undo) return null;
+  const until = new Date(row.publishedAt.getTime() + majorUndoWindowMs());
+  if (now.getTime() >= until.getTime()) return null;
+  const notices = await client.courseVersionNotice.groupBy({ by: ["status"], where: { courseId, versionMajor: course.versionMajor }, _count: { _all: true } });
+  if (notices.some((group) => !UNDOABLE_NOTICE_STATUSES.includes(group.status))) return null;
+  return {
+    version: `${course.versionMajor}.${course.versionMinor}`,
+    backTo: `${undo.from.major}.${undo.from.minor + 1 + course.versionMinor}`,
+    publishedAt: row.publishedAt.toISOString(),
+    until: until.toISOString(),
+    emailRecipients: notices.find((group) => group.status === "waiting")?._count._all ?? 0,
+  };
+}
+
+export type MajorUndoResult = {
+  from: string;
+  to: string;
+  emailsStopped: number;
+  certificatesDeleted: number;
+  certificatesMoved: number;
+};
+
+/**
+ * ⚠️ DEN ENE VEIEN tilbake fra en hovedversjon (#1201, doc/design/PLAN_1201.md): hovedversjonen gjøres om til en mindre versjon.
+ * Innholdet som ble publisert, blir stående. Nummeret, kravene og e-postene settes tilbake, og de gamle kursbevisene gjelder igjen
+ * av seg selv (beviset sammenlignes med kursets nummer når det leses). Bare innen fristen, og bare så lenge ingen e-post er lagt i kø.
+ *
+ * Rekkefølgen i steg 2 er regelen: radene som venter, slettes FØRST, og det som er igjen, telles ETTERPÅ, i samme transaksjon.
+ * E-postjobben tar en rad med en betinget oppdatering i sin egen transaksjon, utenfor innholdslåsen; radlåsen gjør at enten er
+ * raden slettet før jobben tar den, eller så står den som `queued` når vi teller, og angringen avvises. `judgeNotice` stopper i
+ * tillegg enhver rad for en høyere hovedversjon enn kursets, rett før sending.
+ */
+export async function undoCourseMajorVersion(client: ContentWriteTx, courseId: string, actorId?: string, now: Date = new Date()): Promise<MajorUndoResult> {
+  const course = await client.course.findUnique({ where: { id: courseId }, select: { versionMajor: true, versionMinor: true } });
+  if (!course) throw new NotFoundError("Course", "course_not_found", "Course not found.");
+  await assertNotArchived(client, { type: "COURSE", id: courseId });
+
+  // 1. Kan den nåværende hovedversjonen angres, og er fristen ikke ute?
+  const undone = course.versionMajor;
+  const row = await client.courseVersion.findUnique({
+    where: { courseId_versionMajor: { courseId, versionMajor: undone } },
+    select: { id: true, publishedAt: true, undoJson: true },
+  });
+  const undo = parseMajorUndo(row?.undoJson ?? null);
+  if (!row || !undo || now.getTime() >= row.publishedAt.getTime() + majorUndoWindowMs()) {
+    throw new ConflictError("major_undo_window_closed", "This major version can no longer be undone: the time limit has passed, or it was published before undo existed. Nothing was changed.", {
+      version: `${course.versionMajor}.${course.versionMinor}`,
+    });
+  }
+
+  // 2. E-postene: slett det som venter, og tell så det som er igjen. Er noe igjen, er en e-post lagt i kø eller sendt.
+  const stopped = await client.courseVersionNotice.deleteMany({ where: { courseId, versionMajor: undone, status: "waiting" } });
+  await client.courseVersionNotice.deleteMany({ where: { courseId, versionMajor: undone, status: "skipped" } });
+  const left = await client.courseVersionNotice.count({ where: { courseId, versionMajor: undone } });
+  if (left > 0) {
+    throw new ConflictError("major_undo_email_sent", "The e-mail about this major version has already been sent or queued, so it can no longer be undone. Nothing was changed.", {
+      version: `${course.versionMajor}.${course.versionMinor}`,
+      emails: left,
+    });
+  }
+
+  // 3. Kravene som ble hevet, settes tilbake der de fortsatt står slik hevingen satte dem. BAKLENGS: samme modul eller seksjon
+  //    kan være hevet to ganger i én hovedversjon («Ta i bruk» og en egen ny hovedversjon i samme publisering, 1→2 og 2→3). Forlengs
+  //    ville den første ikke truffet (kravet står på 3), og kravet ble stående ett trinn for høyt.
+  const loweredModuleIds: string[] = [];
+  for (const entry of [...undo.modules].reverse()) {
+    if (await lowerModuleRequirementAfterUndo(client, courseId, entry.moduleId, entry.after, entry.before) && !loweredModuleIds.includes(entry.moduleId)) loweredModuleIds.push(entry.moduleId);
+  }
+  const loweredSectionIds: string[] = [];
+  for (const entry of [...undo.sections].reverse()) {
+    if (await lowerSectionRequirementAfterUndo(client, courseId, entry.sectionId, entry.after, entry.before) && !loweredSectionIds.includes(entry.sectionId)) loweredSectionIds.push(entry.sectionId);
+  }
+
+  // 4. Raden for hovedversjonen slettes (nummeret blir ledig), og raden for versjonen før settes slik den sto.
+  await client.courseVersion.delete({ where: { id: row.id } });
+  if (undo.ending.created) {
+    await client.courseVersion.deleteMany({ where: { courseId, versionMajor: undo.from.major } });
+  } else if (undo.ending.sectionVersionsJson !== null) {
+    await client.courseVersion.updateMany({ where: { courseId, versionMajor: undo.from.major }, data: { sectionVersionsJson: undo.ending.sectionVersionsJson } });
+  }
+
+  // 5. Nummeret: hovedversjonen før, og neste mindre. Mindre versjoner publisert etter hovedversjonen telles med (3.2 → 2.(m+3)).
+  const back = { major: undo.from.major, minor: undo.from.minor + 1 + course.versionMinor };
+  await client.course.update({ where: { id: courseId }, data: { versionMajor: back.major, versionMinor: back.minor } });
+
+  // 6. Kursbevis på den angrede hovedversjonen. En innehaver som fortsatt oppfylte kravene, fikk et nytt automatisk; det gamle
+  //    gjelder igjen, og det nye slettes. Den som ikke hadde bevis fra før, beholder sitt, flyttet til hovedversjonen før.
+  const issued = await client.courseCompletion.findMany({ where: { courseId, versionMajor: undone }, select: { id: true, userId: true, certificateId: true } });
+  const hadBefore = new Set(
+    issued.length === 0
+      ? []
+      : (await client.courseCompletion.findMany({ where: { courseId, versionMajor: back.major, userId: { in: issued.map((c) => c.userId) } }, select: { userId: true } })).map((c) => c.userId),
+  );
+  const deleted = issued.filter((c) => hadBefore.has(c.userId));
+  const moved = issued.filter((c) => !hadBefore.has(c.userId));
+  const toDelete = deleted.map((c) => c.id);
+  const toMove = moved.map((c) => c.id);
+  if (toDelete.length > 0) await client.courseCompletion.deleteMany({ where: { id: { in: toDelete } } });
+  if (toMove.length > 0) await client.courseCompletion.updateMany({ where: { id: { in: toMove } }, data: { versionMajor: back.major, versionMinor: back.minor } });
+
+  const result: MajorUndoResult = {
+    from: `${course.versionMajor}.${course.versionMinor}`,
+    to: `${back.major}.${back.minor}`,
+    emailsStopped: stopped.count,
+    certificatesDeleted: toDelete.length,
+    certificatesMoved: toMove.length,
+  };
+  // 7. Sporet.
+  await recordAuditEvent(
+    {
+      entityType: auditEntityTypes.course,
+      entityId: courseId,
+      action: auditActions.course.majorVersionUndone,
+      actorId,
+      // Hvem det gjaldt: dette er det ene stedet et kursbevis slettes utenom sletting av kurs og personer.
+      metadata: {
+        courseId,
+        ...result,
+        loweredModuleIds,
+        loweredSectionIds,
+        deletedCertificates: deleted.map((c) => ({ userId: c.userId, certificateId: c.certificateId })),
+        movedCertificates: moved.map((c) => ({ userId: c.userId, certificateId: c.certificateId })),
+      },
+    },
+    client,
+  );
+  return result;
 }
 
 /**
