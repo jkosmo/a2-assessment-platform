@@ -291,24 +291,23 @@ npm run prisma:generate
 
 Never edit an already-applied migration in place.
 
-## Audit Hash Chain Maintenance (#804)
+## Audit Trail Maintenance
 
-The audit log is a tamper-evident hash chain (`AuditEvent.payloadHash` covers `prevHash | actor |
-timestamp | content`; `chainSeq` gives the order). Appends are serialized by a Postgres advisory lock in
-`recordAuditEvent`, so the chain stays linear under concurrency.
+**#1203 (2.224.0): the audit log is no longer a hash chain.** `recordAuditEvent` writes a plain row in the caller's
+transaction, with no lock. The chain from #804 had no key and was broken every night by our own retention job, and its lock
+queued every transaction that logged anything (decision in `doc/DECISIONS.md`). The scripts `maint:backfill-audit-chain` and
+`maint:verify-audit-chain` are removed.
 
-**One-time backfill after deploying #804 to an environment.** The additive migration adds `chainSeq` +
-`prevHash` but leaves pre-#804 rows unsealed; `verifyAuditChain` fails on them until they're re-sealed. New
-rows chain forward regardless, but run the backfill once per env so the whole table verifies:
-
-```bash
-# against whatever DATABASE_URL is set — target the env explicitly
-dotenv -e .env.<env> -- npm run maint:backfill-audit-chain   # re-seals existing rows
-dotenv -e .env.<env> -- npm run maint:verify-audit-chain     # exits non-zero if the chain is broken
-```
+- `chainSeq` remains and gives a stable order when two events share a timestamp. **Sorting only:** without the lock a row with
+  a lower number can become visible after a row with a higher one, so never use it as a "read up to here" cursor.
+- The columns `prevHash` and `payloadHash` stay in the database until the follow-up release drops them. Nothing reads them;
+  new rows get an empty string in `payloadHash`.
+- **Between the two releases the Prisma schema has fewer fields than the table.** Do not run `prisma migrate dev` against a
+  shared database, and run maintenance scripts that write audit events (`maint:scrub-audit-pii`,
+  `assign-owner-to-unowned-content`) from a checkout of the version the environment runs.
 
 **Historical PII scrub (#806)** — one-time, removes email/name left in old audit metadata (idempotent;
-0 = nothing to clean). It re-seals the chain internally:
+0 = nothing to clean). It touches only the rows that carried the field:
 
 ```bash
 dotenv -e .env.<env> -- npm run maint:scrub-audit-pii
@@ -318,10 +317,7 @@ dotenv -e .env.<env> -- npm run maint:scrub-audit-pii
 has a `CanNotDelete` lock that blocks *deleting* the temp rule. See the operator memory
 `prod-db-firewall-lock-gotcha` for the exact create → run → remove-lock → delete-rule → **re-create-lock**
 → verify recipe (and switch subscription: prod sub `5b3f760b-…`, KV `a2-prd-kv-hea5kl`). Always re-verify
-the RG lock is restored afterward. As of 2026-07-25 the prod backfill re-sealed 90 rows; scrub = 0.
-
-**Verification is also a maintenance script** — schedule or run `maint:verify-audit-chain` ad hoc to detect
-tampering (a non-zero exit means a row was edited/removed/reordered).
+the RG lock is restored afterward. As of 2026-07-25 the prod scrub found 0 rows.
 
 ### Collapse duplicated localized titles (#892)
 

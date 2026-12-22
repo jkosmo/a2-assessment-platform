@@ -190,7 +190,7 @@ async function evaluateCourseCompletionLocked(locked: LearnerContentTx, userId: 
  *
  * Låsene: arkiveringen holder innholdslåsen EKSKLUSIVT, som stenger ute all annen utstedelse, lesing og innlevering. Det som
  * kan komme midt i, er et vedtak (`runLearnerWrite`), og derfor tas deltakerlåsene, alle sammen og sortert, før noe skrives
- * (`lockLearnersInContentWrite`, som også stopper hvis revisjonssporets lås alt er tatt). Svarer med dem som fikk bevis.
+ * (`lockLearnersInContentWrite`). Svarer med dem som fikk bevis.
  */
 export async function issueMissingCompletionsBeforeArchive(locked: ContentWriteTx, courseId: string, userIds: readonly string[]): Promise<string[]> {
   if (userIds.length === 0) return [];

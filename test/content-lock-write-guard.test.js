@@ -216,8 +216,11 @@ function textViolationsIn(file, text) {
     if (/\bLEARNER_LOCK_NAMESPACE\b/.test(text) || /\bwithLearnerLock\s*\(/.test(text)) {
       out.push(`${file} tar deltakerlåsen selv — bruk runLearnerWrite/runContentReadForLearner, så rekkefølgen holder`);
     }
-    for (const match of text.matchAll(/\$(executeRaw|queryRaw)(Unsafe)?\s*(<[^>]*>)?\s*[`(]/g)) {
-      const snippet = text.slice(match.index, match.index + 400);
+    // #1203: typeargumentet kan være nøstet (`$queryRaw<Array<{ … }>>`). Det gamle mønsteret (`<[^>]*>`) stoppet på den første
+    // `>` og så derfor ikke slike kall i det hele tatt.
+    for (const match of text.matchAll(/\$(executeRaw|queryRaw)(Unsafe)?\s*(<[\s\S]{0,300}?>)?\s*[`(]/g)) {
+      // #1203: en radlås (`SELECT … FOR UPDATE`, `FOR SHARE`) skriver ingenting. Ordet UPDATE i den er ikke en skriving.
+      const snippet = text.slice(match.index, match.index + 400).replace(/\bFOR\s+(NO\s+KEY\s+UPDATE|KEY\s+SHARE|UPDATE|SHARE)\b/gi, "");
       if (/\b(INSERT|UPDATE|DELETE)\b/i.test(snippet) && CONTENT_TABLES_SQL.test(snippet)) {
         out.push(`${file}:${text.slice(0, match.index).split("\n").length} skriver en innholdstabell med rå SQL`);
       }
@@ -299,6 +302,11 @@ describe("#934 skive 4a: alt som skriver innhold, holder innholdslåsen", () => 
     expect(caught("await withContentLock(tx, 'exclusive')")).toHaveLength(1);
     expect(caught('await tx.$executeRaw`UPDATE "CourseItem" SET x = 1`')).toHaveLength(1);
     expect(caught("const t = tx as DbTransactionClient;")).toEqual([]);
+    // #1203: en radlås er ikke en skriving, men en skriving bak et nøstet typeargument er det, og en skriving som OGSÅ låser.
+    expect(caught('await tx.$queryRaw`SELECT "id" FROM "CourseItem" WHERE "courseId" = ${id} ORDER BY "id" FOR UPDATE`')).toEqual([]);
+    expect(caught('await tx.$queryRaw<Array<{ id: string }>>`SELECT "id" FROM "Course" WHERE "id" = ${id} FOR SHARE`')).toEqual([]);
+    expect(caught('await tx.$queryRaw<Array<{ id: string }>>`UPDATE "CourseItem" SET x = 1 RETURNING "id"`')).toHaveLength(1);
+    expect(caught('await tx.$queryRaw`WITH l AS (SELECT 1 FROM "CourseItem" FOR UPDATE) DELETE FROM "CourseItem"`')).toHaveLength(1);
   });
 });
 

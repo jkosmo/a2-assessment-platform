@@ -104,8 +104,12 @@ export type CourseMajorEmailScheduleSummary = {
  */
 export async function runCourseMajorEmailSchedule(input?: { now?: Date; onlyCourseIds?: string[]; delayMs?: number }): Promise<CourseMajorEmailScheduleSummary> {
   const now = input?.now ?? new Date();
-  // #1201: bare rader eldre enn fristen sendes. `lte`, så en frist på 0 (testene) tar en rad laget i samme millisekund.
-  const sendableBefore = new Date(now.getTime() - (input?.delayMs ?? env.COURSE_MAJOR_EMAIL_DELAY_MS));
+  // #1201: bare rader eldre enn fristen sendes.
+  // 2.224.0: uten frist (0, som testene bruker) sammenlignes ingen klokkeslett. `createdAt` settes ved skrivingen, ikke av
+  // `new Date()` her, og kan ligge et millisekund FORAN. Da slo «laget før nå» feil for en rad laget i samme øyeblikk
+  // (målt 22.12.2026: testene feilet 5 av 6 ganger alene, og 6 av 6 var grønne med denne endringen).
+  const delayMs = input?.delayMs ?? env.COURSE_MAJOR_EMAIL_DELAY_MS;
+  const olderThanDelay = delayMs > 0 ? { createdAt: { lte: new Date(now.getTime() - delayMs) } } : {};
   const scope = input?.onlyCourseIds ? { courseId: { in: input.onlyCourseIds } } : {};
   const summary: CourseMajorEmailScheduleSummary = { asOf: now.toISOString(), queued: 0, skipped: 0, uncertain: 0, deferred: 0 };
 
@@ -123,7 +127,7 @@ export async function runCourseMajorEmailSchedule(input?: { now?: Date; onlyCour
       ...scope,
       status: COURSE_NOTICE_STATUS.waiting,
       OR: [
-        { createdAt: { lte: sendableBefore }, course: { publishedAt: { not: null }, archivedAt: null } },
+        { ...olderThanDelay, course: { publishedAt: { not: null }, archivedAt: null } },
         { user: { OR: [{ activeStatus: false }, { isAnonymized: true }] } },
       ],
     },

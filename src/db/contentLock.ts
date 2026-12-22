@@ -16,8 +16,7 @@
 // nekter i tillegg enhver skriving til innholdstabellene på en klient uten merket, og at merket lages andre
 // steder enn her.
 //
-// Fast rekkefølge: innholdslåsen først. Revisjonssporets lås (`auditService.ts`) tas etter, når en skriver
-// registrerer en hendelse; ingen transaksjon tar innholdslåsen etter revisjonssporets.
+// Revisjonssporet har ingen lås (#1203): å registrere en hendelse er en vanlig rad, og venter ikke på noe.
 //
 // #934 skive 5a-1: DELTAKERLÅSEN står også her. Én rådgivende lås per deltaker (nøkkel fra `userId`), eksklusiv. Den
 // tas av alt som endrer hva en deltaker har gjort: innlevering, vedtak, lesing og utstedelse av kursbevis.
@@ -25,16 +24,14 @@
 //     innholdslåsen delt og SÅ deltakerlåsen.
 //   - Vedtakene trenger ikke innholdslåsen: `runLearnerWrite` tar bare deltakerlåsen. Kontrollen av kursbevis etter
 //     et vedtak går på outboxen og kjører i en egen transaksjon.
-// Fast rekkefølge: innholdslåsen, deltakerlåsen, revisjonssporets lås. En transaksjon som har tatt deltakerlåsen, tar
-// aldri innholdslåsen etterpå; `assertNotNested` stopper det. Med én rekkefølge kan disse låsene ikke låse hverandre
-// fast. Radlåser er noe annet: revisjonssporets lås og en rad kan tas i ulik rekkefølge («Kjente mangler» nr. 34).
+// Fast rekkefølge: innholdslåsen, så deltakerlåsen. En transaksjon som har tatt deltakerlåsen, tar aldri innholdslåsen
+// etterpå; `assertNotNested` stopper det. Med én rekkefølge kan disse låsene ikke låse hverandre fast.
 // Samme merke-tanke som over: funksjonene som skriver det deltakeren har gjort, tar bare imot `LearnerTx`.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AppError } from "../errors/AppError.js";
-import { AUDIT_CHAIN_LOCK_KEY } from "../services/auditService.js";
 import { runInTransaction, type DbTransactionClient, type RunInTransactionOptions } from "./transaction.js";
 
-/** Én fast nøkkel for hele plattformen. Revisjonssporet bruker 8_040_804. */
+/** Én fast nøkkel for hele plattformen. */
 export const CONTENT_LOCK_KEY = 9_340_401;
 
 /** Hvor lenge en skriver venter på en annen før den gir opp med 503. Kommer i tillegg til arbeidstiden. */
@@ -43,7 +40,7 @@ export const CONTENT_WRITE_LOCK_WAIT_MS = 15_000;
 export const CONTENT_READ_LOCK_WAIT_MS = 3_000;
 /**
  * Deltakerlåsen bruker PostgreSQLs nøkkel med to heltall: dette tallet og en hash av `userId`. Den nøkkelrommet er
- * adskilt fra nøkkelen med ett tall som innholdslåsen og revisjonssporet bruker. To deltakere med samme hash venter
+ * adskilt fra nøkkelen med ett tall som innholdslåsen bruker. To deltakere med samme hash venter
  * bare litt på hverandre; ingenting blir galt.
  */
 export const LEARNER_LOCK_NAMESPACE = 9_340_402;
@@ -235,8 +232,7 @@ export function runContentReadForLearner<T>(
 
 /**
  * Bare deltakerlåsen, som første setning i transaksjonen. For vedtakene (automatisk, flervalg, manuell vurdering og
- * anke): de leser ingen fast versjon av innholdet, og venter ikke på innholdslåsen. De kan likevel vente på
- * revisjonssporets lås bak en som skriver innhold («Kjente mangler» nr. 35).
+ * anke): de leser ingen fast versjon av innholdet, og venter ikke på innholdslåsen.
  */
 export function runLearnerWrite<T>(
   userId: string,
@@ -260,27 +256,14 @@ export function runLearnerWrite<T>(
  * arkiveringen av et kurs bruker den: den utsteder manglende kursbevis før kurset arkiveres (courseCompletionService.ts), og
  * utstedelsen skal måle bestått og lest uten at et vedtak kommer midt i, som ellers (`runContentReadForLearner`).
  *
- * Rekkefølgen er den faste: innholdslåsen, deltakerlåsene, revisjonssporets lås. Derfor:
- *   - Låsene tas i sortert rekkefølge, alle før den første utstedelsen. Utstedelsen skriver i revisjonssporet, og en deltakerlås
- *     tatt etter det ville stått i kø bak et vedtak som selv venter på revisjonssporets lås: vranglås.
- *   - Holder transaksjonen revisjonssporets lås alt, stopper den her (500) i stedet for å risikere det. Det er en
- *     programmeringsfeil, og sjekken spør databasen, ikke en hukommelse.
+ * Rekkefølgen er den faste: innholdslåsen, så deltakerlåsene.
+ *   - Låsene tas i sortert rekkefølge, alle før den første utstedelsen, så utstedelsen måler alle under lås.
  *   - Ingen annen transaksjon tar mer enn én deltakerlås, og ingen kan ta innholdslåsen mens denne holder den. To slike kan
  *     derfor ikke vente på hverandre.
+ *   - #1203: revisjonssporet har ingen lås lenger. Sjekken som stoppet et kall etter at transaksjonen hadde logget, er borte.
  * Venter én deltaker lenger enn `LEARNER_LOCK_WAIT_MS`, gir hele arkiveringen opp med 503 `content_busy`; ingenting er skrevet.
  */
 export async function lockLearnersInContentWrite(tx: ContentWriteTx, userIds: readonly string[]): Promise<ContentWriteTx & LearnerTx> {
-  const held = await tx.$queryRaw<Array<{ held: bigint }>>`
-    SELECT count(*)::bigint AS held FROM pg_locks
-    WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND objsubid = 1
-      AND ((classid::bigint << 32) | objid::bigint) = ${AUDIT_CHAIN_LOCK_KEY}::bigint`;
-  if (Number(held[0]?.held ?? 0) > 0) {
-    throw new AppError(
-      "internal_error",
-      500,
-      "Learner locks must be taken before anything is written to the audit trail in this transaction (lock order: content, learner, audit).",
-    );
-  }
   let locked: DbTransactionClient = tx;
   for (const userId of [...new Set(userIds)].sort()) locked = await withLearnerLock(locked, userId);
   return locked as ContentWriteTx & LearnerTx;

@@ -50,6 +50,9 @@ See [DOMAIN_LIFECYCLE.md](DOMAIN_LIFECYCLE.md) for the full ownership model.
 | `POST` | `/api/assessments/:submissionId/run` | PARTICIPANT, ADMINISTRATOR, REVIEWER |
 | `GET` | `/api/audit/submissions/:submissionId` | PARTICIPANT, SUBJECT_MATTER_OWNER, ADMINISTRATOR, APPEAL_HANDLER, REPORT_READER, REVIEWER |
 
+> **#1203 (2.224.0):** the events in `GET /api/audit/submissions/:submissionId` no longer carry `payloadHash` (the audit hash
+> chain is removed; no client read the field). Events are ordered by `timestamp`, then by write order when two share a timestamp.
+
 > **#934 (2.133.0):** `POST /api/submissions` requires `moduleVersionId`: the `activeVersion.id` of the module the page
 > showed (from `GET /api/modules` or `GET /api/modules/:moduleId`). No longer the active version: `409
 > module_version_changed`. Missing: `409 client_outdated` (a tab from before the rollout; reload). Nothing is written in

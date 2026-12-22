@@ -25,7 +25,6 @@ describe("audit retention batched delete (#807)", () => {
           entityId: `${tag}-${action}-${i}`,
           action,
           timestamp,
-          payloadHash: "x",
           metadataJson: "{}",
         },
       });

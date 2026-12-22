@@ -1766,8 +1766,13 @@ følger med (`409 course_archive_needs_confirmation`). Med `expected` som ikke s
 
 **Før kurset arkiveres:** manglende kursbevis utstedes (`issueMissingCompletionsBeforeArchive`, `courseCompletionService.ts`,
 gjennom den ene utstedelsesveien), og kursets eget utkast forkastes (`discardCourseDraftOnArchive`, `courseDraft.ts`).
-Låsene: innholdslåsen eksklusivt, så deltakerlåsene sortert (`lockLearnersInContentWrite`, `db/contentLock.ts`, som nekter hvis
-revisjonssporets lås alt er tatt), så revisjonssporet.
+Låsene: innholdslåsen eksklusivt, så deltakerlåsene sortert (`lockLearnersInContentWrite`, `db/contentLock.ts`). Revisjonssporet
+har ingen lås (#1203).
+
+**Trådene på kursets elementer (#1203):** alle steder som sletter kursets elementer og lager dem på nytt, låser elementene først
+(`lockCourseItemsForRewrite`, `courseCommands.ts`) og leser så trådene. Det er to: `writeCourseItemRows` (lagring, publisering
+av utkast, import) og `setCourseModules` (legacy-ruta og kursimporten). En ny vei som sletter `CourseItem`-rader, må gjøre det samme, ellers
+havner en tråd som opprettes midt i, stille på kursets tavle. Test: `test/m2-audit-no-lock-1203.test.ts`.
 
 **Setningene:** `errors.api.course_archive_needs_confirmation`, `…course_archive_preview_changed`, `…course_already_archived`,
 `…course_not_archived` i `public/i18n/participant-translations.js` (nb, nn, en-GB). Klienten (dialogene) er skive 2b (33d).

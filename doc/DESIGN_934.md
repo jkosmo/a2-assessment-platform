@@ -768,7 +768,7 @@ på en annen versjon enn den deltakeren så.
 
 - **Låsene** (`src/db/contentLock.ts`): `runContentReadForLearner(userId, cb)` tar innholdslåsen delt og så deltakerlåsen;
   `runLearnerWrite(userId, cb)` tar bare deltakerlåsen. Nøkkelen er `pg_advisory_xact_lock(9_340_402, hashtext(userId))`,
-  to heltall, så den ikke kan kollidere med innholdslåsen eller revisjonssporet. Venter den over 3 sekunder: `503
+  to heltall, så den ikke kan kollidere med innholdslåsen (revisjonssporet har ingen lås etter #1203). Venter den over 3 sekunder: `503
   content_busy`. Arbeidstiden i transaksjonen utvides med begge ventegrensene. En ny transaksjon inne i en som holder
   deltakerlåsen, stoppes med en gang (`assertNotNested`), så rekkefølgen ikke kan brytes.
 - **Merkene:** `LearnerTx` og `LearnerContentTx`. Disse tar bare imot dem: `submissionRepository.create`,
@@ -1343,13 +1343,10 @@ to siste er regelen så lenge bryteren er av, og faller bort når den slås på 
 33. **Et admin-overtak før en deltakerlås som ikke ble ledig** (`manualReviewService`, `appealService`). Revisjonsraden for
     overtaket skrives før transaksjonen. Får vedtaket `503`, og siden prøver igjen, står det to rader om overtaket. Saken
     selv er rett; bare sporet er dobbelt. Krever en administrator som tar over en annens sak i de samme sekundene.
-34. **Revisjonssporets lås og en rad kan låse hverandre fast** (uavhengig gjennomlesing 2.133.0; lest i koden, ikke kjørt).
-    En innlevering tar revisjonssporets lås og så sakene den erstatter; å ta en sak tar raden og så låsen. En publisering av
-    flere moduler og et vedtak har samme mønster. PostgreSQL stopper den ene: 500 og tilbakerulling, ingenting tapt. Et
-    vedtak i en jobb prøves igjen, og vurderingen kjøres da på nytt. Rekkefølgen er eldre enn 5a-1.
-35. **Et vedtak kan vente på revisjonssporets lås bak en lang publisering eller import.** Den låsen har ingen egen ventegrense,
-    så vedtaket stopper på transaksjonens grense (8 sekunder) med 500, ikke 503, og siden prøver ikke igjen. Mens det står,
-    holder det deltakerlåsen, så samme deltakers andre handlinger kan få 503. Ingenting tapt. Varigheten er ikke målt.
+34. ~~**Revisjonssporets lås og en rad kan låse hverandre fast.**~~ **Borte i 2.224.0 (#1203):** revisjonssporet har ingen lås
+    lenger. De betingede oppdateringene avgjør hvem som vinner, som de alltid har gjort for alt annet enn vranglåsen.
+35. ~~**Et vedtak kan vente på revisjonssporets lås bak en lang publisering eller import.**~~ **Borte i 2.224.0 (#1203).**
+    Festet av `test/m2-audit-no-lock-1203.test.ts`: et vedtak blir ferdig mens en innholdsendring som har logget, står åpen.
 36. **Bytte av modul mens siden prøver igjen** (opptil om lag 31 sekunder ved 503). Svaret på modul A brukes da på modul B: A
     sin innleverings-id og spørsmål vises der. Å sende dem gir en feil, og innleveringen på A står uten vurdering. Ingen tekst går tapt.
 37. **Småting på deltakersiden.** Etter `section_version_changed` er knappen aktiv, men gir 409 igjen til panelet åpnes på nytt.

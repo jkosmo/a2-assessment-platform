@@ -41,16 +41,11 @@ export default defineConfig({
       // Feilen dukket derfor først opp da en test som faktisk bygger noder ble lagt til.
       "test/dom/**/*.test.ts",
       "test/dom/**/*.test.js",
-      // #804: these exercise the GLOBAL audit hash chain (whole-table verify/backfill + deleteMany), so
-      // they require exclusive DB access — even with fileParallelism:false, since they mutate the whole
-      // table other files have already written to. Run them with `npm run test:integration:audit`.
-      "test/m2-audit-chain.test.ts",
-      "test/m2-audit-pii-scrub.test.ts",
     ],
     globals: true,
     testTimeout: 20000,
     // #1021: filene kjørte i PARALLELL mot én delt Postgres, og racet fra #513 var aldri løst — bare
-    // omgått for de to filene over.
+    // omgått for to filer som prøvde hash-kjeden i revisjonssporet (unntatt herfra til #1203 fjernet kjeden).
     //
     // ⚠️ Symptomet var en suite som feilet TILFELDIG: seks kjøringer, seks ulike tester, hver av dem
     // grønn alene. Det er verre enn en suite som feiler alltid, fordi den lærer leseren å se bort fra

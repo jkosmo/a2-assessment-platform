@@ -2,33 +2,9 @@ import { describe, expect, it, vi } from "vitest";
 import { createAuditRepository } from "../../src/repositories/auditRepository.js";
 
 describe("audit repository", () => {
-  it("creates audit events through the Prisma client", async () => {
-    const create = vi.fn().mockResolvedValue({ id: "audit-1" });
-    const repository = createAuditRepository({
-      auditEvent: {
-        create,
-      },
-    } as never);
-
-    await repository.createAuditEvent({
-      entityType: "submission",
-      entityId: "submission-1",
-      action: "submission_created",
-      actorId: "user-1",
-      metadataJson: "{\"submissionId\":\"submission-1\"}",
-      payloadHash: "hash-1",
-    });
-
-    expect(create).toHaveBeenCalledWith({
-      data: {
-        entityType: "submission",
-        entityId: "submission-1",
-        action: "submission_created",
-        actorId: "user-1",
-        metadataJson: "{\"submissionId\":\"submission-1\"}",
-        payloadHash: "hash-1",
-      },
-    });
+  // #1203: lageret skriver ikke hendelser. `recordAuditEvent` (auditService.ts) er eneste vei inn.
+  it("har ingen egen vei til å skrive hendelser", () => {
+    expect(Object.keys(createAuditRepository({} as never))).not.toContain("createAuditEvent");
   });
 
   it("queries submission-scoped audit events with actor details", async () => {
@@ -45,6 +21,8 @@ describe("audit repository", () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { submissionId: "submission-1" },
+        // #1203: `chainSeq` avgjør rekkefølgen når klokkeslettet er likt.
+        orderBy: [{ timestamp: "asc" }, { chainSeq: "asc" }],
         take: 500,
         include: expect.objectContaining({
           actor: expect.any(Object),

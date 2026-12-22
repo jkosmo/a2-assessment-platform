@@ -13,18 +13,6 @@ export const AUDIT_TRAIL_MAX_EVENTS = 500;
 
 export function createAuditRepository(client: AuditRepositoryClient = prisma) {
   return {
-    createAuditEvent(data: {
-      entityType: string;
-      entityId: string;
-      action: string;
-      actorId?: string;
-      metadataJson: string;
-      payloadHash: string;
-      submissionId?: string | null;
-    }) {
-      return client.auditEvent.create({ data });
-    },
-
     findSubmissionAuditAccess(submissionId: string) {
       return client.submission.findUnique({
         where: { id: submissionId },
@@ -60,10 +48,12 @@ export function createAuditRepository(client: AuditRepositoryClient = prisma) {
 
     // #797: indexed equality on the denormalized submissionId column (was an unindexable metadataJson LIKE
     // scan). Bounded with a take so a single trail can't return an unbounded result set.
+    // #1203: `chainSeq` avgjør rekkefølgen når to hendelser har samme klokkeslett (millisekund). Den er bare til sortering:
+    // en rad med lavere nummer kan bli synlig etter en med høyere, så den kan ikke brukes til å huske hvor langt man har lest.
     findSubmissionAuditEvents(submissionId: string, take = AUDIT_TRAIL_MAX_EVENTS) {
       return client.auditEvent.findMany({
         where: { submissionId },
-        orderBy: { timestamp: "asc" },
+        orderBy: [{ timestamp: "asc" }, { chainSeq: "asc" }],
         take,
         include: {
           actor: {

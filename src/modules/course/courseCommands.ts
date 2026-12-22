@@ -403,7 +403,7 @@ export const COURSE_DELETE_TX_TIMEOUT_MS = 20_000;
  * arkivert, eller når noe holder det igjen (courseDeleteGuard.ts). Kaskaden kaller den med `recordAudit: false` (den skriver sin
  * egen hendelse for kurset).
  *
- * Rekkefølgen er bærende: deltakerlåsene tas FØR noe skrives i revisjonssporet (låserekkefølgen i db/contentLock.ts), og kravet
+ * Rekkefølgen er bærende: deltakerlåsene tas FØR kravet måles (låserekkefølgen i db/contentLock.ts), og kravet
  * måles FØR merkene fra kursarkiveringen nullstilles: det er merkene som sier hva som fulgte kurset inn i arkivet.
  */
 export async function deleteCourseInTx(
@@ -594,6 +594,24 @@ export async function assertCourseItemsUsable(reader: DbTransactionClient | type
   await assertContentUsableInCourse(reader, assertNoDuplicateCourseItems(items));
 }
 
+/**
+ * #1203: låser kursets elementer før trådene på dem leses. Kalles rett før trådene leses, alle steder der elementene slettes
+ * og lages på nytt.
+ *
+ * En ny tråd (`createThread`) skrives UTENFOR innholdslåsen. Mens den er på vei inn, holder den en delt lås på elementet sitt
+ * gjennom fremmednøkkelen. Denne setningen venter på den, og lesingen av trådene etterpå ser tråden, så den får elementet sitt
+ * tilbake. En tråd som kommer etter denne setningen, venter til elementene er skrevet på nytt, og får da 404
+ * `course_item_not_found` (elementet den pekte på, finnes ikke lenger). Den går gjennom når siden har lastet kurset på nytt.
+ * Låsen har ingen egen ventegrense: en trådskriving er tre setninger.
+ *
+ * Uten låsen ble en tråd som kom midt i, ikke lest. Den mistet elementet da det ble slettet (`SetNull`), og havnet stille på
+ * kursets tavle. Før #1203 endte det samme i en vranglås på veiene som hadde logget først; etter #1203 ville alle veiene
+ * flyttet tråden stille.
+ */
+async function lockCourseItemsForRewrite(client: ContentWriteTx, courseId: string): Promise<void> {
+  await client.$queryRaw`SELECT "id" FROM "CourseItem" WHERE "courseId" = ${courseId} ORDER BY "id" FOR UPDATE`;
+}
+
 /** Trådene får elementet med samme modul eller seksjon tilbake etter at elementene er skrevet på nytt (`writeCourseItems`). */
 async function relinkItemThreads(
   client: ContentWriteTx,
@@ -687,6 +705,7 @@ export async function writeCourseItemRows(
     // (`DiscussionThread.courseItem` er `SetNull`) og havnet på kursets tavle — ved hver lagring av kurset og hver publisering av
     // et utkast. Trådene noteres her og får elementet med samme modul eller seksjon tilbake under, med sitt eget `updatedAt` (ellers
     // ville rekkefølgen i trådlista endret seg). En tråd på et element som er tatt ut av kurset, blir på kursets tavle, som før.
+    await lockCourseItemsForRewrite(client, courseId);
     const linkedThreads = await client.discussionThread.findMany({
       where: { courseId, courseItemId: { not: null } },
       select: { id: true, courseItemId: true, updatedAt: true },
@@ -779,6 +798,7 @@ export async function setCourseModules(
       select: { sectionId: true, discussionsEnabled: true },
     });
     // 2.192.0: som i `writeCourseItems` — trådene på elementene får elementet med samme modul eller seksjon tilbake.
+    await lockCourseItemsForRewrite(client, courseId);
     const linkedThreads = await client.discussionThread.findMany({
       where: { courseId, courseItemId: { not: null } },
       select: { id: true, courseItemId: true, updatedAt: true },

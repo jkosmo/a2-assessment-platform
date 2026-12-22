@@ -130,6 +130,14 @@ async function loadAccessibleCourse(
   return { id: course.id, discussionsEnabled: course.discussionsEnabled };
 }
 
+/** Prisma P2003 (brudd på fremmednøkkel) for trådens kobling til elementet: elementet finnes ikke lenger. */
+function isMissingCourseItem(error: unknown): boolean {
+  const known = error as { code?: unknown; meta?: { field_name?: unknown; constraint?: unknown } } | null;
+  if (!known || known.code !== "P2003") return false;
+  const where = `${String(known.meta?.field_name ?? "")} ${String(known.meta?.constraint ?? "")}`;
+  return where.includes("courseItemId");
+}
+
 /**
  * Håndhever scope-toggle for SKRIVING: kurs-master må være på, og hvis tråden/innlegget hører til
  * et CourseItem må item-toggle også være på. Validerer samtidig at item tilhører kurset.
@@ -235,6 +243,13 @@ export async function createThread(params: {
     );
 
     return created;
+  }).catch((error: unknown) => {
+    // #1203: elementet ble skrevet på nytt mens tråden var på vei inn (kurset ble lagret eller publisert i samme øyeblikk).
+    // Samme svar som `assertScopeWritable` gir når elementet ikke finnes. Siden må laste kurset på nytt (elementet har ny id).
+    if (params.courseItemId && isMissingCourseItem(error)) {
+      throw new NotFoundError("CourseItem", "course_item_not_found", "Course item not found in this course.");
+    }
+    throw error;
   });
 
   // #495/T-QA-5: nytt spørsmål varsler kursets SMO-er. Svelg feil — varsling skal aldri velte

@@ -427,15 +427,16 @@ describe("#1150 2a-2: deltakerne", () => {
     expect(await prisma.courseCompletion.count({ where: { userId: other, courseId: unpublished.id } })).toBe(0);
   });
 
-  it("LÅSENE: deltakerlåsene kan ikke tas etter at transaksjonen har skrevet i revisjonssporet", async () => {
+  // #1203: revisjonssporet har ingen lås lenger. Regelen «deltakerlåsene før noe er logget» falt bort med den, og sjekken mot
+  // `pg_locks` er fjernet. Testen fester det som er igjen: flere deltakerlåser kan tas i samme innholdstransaksjon, også
+  // etter at den har logget.
+  it("LÅSENE: flere deltakerlåser tas i samme transaksjon, også etter at den har skrevet i revisjonssporet", async () => {
     await expect(
       runContentWrite(async (tx) => {
         await recordAuditEvent({ entityType: auditEntityTypes.course, entityId: `laas-${RUN}`, action: auditActions.course.archived, metadata: { courseId: `laas-${RUN}` } }, tx);
-        await lockLearnersInContentWrite(tx, ["en-deltaker"]);
+        await lockLearnersInContentWrite(tx, ["b-deltaker", "a-deltaker"]);
       }),
-    ).rejects.toMatchObject({ code: "internal_error" });
-    // KONTROLL: i riktig rekkefølge går det.
-    await expect(runContentWrite(async (tx) => { await lockLearnersInContentWrite(tx, ["b-deltaker", "a-deltaker"]); })).resolves.toBeUndefined();
+    ).resolves.toBeUndefined();
   });
 });
 

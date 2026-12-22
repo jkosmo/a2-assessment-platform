@@ -6,12 +6,9 @@ import { auditActions } from "../../src/observability/auditEvents.js";
 // the participant trail read is an indexed equality lookup. Verify the derivation for each case.
 function mockTx() {
   const create = vi.fn().mockResolvedValue({ id: "audit" });
-  // #804: recordAuditEvent now takes an advisory lock ($executeRaw) and reads the chain head (findFirst)
-  // before creating. Genesis → findFirst returns null (prevHash null). The submissionId derivation under
-  // test is unchanged; only the surrounding chain plumbing needs stubbing.
-  const findFirst = vi.fn().mockResolvedValue(null);
-  const $executeRaw = vi.fn().mockResolvedValue(0);
-  return { tx: { auditEvent: { create, findFirst }, $executeRaw } as never, create };
+  // #1203: recordAuditEvent skriver raden og gjør ikke noe annet. Klienten her har BARE `create`: tar koden en lås
+  // (`$executeRaw`) eller leser forrige rad (`findFirst`) igjen, kaster den her.
+  return { tx: { auditEvent: { create } } as never, create };
 }
 
 describe("recordAuditEvent denormalizes submissionId (#797)", () => {
@@ -61,5 +58,20 @@ describe("recordAuditEvent denormalizes submissionId (#797)", () => {
     expect(create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ submissionId: null }) }),
     );
+  });
+
+  it("#1203: skriver nøyaktig feltene i modellen, med klokkeslettet satt av appen og uten hash", async () => {
+    const { tx, create } = mockTx();
+    const before = Date.now();
+    await recordAuditEvent(
+      { entityType: "course", entityId: "course-1", action: auditActions.course.updated, actorId: "u-1", metadata: { courseId: "course-1", changedFields: ["title"] } },
+      tx,
+    );
+    expect(create).toHaveBeenCalledTimes(1);
+    const data = (create.mock.calls[0]![0] as { data: Record<string, unknown> }).data;
+    expect(Object.keys(data).sort()).toEqual(["action", "actorId", "entityId", "entityType", "metadataJson", "submissionId", "timestamp"]);
+    expect(data.timestamp).toBeInstanceOf(Date);
+    expect((data.timestamp as Date).getTime()).toBeGreaterThanOrEqual(before);
+    expect(data.actorId).toBe("u-1");
   });
 });

@@ -1,35 +1,29 @@
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db/prisma.js";
-import { sha256 } from "../src/utils/hash.js";
 import { scrubHistoricalAuditPii } from "../src/services/auditPiiScrub.js";
-import { verifyAuditChain } from "../src/services/auditService.js";
 
-// #843 (#806 follow-up): historical audit-PII scrub, approach A (re-seal). Verifies a legacy row with an
-// embedded email is cleaned, the payloadHash is recomputed to stay consistent, an auditable scrub event
-// is recorded, non-PII rows are untouched, and the pass is idempotent.
+// #843 (#806 follow-up): historical audit-PII scrub. Verifies a legacy row with an embedded email is cleaned, an auditable
+// scrub event is recorded, non-PII rows are untouched, and the pass is idempotent.
+//
+// #1203: hash-kjeden er fjernet. Skrubbingen forsegler ikke lenger hele tabellen, så testen trenger ikke en tom tabell og
+// går i den vanlige integrasjonsrunden. Den måler bare sine egne rader.
+
+const tag = `scrub-${Date.now()}`;
 
 function seedAudit(entityType: string, entityId: string, action: string, metadata: Record<string, unknown>) {
-  const metadataJson = JSON.stringify(metadata);
   return prisma.auditEvent.create({
-    data: { entityType, entityId, action, metadataJson, payloadHash: sha256(`${entityType}:${entityId}:${action}:${metadataJson}`) },
+    data: { entityType, entityId, action, metadataJson: JSON.stringify(metadata) },
     select: { id: true },
   });
 }
 
-describe("historical audit-PII scrub (#843, re-seal)", () => {
-  // #804: the scrub re-seals the whole hash chain, and verifyAuditChain checks the entire table — so
-  // start from a clean slate to keep the assertions about this test's own rows.
-  beforeEach(async () => {
-    await prisma.auditEvent.deleteMany({});
-  });
-
+describe("historical audit-PII scrub (#843)", () => {
   afterAll(async () => {
-    await prisma.auditEvent.deleteMany({});
+    await prisma.auditEvent.deleteMany({ where: { entityId: { startsWith: tag } } });
     await prisma.$disconnect();
   });
 
-  it("removes email, re-seals the hash, records a scrub event, and is idempotent", async () => {
-    const tag = `scrub-${Date.now()}`;
+  it("removes email, records a scrub event, leaves other rows alone, and is idempotent", async () => {
     // Two legacy rows carrying person-PII, plus one clean row that must be left untouched.
     const recert = await seedAudit("certification_status", `${tag}-cert`, "recertification_reminder_sent", {
       certificationId: `${tag}-cert`, userId: `${tag}-u`, recipientEmail: "leak@x.test",
@@ -41,6 +35,7 @@ describe("historical audit-PII scrub (#843, re-seal)", () => {
       certificationId: `${tag}-clean`, userId: `${tag}-u2`,
     });
     const cleanBefore = await prisma.auditEvent.findUniqueOrThrow({ where: { id: clean.id } });
+    const startedAt = new Date();
 
     const result = await scrubHistoricalAuditPii();
     expect(result.scrubbed).toBeGreaterThanOrEqual(2);
@@ -54,22 +49,24 @@ describe("historical audit-PII scrub (#843, re-seal)", () => {
     expect(orgAfter.metadataJson).not.toContain("leak2@x.test");
     expect(orgAfter.metadataJson).toContain("externalId");
 
-    // #804: the clean row's METADATA is untouched (no PII to remove); its payloadHash is legitimately
-    // re-sealed by the chain (mutating earlier rows re-links the chain), so only assert metadata equality.
+    // #1203: raden uten persondata er helt urørt, hvert felt. (Med kjeden ble alle rader skrevet på nytt.)
     const cleanAfter = await prisma.auditEvent.findUniqueOrThrow({ where: { id: clean.id } });
-    expect(cleanAfter.metadataJson).toBe(cleanBefore.metadataJson);
-
-    // #804: after the scrub re-seals, the whole chain still verifies (content matches hashes + links).
-    expect((await verifyAuditChain()).ok).toBe(true);
+    expect(cleanAfter).toEqual(cleanBefore);
 
     // An auditable scrub event was recorded (no PII).
-    const scrubEvent = await prisma.auditEvent.findFirst({ where: { action: "audit_metadata_scrubbed" }, orderBy: { timestamp: "desc" } });
+    const scrubEvent = await prisma.auditEvent.findFirst({
+      where: { action: "audit_metadata_scrubbed", timestamp: { gte: startedAt } },
+      orderBy: { timestamp: "desc" },
+    });
     expect(scrubEvent).toBeTruthy();
     const scrubMeta = JSON.parse(scrubEvent!.metadataJson) as { scrubbedCount: number };
     expect(scrubMeta.scrubbedCount).toBeGreaterThanOrEqual(2);
     expect(scrubEvent!.metadataJson).not.toContain("leak");
 
-    // Idempotent: a second pass finds nothing left to scrub.
-    expect((await scrubHistoricalAuditPii()).scrubbed).toBe(0);
+    // Idempotent: a second pass leaves this test's rows alone. (Andre testfiler kan ha lagt inn nye rader i mellomtiden, så
+    // tallet for hele tabellen sier ikke noe; radene våre gjør.)
+    await scrubHistoricalAuditPii();
+    expect(await prisma.auditEvent.findUniqueOrThrow({ where: { id: recert.id } })).toEqual(recertAfter);
+    expect(await prisma.auditEvent.findUniqueOrThrow({ where: { id: orgFail.id } })).toEqual(orgAfter);
   });
 });

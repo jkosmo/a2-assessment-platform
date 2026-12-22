@@ -222,7 +222,7 @@ export const auditActions = {
     startedByAdmin: "org_sync_started_by_admin",
   },
   audit: {
-    // #843/#806: records a historical PII scrub of audit metadata (re-seal approach A). No PII itself.
+    // #843/#806: records a historical PII scrub of audit metadata. No PII itself.
     metadataScrubbed: "audit_metadata_scrubbed",
     // #1000: noen leste et revisjonsspor. Sporet inneholder navn og e-post til både kandidaten og
     // alle som har behandlet saken — altså personopplysninger. At det leses skal kunne etterprøves.

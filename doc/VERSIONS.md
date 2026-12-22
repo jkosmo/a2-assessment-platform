@@ -2,6 +2,110 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.224.0 - 2026-12-22
+
+**#1203 skive 1: revisjonssporet uten hash-kjede og uten felles lås.** Plan: `doc/design/PLAN_1203.md`; avgjørelsen:
+`doc/DECISIONS.md`, «Revisjonssporet har ingen hash-kjede». Sporet selv er uendret: en hendelse som hører til en endring,
+skrives fortsatt i samme transaksjon som endringen.
+
+- **`recordAuditEvent` skriver raden og gjør ikke noe annet.** Før tok den én lås for hele plattformen, leste forrige rad og
+  regnet ut en hash. Alt som logget, sto i kø bak den som logget først. To som logger, venter ikke lenger på hverandre.
+- **Borte:** `computeAuditHash`, `verifyAuditChain`, `backfillAuditChain`, `auditRepository.createAuditEvent`, låsenøkkelen, skriptene
+  `maint:backfill-audit-chain` og `maint:verify-audit-chain`, og `payloadHash` i svaret fra
+  `GET /api/audit/submissions/:submissionId` (ingen klient leste feltet).
+- **Kjent mangel 34 og 35 i `doc/DESIGN_934.md` er borte** (vranglås mellom sporets lås og en rad; et vedtak som ventet bak en
+  lang publisering eller import). Det samme er vranglåsen mellom «tildel kurs til klasse» og «arkiver kurs».
+- **`lockLearnersInContentWrite` spør ikke lenger `pg_locks`.** Regelen «deltakerlåsene før noe er logget» falt bort med låsen.
+- **Skrubbingen av persondata** (`maint:scrub-audit-pii`) rører bare radene som hadde feltet. Før skrev den hele tabellen på nytt.
+- **Klokkeslettet settes fortsatt uttrykkelig ved skrivingen**, og lesingen av sporet sorterer nå på klokkeslett og så
+  `chainSeq`. `chainSeq` er bare til sortering: uten låsen kan en rad med lavere nummer bli synlig etter en med høyere.
+
+**Rettet samtidig: en diskusjonstråd kunne miste elementet sitt.** Når et kurs lagres eller publiseres, slettes elementene og
+lages på nytt, og trådene kobles tilbake. En tråd som ble opprettet i akkurat det øyeblikket, ble ikke lest og havnet på
+kursets tavle uten feilmelding. (Der kurset hadde logget først, endte det før i en vranglås; uten låsen ville alle veiene
+flyttet tråden stille.) Nå låses kursets elementer før trådene leses (`lockCourseItemsForRewrite` i `writeCourseItemRows` og
+`setCourseModules`): en tråd på vei inn blir ventet på og beholder elementet, og en som kommer etterpå, får
+`404 course_item_not_found`. Den går gjennom når siden har lastet kurset på nytt (elementet har fått ny id).
+
+**Utrulling i to steg** (denne versjonen er steg 1):
+
+- Migreringen `20261222120000_audit_event_drop_chain_step1_1203` gir `AuditEvent.payloadHash` tom streng som standardverdi.
+  Kolonnene `prevHash` og `payloadHash` står i databasen, men er tatt ut av Prisma-skjemaet.
+- **Avvik fra saken:** saken sa «`payloadHash` kan være tom». Gammel kode leser feltet som påkrevd før hver logging, og en tom
+  verdi kunne stoppet all logging i gammel kode mens web og worker byttes. Derfor standardverdi, og kolonnen er fortsatt påkrevd.
+- Gammel kode som kjører under utrullingen, tar fortsatt låsen og skriver hash. Det er ufarlig. Tilbake til 2.223.0 virker.
+- Steg 2 (egen, senere utrulling) fjerner de to kolonnene. Forutsetning: denne versjonen kjører i prod på både web og worker.
+- ⚠️ Mellom stegene har skjemaet færre felt enn databasen. Ikke kjør `prisma migrate dev`, og kjør vedlikeholdsskript som
+  logger, fra samme versjon som miljøet har.
+
+**Tester:** ny `test/m2-audit-no-lock-1203.test.ts` (11): den andre transaksjonen blir ferdig mens den første står åpen; et
+ekte vedtak og en ekte ny tråd blir ferdige mens en innholdsendring som har logget, står åpen; tilbakerulling etterlater ingen
+hendelse; klokkeslett og rekkefølge; gammel kode kan skrive og lese mot det nye skjemaet; tråden beholder elementet sitt (begge
+veiene), og tråden som kommer for sent, får 404. Ny vakt `test/unit/audit-chain-removed-guard-1203.test.ts`: ingen kode nevner
+kjeden eller låsen, og modellen har ikke feltene (forutsetningen for steg 2). `m2-audit-pii-scrub` går nå i den vanlige
+integrasjonsrunden (`test:integration:audit` er fjernet). Slettet: `m2-audit-chain`, `unit/audit-hash`. Mutasjoner: 9 av 9
+fanget. Én lærte oss noe: testen for klokkeslett er grønn også uten at `recordAuditEvent` setter feltet, fordi Prisma da setter
+det ved hver skriving. Påstanden i planen om at databasen ville gitt hendelsene transaksjonens starttid, var feil for vår kode
+og er rettet.
+
+**Planlesing og QA:** Codex avslo to ganger å lese planen fordi den fjerner et kryptografisk integritetsvern, også med hele
+bakgrunnen forklart. En uavhengig Claude-agent leste planen («GO med endringer», funnene er ført inn). En annen tok QA-porten:
+ingen stoppende funn i koden, og ett i testene, rettet før utrulling:
+
+- **`test/content-lock-write-guard.test.js` ville blitt rød på den nye radlåsen.** Vakta lette etter ordene INSERT, UPDATE og
+  DELETE i rå SQL mot innholdstabeller, og `SELECT … FOR UPDATE` inneholder ordet. Vakta ser nå bort fra radlåser. Samtidig
+  rettet: mønsteret stoppet på den første `>` i et nøstet typeargument (`$queryRaw<Array<{ … }>>`), så slike kall ble aldri
+  sett. Fire nye kontrolltilfeller.
+- **Rotårsak:** jeg søkte etter hvem som kaller det jeg endret, men ikke etter vakter som leser KILDETEKSTEN. En ny rå
+  SQL-setning er en ny tekst for hver vakt som leser kildekode. Sjekken som fanger det, finnes og kjører (fullrunden); QA-porten
+  kom bare først. Ingen ny regel.
+
+**Fullrunden** fant to ting til, begge i testene:
+
+- **`test/content-in-use-guard.test.js`** teller lesinger av koblingen mellom kurs og element per fil. Radlåsen er en tredje
+  lesing i `courseCommands.ts`; ført opp med grunn. Samme rotårsak som over.
+- **«To samtidige Publiser kurs»** (`m2-course-versions-934`) ble rød: begge fikk 200, ventet 200 og 409. Målt med tidslinje:
+  de to forespørslene overlappet ikke. Den ene ble hengende rundt 150 ms i oppstarten, den andre publiserte ferdig imens, og
+  den første så da et publisert kurs og svarte 200. Det er riktig oppførsel; kurset blir 1.0 og får ingen ny versjon. Testen
+  sendte to forespørsler og antok at de overlappet. Nå holder den innholdslåsen selv til begge står i kø (grønn 8 av 8), og
+  fester i tillegg at en publisering som kommer etterpå, svarer 200 uten å endre noe.
+  - Testen feilet også med låsen satt tilbake (1 av 6), så det var ikke låsen som gjorde den stabil. Hvorfor den aldri var rød
+    før 2.224.0, er ikke målt. Antakelse: logging uten transaksjon åpnet før en egen transaksjon hver gang, og holdt dermed
+    flere databaseforbindelser varme.
+  - Andre tester som sender to forespørsler og antar overlapp, var grønne i fullrunden. De er ikke gjennomgått.
+- **E-postjobben for ny hovedversjon (#1201) med frist 0** (`m2-course-major-email-visibility-1196`) ble rød i andre runde, og
+  5 av 6 ganger alene: raden ble stående `waiting`. Den har ingenting med revisjonssporet å gjøre. Årsak: jobben spurte etter
+  rader «laget før nå», og radens `createdAt` kan ligge et millisekund foran appens klokke når jobben kjører i samme øyeblikk.
+  Det er min test fra 2.221.0 (`delayMs: 0` i 23 kall). Rettet i jobben: uten frist sammenlignes ingen klokkeslett
+  (`runCourseMajorEmailSchedule`). 6 av 6 grønne etterpå; de to mutasjonene av fristen fanges av testene i `934-4b`. Med
+  fristen på én time, som i prod, betyr et millisekund ingenting.
+- **Rotårsak for de to tidsavhengige testene:** begge var grønne av flaks i måneder eller dager, og ble røde da maskinen ble
+  raskere eller tregere på feil sted. Mutasjonstesting fanger ikke dette (testen ER rød uten fiksen). Det som fanger det, er å
+  kjøre en ny samtidighets- eller klokketest mange ganger alene før den committes. Det gjorde jeg for de nye testene i denne
+  versjonen (8 av 8 og 6 av 6), og det er en sjekk som kan kjøres, ikke en regel som må huskes.
+- En av fullrundene tok 92 minutter og ga tre røde tester på tidsavbrudd: maskinen gikk i hvile midt i kjøringen. Den runden
+  er forkastet.
+- **Siste runde (22.12.2026 16:01–16:08), etter alle rettingene:** lint, integrasjon 1751 av 1751, enhet 3681 av 3681, DOM 108
+  av 108. E2E ble kjørt én gang tidligere samme dag (1489 av 1490; den ene var tilfeldig, fila var grønn alene 29 av 29), og er
+  ikke kjørt på nytt: versjonen endrer ingen klientkode.
+
+**Så det ikke dukker opp igjen uten grunn** (produkteier 22.12.2026): at sporet mangler manipulasjonsvern, er en avgjørelse og
+ikke et funn. Det står nå i `CLAUDE.md` og `AGENTS.md` (sjekklistene QA-porten og agentene leser), i `doc/DECISIONS.md` med
+terskelen for å åpne spørsmålet igjen, og øverst i `doc/design/ARCHITECTURE_REVIEW_2026-07-19.md`, der mangelen først ble ført opp.
+
+**Kjente mangler:**
+- Et tema som slettes mens et kurs lagres med det temaet: før vranglås, nå `400 course_theme_not_found` eller en feil fra
+  fremmednøkkelen (500) for den som lagrer kurset. Ingenting lagres feil.
+- En ny tråd som venter mer enn fem sekunder bak en lang import eller publisering, får 500 (transaksjonens tidsgrense), ikke
+  404. Ingenting lagres.
+- Radlåsen på kursets elementer har ingen egen ventegrense. En trådskriving som henger, ville holdt en kurslagring til
+  transaksjonens grense. Trådskrivingen er tre setninger.
+- «Gammel kode kan fortsatt skrive» er prøvd med rå SQL som gjør det 2.223.0 gjør, ikke med den gamle Prisma-klienten.
+  Utrullingen til stage er den ekte målingen.
+- Oppsettet for stage hjemme er ikke kontrollert mot planen (det ligger utenfor repoet); utrullingen dit er første prøve.
+- Migreringen trenger en kort lås på hele tabellen. Står en lang transaksjon som har logget, åpen akkurat da, venter all
+  logging til den er ferdig. Rull ut utenom import.
+
 ## 2.223.0 - 2026-12-22
 
 **#1202: revisjonssporet beholder hvilken administrator som startet noe for hånd.** Oppryddingen sletter fire hendelsestyper

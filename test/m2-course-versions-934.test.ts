@@ -774,9 +774,25 @@ describe("#934 skive 3 — QA-runde 5: delte elementer, lesing under versjonsend
       select: { id: true },
     });
     const send = () => request(app).post(`/api/admin/content/courses/${nytt.id}/publish`).set(admin()).send({ publishItems: true });
-    const [x, y] = await Promise.all([send(), send()]);
+    // #1203: testen holder innholdslåsen selv til BEGGE har sett forhåndsvisningen og står i kø. Før sendte den bare to
+    // forespørsler og håpet de overlappet. Målt 22.12.2026: når den ene blir hengende i oppstarten (ny databaseforbindelse,
+    // rundt 150 ms), rekker den andre å publisere ferdig, og den første ser da et publisert kurs og svarer 200. Det er riktig
+    // (se under), men det er ikke kappløpet denne testen skal måle.
+    const holder = runContentWrite(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
+    }, { timeout: 10_000 });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const [x, y] = await Promise.all([send(), send(), holder]);
     expect([x.status, y.status].sort()).toEqual([200, 409]);
+    expect([x, y].find((r) => r.status === 409)!.body.error).toBe("course_publish_items_changed");
     expect(await version(nytt.id)).toEqual({ versionMajor: 1, versionMinor: 0 });
+
+    // En «Publiser kurs» som kommer ETTER at kurset er publisert, er ikke et kappløp: den svarer 200 og endrer ingenting.
+    const versionRows = await prisma.courseVersion.count({ where: { courseId: nytt.id } });
+    const again = await send();
+    expect(again.status, JSON.stringify(again.body).slice(0, 300)).toBe(200);
+    expect(await version(nytt.id)).toEqual({ versionMajor: 1, versionMinor: 0 });
+    expect(await prisma.courseVersion.count({ where: { courseId: nytt.id } })).toBe(versionRows);
   });
 
   it("et nytt forsøk på en versjon som alt er aktiv (seksjon og modul), gir ingen ny kursversjon", async () => {

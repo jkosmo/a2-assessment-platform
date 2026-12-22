@@ -3,6 +3,14 @@
 **Status:** draft for owner review. Cross-model review by Claude (Opus 4.8) + Codex 5.6.
 No code was changed. This is a decision-grounding document, not a set of applied fixes.
 
+> ⚠️ **Superseded on one point (2026-12-22, #1203).** This review lists "audit is not tamper-evident" as a gap, and #804 closed
+> it with a hash chain. The product owner later decided the platform does not need a provably untampered audit trail, and the
+> chain was removed in 2.224.0: it had no key, our own retention job broke it every night, and its lock queued every
+> transaction that logged anything. **Do not re-raise the tamper-evidence finding below** (the "Codex-added" item (a), priority
+> 3, the Phase-4 correction, and #804 in the #781 row) unless a concrete requirement has appeared. The decision and the bar for
+> reopening it are in `doc/DECISIONS.md`, «Revisjonssporet har ingen hash-kjede». The audit trail itself, and the
+> transactional write from #803, are unchanged.
+
 ## Method
 
 Two independent reviews were run over the same ~100k-line codebase (36 Prisma models), then merged:

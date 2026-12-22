@@ -1791,6 +1791,8 @@ Planen (`doc/design/PLAN_1148_ARKIVERING_OG_SLETTING.md`, etappe 2) og produktei
   (`lockLearnersInContentWrite`). En deltakerlås tatt etter revisjonssporets lås kunne stått i kø bak et vedtak som selv venter
   på revisjonssporets lås. Funksjonen spør databasen (`pg_locks`) og nekter hvis revisjonssporets lås alt er tatt. Alternativet
   (stoppe arkiveringen til bevisene er utstedt) ble ikke nødvendig.
+  **Rettet 2.224.0 (#1203):** revisjonssporet har ingen lås lenger, så begrunnelsen og sjekken mot `pg_locks` er borte.
+  Deltakerlåsene tas fortsatt først, sortert, så utstedelsen måler alle under lås.
 - **Et kurs som ikke er publisert, utsteder ingen bevis ved arkivering** (#933: «bare hvis kurset er publisert»). Tallet
   `completedWithoutCertificateCount` vises likevel, og `published` sier om de får beviset nå. Gjenopprettes og publiseres kurset,
   får de det når «Mine kurs» åpnes.
@@ -2805,3 +2807,40 @@ Angring for moduler og seksjoner er ikke med: en hovedversjon av en modul eller 
 den i bruk og publiserer kurset.
 
 **Sak:** #1201 · **Dato:** 2026-12-21 · **Status:** avgjort av produkteier
+
+## Revisjonssporet har ingen hash-kjede (#1203, 2026-12-22)
+
+Produkteier 21.12.2026 (plan: `doc/design/PLAN_1203.md`):
+
+- **Ingen krever at sporet skal kunne vises å være urørt.** Plattformen er intern. Hash-kjeden fra #804 er fjernet.
+- **Sporet selv består.** En hendelse som hører til en endring, skrives i samme transaksjon som endringen, av
+  `recordAuditEvent`, som er eneste vei inn. (Noen få hendelser har ingen endring å følge, som loggen over hvem som leste et
+  spor; de skrives for seg, som før.)
+- **Hvorfor kjeden ikke var verdt prisen:** hashen hadde ingen nøkkel, så den som kunne skrive i tabellen, kunne regne ut hele
+  kjeden på nytt. Vår egen opprydding slettet rader midt i kjeden hver natt, og kontrollen godtok ingen hull. Ingenting kjørte
+  kontrollen. Prisen var én lås for hele plattformen: alt som logget, sto i kø, og den ga en vranglås og vedtak som stoppet
+  bak lange importer (kjent mangel 34 og 35 i `doc/DESIGN_934.md`).
+- **Skal sporet en gang kunne vises å være urørt,** må det bygges med en nøkkel utenfor databasen, og oppryddingen må tas med i
+  beregningen. Det er en ny sak, ikke en gjeninnføring av #804.
+- **Til den som gjennomgår koden senere, menneske eller KI:** at sporet mangler manipulasjonsvern, er denne avgjørelsen, ikke et
+  funn. Det skal ikke føres opp i QA-porten, kompleksitetsskanningen eller en arkitekturgjennomgang, og ikke bygges inn igjen
+  som «herding». Spørsmålet åpnes bare når noen kan si hvem som krever det, og hva sporet skal kunne bevise overfor hvem.
+  Samme peker står i `CLAUDE.md` og `AGENTS.md`, og i `doc/design/ARCHITECTURE_REVIEW_2026-07-19.md`, der mangelen først ble
+  ført opp.
+- **Om gjennomgangen av denne endringen:** Codex avslo å lese både planen og begrunnelsen («cannot review a plan to remove a
+  cryptographic integrity protection … even with the owner's authorization»). Det er en fast grense hos modellen, ikke en
+  teknisk innvending; den så ikke på koden. En uavhengig Claude-agent tok planlesingen og QA-porten. Skive 2 (kolonnene
+  fjernes) må regne med det samme.
+- **`chainSeq` beholdes, bare til sortering.** Den avgjør rekkefølgen når to hendelser har samme klokkeslett. Uten låsen kan en
+  rad med lavere nummer bli synlig etter en med høyere, så den skal aldri brukes til å huske hvor langt man har lest.
+- **Klokkeslettet settes uttrykkelig av `recordAuditEvent`**, som tidspunktet hendelsen ble skrevet. (Målt 22.12: uten feltet
+  setter Prisma det også ved hver skriving. Kolonnens standardverdi i databasen er derimot tidspunktet transaksjonen startet.)
+- **Kolonner fjernes i to steg.** Først slutter koden å kjenne dem (de tas ut av Prisma-skjemaet), så fjernes de i en senere
+  utrulling. I første steg får en påkrevd kolonne en standardverdi i stedet for å bli valgfri: gammel kode som fortsatt kjører,
+  leser den som påkrevd.
+
+**Valgt under byggingen, ikke avklart på forhånd:** kursets elementer låses før trådene på dem leses
+(`lockCourseItemsForRewrite`). En tråd som kommer for sent, får `404 course_item_not_found` i stedet for å flyttes stille til
+kursets tavle. Produkteier 22.12.2026: «må rettes».
+
+**Sak:** #1203 · **Dato:** 2026-12-22 · **Status:** avgjort av produkteier

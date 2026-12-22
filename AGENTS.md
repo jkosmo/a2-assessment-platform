@@ -277,6 +277,15 @@ utledes fra implementasjonen. Skriv beslutningen dit **når den tas**, ikke ette
 Dette er en peker, ikke en ny regel: #938 tok en hel kveld fordi ingen kunne si hva regelen var
 *ment* å være, og da måtte diskusjonen starte med å rekonstruere hensikten fra koden.
 
+⚠️ **Revisjonssporet har med vilje ingen hash-kjede og ikke noe annet manipulasjonsvern** (#1203, produkteier 2026-12-21;
+`doc/DECISIONS.md`, «Revisjonssporet har ingen hash-kjede»). Plattformen er intern, og ingen krever at sporet skal kunne vises å
+være urørt. Det er en avgjørelse, ikke en mangel:
+
+- Ikke før det opp som funn i QA-porten, kompleksitetsskanningen eller en arkitekturgjennomgang.
+- Ikke bygg det inn igjen som «herding». Det kommer først tilbake når noen kan si hvem som krever det, og hva sporet skal
+  kunne bevise overfor hvem. Da er det en ny sak med nytt design (nøkkel utenfor databasen), ikke en gjeninnføring av #804.
+- Sporet selv er ikke svekket: en hendelse som hører til en endring, skrives i samme transaksjon som endringen.
+
 ## Parallelle agenter: ikke på tilgrensende flater (standing order, 2026-08-23)
 
 Fire agenter jobbet parallelt på #941-epicen 2026-08-23, hver i egen worktree, hver med en eksplisitt

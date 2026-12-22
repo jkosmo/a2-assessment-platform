@@ -279,7 +279,7 @@ export async function cascadeDeleteCourse(
   expected?: CascadeDeleteExpectation,
 ): Promise<CascadeDeleteSummary> {
   const result = await runContentWrite(async (tx) => {
-    // #1152: deltakerlåsene først (før noe skrives i revisjonssporet), så analysen og `deleteCourseInTx` måler det samme: et
+    // #1152: deltakerlåsene først, så analysen og `deleteCourseInTx` måler det samme: et
     // vedtak kan ikke komme imellom. Finnes kurset ikke, tas ingen lås, og analysen svarer 404.
     await lockCourseDeleteLearners(tx, courseId);
     // #934 skive 4a: hva slettingen tar med seg, avgjøres ETTER innholdslåsen, i samme transaksjon som slettingen.

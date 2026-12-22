@@ -8,8 +8,8 @@
 // Arkiveringen, i denne rekkefølgen:
 //   1. Analysen på nytt. Uten `expected` arkiveres bare et kurs uten deltakere midt i og uten noe som følger med (en gammel fane
 //      eller et direkte kall får aldri arkivert innhold uten at lista er bekreftet). Med `expected` som ikke stemmer: 409.
-//   2. Manglende kursbevis utstedes (`issueMissingCompletionsBeforeArchive`). Først, fordi deltakerlåsene må tas før noe skrives
-//      i revisjonssporet (låserekkefølgen i db/contentLock.ts).
+//   2. Manglende kursbevis utstedes (`issueMissingCompletionsBeforeArchive`). Først, så deltakerlåsene er tatt før kurset og
+//      innholdet endres (låserekkefølgen i db/contentLock.ts).
 //   3. Kursets eget utkast forkastes (`discardCourseDraftOnArchive`, courseDraft.ts).
 //   4. Kurset arkiveres (`archivedAt`, `publishedAt: null`, I3).
 //   5. Hvert element i `follows` arkiveres med merket (`archiveModuleWithCourse`, `archiveSectionWithCourse`).
@@ -105,7 +105,7 @@ export async function archiveCourse(
     assertArchiveConfirmed(preview, options.expected);
     const followed = followIds(preview);
 
-    // 2. Manglende kursbevis, før noe er skrevet i revisjonssporet.
+    // 2. Manglende kursbevis, før noe annet er skrevet.
     const issued = await issueMissingCompletionsBeforeArchive(tx, courseId, completedWithoutCertificateUserIds);
 
     // 3. Kursets eget utkast.

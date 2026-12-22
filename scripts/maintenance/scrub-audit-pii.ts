@@ -1,8 +1,10 @@
 /**
  * #843 (#806 follow-up): one-time historical scrub of person-PII (email) from indefinitely-retained
- * audit metadata. Approach A (re-seal): removes the PII field, recomputes each row's payloadHash, and
- * records an auditable `audit_metadata_scrubbed` event. Idempotent — safe to re-run (a scrubbed row is
- * skipped).
+ * audit metadata. Removes the PII field and records an auditable `audit_metadata_scrubbed` event.
+ * Idempotent — safe to re-run (a scrubbed row is skipped).
+ *
+ * #1203: run it from a checkout of the SAME version the target environment runs. The script writes an
+ * audit event, and the AuditEvent columns differ between versions around 2.224.0.
  *
  * Runs against whatever DATABASE_URL is in the environment, so target the intended env explicitly:
  *   dotenv -e .env.<env> -- tsx scripts/maintenance/scrub-audit-pii.ts

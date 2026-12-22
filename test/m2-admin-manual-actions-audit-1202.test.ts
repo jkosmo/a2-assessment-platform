@@ -94,7 +94,7 @@ describe("#1202: sporet beholder hvem som startet noe for hånd", () => {
     const tag = `v1202-opprydding-${stamp}`;
     const typer = ["failed_assessment_retried", "org_sync_started_by_admin", "assessment_job_enqueued", "org_sync_completed"];
     await prisma.auditEvent.createMany({
-      data: typer.map((action) => ({ entityType: "test", entityId: `${tag}-${action}`, action, timestamp: gammel, payloadHash: "x", metadataJson: "{}" })),
+      data: typer.map((action) => ({ entityType: "test", entityId: `${tag}-${action}`, action, timestamp: gammel, metadataJson: "{}" })),
     });
 
     await runAuditRetentionScan();

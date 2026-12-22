@@ -26,7 +26,7 @@
 // LÅSENE: et vedtak (`runLearnerWrite`) tar bare deltakerlåsen, ikke innholdslåsen. Uten deltakerlåsene kunne et vedtak commite
 // mellom to spørringer i målingen: beståtte lest før vedtaket, ventende saker etter, og kurset ville sett slettbart ut.
 // `lockCourseDeleteLearners` tar dem for alle som har levert på en av kursets moduler (samme sett som grunn 3, som omfatter kravets),
-// sortert, før noe er skrevet i revisjonssporet.
+// sortert, før målingen.
 // Lesing, innlevering og utstedelse tar innholdslåsen delt, og venter på slettingen.
 import { prisma } from "../../db/prisma.js";
 import { lockLearnersInContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
@@ -260,7 +260,7 @@ export async function findUnfinishedSubmissions(
 
 /**
  * Under innholdslåsen: deltakerlåsene for alle som har levert på en av kursets moduler (alle, ikke bare kravets: samme sett som
- * «venter på vurdering»), sortert, før noe skrives i revisjonssporet (`lockLearnersInContentWrite` stopper ellers). Kaskaden kaller
+ * «venter på vurdering»), sortert, før målingen (`lockLearnersInContentWrite`). Kaskaden kaller
  * den først, så analysen og slettingen måler det samme.
  */
 export async function lockCourseDeleteLearners(tx: ContentWriteTx, courseId: string): Promise<void> {

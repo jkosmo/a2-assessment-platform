@@ -20,9 +20,9 @@ export const operationalEvents = {
     assignmentNoticeReset: "course_assignment_notice_reset",
   },
   audit: {
-    // #1000: tilgangsloggen for et revisjonsspor kunne ikke skrives. Skjer typisk mens
-    // backfill/skrubbing holder kjedelåsen. Lesingen gikk gjennom — det er SPORET av den som
-    // mangler, og et hull i en tilgangslogg oppdages ellers først når noen spør hvem som har lest hva.
+    // #1000: tilgangsloggen for et revisjonsspor kunne ikke skrives. Lesingen gikk gjennom — det er
+    // SPORET av den som mangler, og et hull i en tilgangslogg oppdages ellers først når noen spør
+    // hvem som har lest hva.
     trailAccessLogFailed: "audit_trail_access_log_failed",
   },
   assessment: {
