@@ -2,6 +2,33 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.223.0 - 2026-12-22
+
+**#1202: revisjonssporet beholder hvilken administrator som startet noe for hånd.** Oppryddingen sletter fire hendelsestyper
+etter sju dager, fordi de er ren drift. To av dem var også det eneste sporet av en administrators handling. Etter sju dager
+kunne ingen se hvem som gjorde det.
+
+- **Feilet vurdering startet på nytt** (`POST /api/admin/platform/failed-assessments/:submissionId/retry`) logges nå som
+  `failed_assessment_retried`, med administratoren som aktør og `{ submissionId, jobId }`. Før: en ekstra
+  `assessment_job_enqueued`, som slettes etter sju dager. Køen logger fortsatt selv `assessment_job_enqueued` når jobben legges
+  inn, så driftssporet er som før (én hendelse per jobb i stedet for to).
+- **Synkronisering av brukere startet for hånd** (`POST /api/admin/sync/org/delta`, som «Importer brukere fra fil» bruker, og
+  `POST /api/admin/sync/org/entra`) logger `org_sync_started_by_admin` før synkroniseringen kjører, med `{ kind, userCount? }`.
+  Den står også når synkroniseringen feiler. Bare typen og et tall: ingen navn eller e-postadresser (#806, #1114).
+- **Den automatiske synkroniseringen** (`EntraUserSyncMonitor`) går ikke gjennom rutene og logger ikke hendelsen.
+- **Oppryddingen er uendret:** de fire driftshendelsene slettes fortsatt etter sju dager. De to nye står ikke i lista
+  (`OPERATIONAL_ACTION_TYPES`, nå eksportert så testen kan feste den).
+- **Tester:** `test/m2-admin-manual-actions-audit-1202.test.ts`, gjennom rutene: hvem, hva og når for begge handlingene, at
+  den automatiske synkroniseringen ikke logger, og at oppryddingen lar de nye stå og sletter de gamle. Mutasjoner: 7 av 7.
+- **QA-porten** (Codex, én runde): GO, ingen stoppende funn. To kjente mangler ført:
+  - Hendelsen om «startet på nytt» skrives i en egen transaksjon etter at jobben er lagt i kø. Stopper prosessen akkurat
+    imellom, kjøres vurderingen uten at sporet sier hvem som startet den. Krever en feil i et smalt vindu; godtatt.
+  - Oppryddingen bryter hash-kjeden i sporet hver gang den sletter en rad midt i kjeden. Det gjaldt før denne endringen, og
+    er grunnen til #1203 (kjeden fjernes).
+- **Stage-test:** `test/stage/release-2-223-sporet-for-hand.spec.ts` (en tom synkronisering som administrator går gjennom;
+  uten rollen avvises den). Raden i sporet kan ikke leses gjennom noen rute; den er dekket av integrasjonstesten.
+- **Ikke med:** hendelser som alt er slettet, kan ikke hentes tilbake. Ingen migrering, ingen endring i svarene fra rutene.
+
 ## 2.222.0 - 2026-12-21
 
 **#1201 skive B: en hovedversjon av et kurs kan angres innen én time.** Plan: `doc/design/PLAN_1201.md` («Slik ble B»);

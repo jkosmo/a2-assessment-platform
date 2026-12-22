@@ -28,7 +28,8 @@ Each record carries:
   - `org_sync_delta_completed`
   - `org_sync_delta_failed_record`
 - Audit events:
-  - `org_sync_completed`
+  - `org_sync_completed` (operational: purged after seven days)
+  - `org_sync_started_by_admin` (#1202: who started a manual sync; kept)
   - `org_sync_record_failed`
 
 Recovery path:

@@ -12,8 +12,12 @@ import { auditRetentionRepository } from "./auditRetentionRepository.js";
  * All other action types (submission_viewed, user_pseudonymized, decision_created,
  * appeal_*, submission_created, etc.) are considered compliance-critical and are
  * retained indefinitely.
+ *
+ * #1202: two of these are also what an administrator's manual action used to be logged as (retrying a failed assessment,
+ * starting a user sync). Those now have their own events (`failed_assessment_retried`, `org_sync_started_by_admin`), which
+ * must NOT be added here: they say who did it, and are kept.
  */
-const OPERATIONAL_ACTION_TYPES = new Set([
+export const OPERATIONAL_ACTION_TYPES: ReadonlySet<string> = new Set([
   auditActions.orgSync.completed,
   auditActions.orgSync.recordFailed,
   auditActions.assessment.assessmentJobEnqueued,

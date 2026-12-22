@@ -984,7 +984,7 @@ The narrow layout arrives through import and the authoring API as `layoutVariant
 | `POST` | `/api/admin/platform/course-completions/external` | ADMINISTRATOR — registrerer kursbevis for et kurs tatt utenfor plattformen (#1145, `doc/design/PLAN_1145.md`). Body `{ courseId, userIds[≤200], reference, dryRun?, relatedCourseIds?[≤5] }`; **`dryRun` er `true` når feltet mangler**. Svar `{ dryRun, course, results: [{ userId, outcome, certificateId? }] }`, utfall `would_create`/`created`/`exists`/`exists_older_version`/`exists_related_course`/`not_reachable`/`unknown_user`/`busy`. 409 for et upublisert eller arkivert kurs. Én låst transaksjon per person med revisjon (`course_completion_registered_external`); idempotent. Agent-token får 403. Beviset får `source: "external"`, `completedAt: null` i `GET /api/courses/completions[/:id]`, og telles ikke som aktivitet. |
 | `GET` | `/api/admin/platform/archived-content-purge` | ADMINISTRATOR — nødstoppen for slettejobben for arkivert innhold (#1152 4c). Svar `{ enabled }`. `true` når raden `archived_content_purge_enabled` i `PlatformConfig` mangler eller er noe annet enn `false`. |
 | `PUT` | `/api/admin/platform/archived-content-purge` | ADMINISTRATOR — slår slettejobben av eller på (#1152 4c). Body `{ enabled: boolean }`; svar `{ enabled }`. Skriver raden og revisjonshendelsen `archived_content_purge_toggled` i samme transaksjon. Jobben leser raden før hvert element, så en runde som pågår, stopper før neste sletting; uten omstart; overlever en infrastrukturutrulling. 400 `invalid_request` ved feil form. |
-| `POST` | `/api/admin/platform/failed-assessments/:submissionId/retry` | ADMINISTRATOR — re-queues the assessment. 409 if the submission already has a decision. Separate from `POST /api/assessments/:id/run`, which is ownership-scoped to the submitter and returns 404 for an administrator (#953). |
+| `POST` | `/api/admin/platform/failed-assessments/:submissionId/retry` | ADMINISTRATOR — re-queues the assessment. 409 if the submission already has a decision. Separate from `POST /api/assessments/:id/run`, which is ownership-scoped to the submitter and returns 404 for an administrator (#953). #1202 (2.223.0): the audit trail records `failed_assessment_retried` (`{ submissionId, jobId }`, the administrator as actor), which is kept; the queue's own `assessment_job_enqueued` is still purged after seven days. |
 
 **Certificate background image (#580):** the uploaded image is stored in blob (reusing F4 asset
 storage) and referenced from platform key-value config — no new model. It is served
@@ -1000,8 +1000,8 @@ without auth headers. `GET /api/courses/completions/:certificateId` returns
 | Method | Route | Role(s) |
 |---|---|---|
 | `POST` | `/api/admin/sync/org` | ADMINISTRATOR |
-| `POST` | `/api/admin/sync/org/delta` | ADMINISTRATOR |
-| `POST` | `/api/admin/sync/org/entra` | ADMINISTRATOR — import the configured Entra group's members (Graph, managed identity) as platform users so they're searchable before first login. `400` if `ENTRA_USER_SYNC_GROUP_ID` is unset. Runbook: `doc/ops/ENTRA_USER_SYNC_690.md` (#690). |
+| `POST` | `/api/admin/sync/org/delta` | ADMINISTRATOR. #1202 (2.223.0): logs `org_sync_started_by_admin` (`{ kind: "delta", userCount }`, the administrator as actor) before the sync runs; that event is kept, unlike `org_sync_completed`, which is purged after seven days. |
+| `POST` | `/api/admin/sync/org/entra` | ADMINISTRATOR — import the configured Entra group's members (Graph, managed identity) as platform users so they're searchable before first login. `400` if `ENTRA_USER_SYNC_GROUP_ID` is unset. Runbook: `doc/ops/ENTRA_USER_SYNC_690.md` (#690). #1202 (2.223.0): logs `org_sync_started_by_admin` (`{ kind: "entra" }`) before the sync runs, also when it fails; the scheduled sync does not. |
 
 ---
 

@@ -253,12 +253,14 @@ adminPlatformRouter.post("/failed-assessments/:submissionId/retry", async (reque
     }
 
     const job = await enqueueAssessmentJob(submission.id);
+    // #1202: hvem som startet vurderingen på nytt, i en hendelse som ikke slettes. `enqueueAssessmentJob` logger selv
+    // `assessment_job_enqueued` når jobben legges i kø (drift, sju dager), så driftssporet er som før.
     await recordAuditEvent({
       entityType: auditEntityTypes.assessmentJob,
       entityId: job.id,
-      action: auditActions.assessment.assessmentJobEnqueued,
+      action: auditActions.assessment.failedAssessmentRetried,
       actorId,
-      metadata: { submissionId: submission.id, source: "admin_failed_assessment_retry" },
+      metadata: { submissionId: submission.id, jobId: job.id },
     });
     response.status(202).json({ queued: true, jobId: job.id });
   } catch (error) {

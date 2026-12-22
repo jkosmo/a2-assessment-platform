@@ -81,6 +81,9 @@ export const auditActions = {
     decisionCreated: "decision_created",
     llmEvaluationCreated: "llm_evaluation_created",
     assessmentJobEnqueued: "assessment_job_enqueued",
+    // #1202: en administrator startet en feilet vurdering på nytt. Egen hendelse, fordi `assessment_job_enqueued` er drift og
+    // slettes etter sju dager (auditRetentionService.ts); denne står, så sporet viser hvem som gjorde det.
+    failedAssessmentRetried: "failed_assessment_retried",
     assessmentJobCompleted: "assessment_job_completed",
     assessmentJobFailed: "assessment_job_failed",
     assessmentJobRetryScheduled: "assessment_job_retry_scheduled",
@@ -214,6 +217,9 @@ export const auditActions = {
   orgSync: {
     recordFailed: "org_sync_record_failed",
     completed: "org_sync_completed",
+    // #1202: en administrator startet synkroniseringen for hånd (fil eller Entra). `org_sync_completed` er drift og slettes etter
+    // sju dager; denne står. Den automatiske synkroniseringen logger den ikke.
+    startedByAdmin: "org_sync_started_by_admin",
   },
   audit: {
     // #843/#806: records a historical PII scrub of audit metadata (re-seal approach A). No PII itself.
@@ -362,6 +368,10 @@ export type AuditMetadataByAction = {
   }>;
   [auditActions.assessment.assessmentJobEnqueued]: EventMetadata<{
     submissionId: string;
+  }>;
+  [auditActions.assessment.failedAssessmentRetried]: EventMetadata<{
+    submissionId: string;
+    jobId: string;
   }>;
   [auditActions.assessment.assessmentJobCompleted]: EventMetadata<{
     submissionId: string;
@@ -621,6 +631,11 @@ export type AuditMetadataByAction = {
   // #1152 4c: slettejobben. `code` er vaktens kode (som i lista over arkiverte); `archivedAt` er arkiveringen hendelsen gjelder.
   [auditActions.retention.kept]: EventMetadata<{ kind: "COURSE" | "MODULE" | "SECTION"; code: string; archivedAt: string; source: "retention" }>;
   [auditActions.retention.purgeToggled]: EventMetadata<{ enabled: boolean }>;
+  // Bare ID-er og tall: ingen navn eller e-postadresser (#806, #1114).
+  [auditActions.orgSync.startedByAdmin]: EventMetadata<{
+    kind: "delta" | "entra";
+    userCount?: number;
+  }>;
   [auditActions.orgSync.completed]: EventMetadata<{
     createdCount: number;
     updatedCount: number;
