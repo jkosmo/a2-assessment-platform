@@ -2322,7 +2322,7 @@ function courseDetailBodyHtml() {
              forfatteren skal ikke lære to mønstre for én handling. Lista åpner ved fokus, så den
              kan blas i som nedtrekket kunne, og søkes i som kombiboksen kunne. -->
         <!-- data-form-untracked: å SØKE er ikke en endring i kurset. Uten merket sto kurset som «Ulagrede
-             endringer» etter ett tastetrykk i søket. Å legge til et element merker selv (renderModuleList). -->
+             endringer» etter ett tastetrykk i søket. Å legge til et element merker selv (courseItemsChanged). -->
         <div class="form-add-row">
           <div class="combobox-wrap" id="comboboxWrap" data-form-untracked>
             <label for="comboboxInput" class="sr-only">${escapeHtml(t("courses.pickItem"))}</label>
@@ -3013,12 +3013,19 @@ async function discardCourseDraftFromForm(button) {
 // Module list rendering (detail view)
 // ---------------------------------------------------------------------------
 
+// Innholdslista er endret (lagt til, fjernet, flyttet, «Ta i bruk»): kurset er ulagret, og lista tegnes på nytt.
+// ⚠️ Merkingen ligger HER og ikke i `renderModuleList`. Lista tegnes også om uten at noe er endret: når forfatteren kommer
+// tilbake til fanen (`refreshPickerLibrary`). Fra 2.181.5 til 2.224.0 merket hver omtegning kurset som ulagret, så et fanebytte,
+// og «Eksporter» (nedlastingen tar fokus fra vinduet), slo på Lagre og Avbryt uten at noe var endret (produkteier 23.12.2026).
+function courseItemsChanged() {
+  if (courseFormPage && courseFormPage.state) courseFormPage.markDirty();
+  renderModuleList();
+}
+
+// Tegner lista slik `courseModules` står. Merker ikke kurset som ulagret: det gjør `courseItemsChanged`.
 function renderModuleList() {
   const container = document.getElementById("moduleListContainer");
   if (!container) return;
-  // Innholdslista lagres med Lagre — men først etter at den er tegnet første gang (markClean etter render).
-  if (courseFormPage && courseFormPage.state && container.dataset.rendered === "1") courseFormPage.markDirty();
-  container.dataset.rendered = "1";
 
   // #935: velgeren tegnes av seg selv ved åpning; det som alt ligger i kurset, filtreres der.
   if (courseModules.length === 0) {
@@ -3094,7 +3101,7 @@ function handleModuleListClick(e) {
     const major = courseItemNewerMajor(item);
     if (major) {
       item.shownMajor = major;
-      renderModuleList();
+      courseItemsChanged();
       document.querySelector(`#moduleList [data-adopt-cancel="${adoptBtn.dataset.adopt}"]`)?.focus();
     }
     return;
@@ -3104,7 +3111,7 @@ function handleModuleListClick(e) {
     const item = courseModules[Number.parseInt(cancelAdoptBtn.dataset.adoptCancel, 10)];
     if (item) {
       item.shownMajor = item.liveMajor;
-      renderModuleList();
+      courseItemsChanged();
       document.querySelector(`#moduleList [data-adopt="${cancelAdoptBtn.dataset.adoptCancel}"]`)?.focus();
     }
     return;
@@ -3120,7 +3127,7 @@ function handleModuleListClick(e) {
   if (removeBtn) {
     const idx = parseInt(removeBtn.dataset.remove, 10);
     courseModules.splice(idx, 1);
-    renderModuleList();
+    courseItemsChanged();
     updateComboboxDropdown();
   }
 }
@@ -3160,7 +3167,7 @@ async function openCourseItem(event, item) {
 
 function moveModule(idx, dir) {
   courseModules = moveItem(courseModules, idx, dir);
-  renderModuleList();
+  courseItemsChanged();
 }
 
 // ---------------------------------------------------------------------------
@@ -3350,7 +3357,7 @@ function addSelectedItem() {
   const input = document.getElementById("comboboxInput");
   if (input) input.value = "";
   updateComboboxDropdown();
-  renderModuleList();
+  courseItemsChanged();
 }
 
 // ---------------------------------------------------------------------------

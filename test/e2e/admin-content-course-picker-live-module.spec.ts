@@ -125,4 +125,80 @@ test.describe("kursbyggerens søk tilbyr alle moduler som er live", () => {
       await expect(valg).toHaveCount(2);
     });
   }
+
+  // Meldt av produkteier 23.12.2026: «Eksporter» slo på Lagre og Avbryt, enda eksporten bare leser. Nedlastingen tar fokus
+  // fra vinduet; når fokuset kommer tilbake, hentes biblioteket på nytt og innholdslista tegnes om (2.181.5), og omtegningen
+  // merket kurset som ulagret. Det samme skjedde ved et vanlig fanebytte. Testene over så det ikke: de har et tomt kurs, og
+  // et tomt kurs har ingen liste å tegne om.
+  for (const hendelse of ["visibilitychange", "focus"] as const) {
+    test(`å komme tilbake til fanen er ikke en endring i kurset (${hendelse}); å fjerne et element etterpå er det`, async ({ page }) => {
+      await mockCommonApis(page, { courses: [kurs], libraryModules: [] });
+      let moduler: Array<{ id: string; title: string; status: string; lifecycle: string }> = [
+        { id: "m-live", title: "Test: Bare publisert", status: "published", lifecycle: "published" },
+        { id: "m-ny", title: "Test: Frihet under ansvar", status: "unpublished_draft", lifecycle: "draft" },
+      ];
+      await page.route("**/api/admin/content/modules/library**", async (route: Route) => {
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ modules: moduler }) });
+      });
+      // Kurset har ett element: lista finnes, og tegnes om når forfatteren kommer tilbake.
+      await page.route("**/api/admin/content/courses/*/items", async (route: Route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            items: [{ id: "ci-1", type: "MODULE", sortOrder: 0, moduleId: "m-i-kurset", sectionId: null, title: "Modul i kurset", discussionsEnabled: true, archivedAt: null, liveShownMajor: 1, shownMajor: 1, newestMajor: 1 }],
+          }),
+        });
+      });
+      await page.route("**/api/admin/content/sections", async (route: Route) => {
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sections: [] }) });
+      });
+      await page.route("**/api/admin/content/courses/course-1/export-package", async (route: Route) => {
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ envelope: { exportFormat: "a2-content-export/v1", scope: "course", course: { course: { title: "Kurs", items: [] } } } }) });
+      });
+      await page.goto("/admin-content/courses/course-1");
+      const rader = page.locator('.form-row[data-item-type="MODULE"]');
+      await expect(rader).toHaveCount(1);
+
+      const input = page.locator("#comboboxInput");
+      await input.click();
+      await input.pressSequentially("test:");
+      const valg = page.locator("#comboboxDropdown .combobox-option");
+      await expect(valg).toHaveCount(1);
+
+      // Slik det ble meldt: «Eksporter» fra kursets hode (synlig eller under «Mer»). Fila lastes ned, uten spørsmål om å
+      // forlate sida, og kurset står som lagret.
+      const dialoger: string[] = [];
+      page.on("dialog", (d) => { dialoger.push(d.type()); void d.accept().catch(() => {}); });
+      const eksportknapp = page.locator('.form-page-actions [data-action="export"]');
+      const meny = eksportknapp.locator("xpath=ancestor::details[contains(@class, 'row-more')]");
+      if ((await meny.count()) > 0) await meny.first().locator("summary").click();
+      const nedlasting = page.waitForEvent("download");
+      await eksportknapp.click();
+      await nedlasting;
+      expect(dialoger).toEqual([]);
+      await expect(page.locator("#formPageDirty")).toHaveText(/^Alt lagret$|^All saved$/);
+      await expect(page.locator("#formSaveBtn")).toBeDisabled();
+
+      // Nedlastingen tok fokus fra vinduet; forfatteren kommer tilbake. (En hodeløs nettleser mister ikke fokus selv, så
+      // testen sender hendelsen.) Søket får det nye valget i samme vending som lista tegnes om, så når valget står der,
+      // er omtegningen gjort.
+      moduler = moduler.map((m) => (m.id === "m-ny" ? { ...m, status: "published", lifecycle: "published" } : m));
+      await page.evaluate((navn) => {
+        if (navn === "focus") window.dispatchEvent(new Event("focus"));
+        else document.dispatchEvent(new Event("visibilitychange"));
+      }, hendelse);
+      await expect(valg).toHaveCount(2);
+      await expect(rader).toHaveCount(1);
+      await expect(page.locator("#formPageDirty")).toHaveText(/^Alt lagret$|^All saved$/);
+      await expect(page.locator("#formSaveBtn")).toBeDisabled();
+      await expect(page.locator("#formCancelLink")).toBeDisabled();
+
+      // Kontroll: den omtegnede lista virker fortsatt, og en ekte endring merker kurset.
+      await rader.first().locator("[data-remove]").click();
+      await expect(rader).toHaveCount(0);
+      await expect(page.locator("#formPageDirty")).toHaveText(/^Ulagrede endringer$|^Unsaved changes$/);
+      await expect(page.locator("#formSaveBtn")).toBeEnabled();
+    });
+  }
 });

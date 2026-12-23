@@ -254,6 +254,29 @@ test.describe("#1140 etappe 3b — «Ta i bruk» på raden", () => {
     await expect(publishButton(page)).toHaveText("Publiser");
   });
 
+  // 2.224.1: å ta bort merkingen i «Avbryt» ble ikke fanget av testen over. Der er skjemaet alt ulagret (av «Ta i bruk») når
+  // «Avbryt» trykkes. Her er «Ta i bruk» lagret i utkastet, så skjemaet åpner uten endringer, og «Avbryt» er endringen.
+  test("«Avbryt» på en versjon som er tatt i bruk i det lagrede utkastet, er en endring: Lagre slås på, og sender raden uten `shownMajor`", async ({ page }) => {
+    const state = await openBuilder(page, {
+      draft: { id: "draft-1", revision: 3, items: [{ type: "MODULE", id: "mod-a", title: "Modul A", liveMajor: 1, newestMajor: 2, shownMajor: 2 }, { type: "SECTION", id: "sec-b", title: "Seksjon B" }] },
+    });
+    const a = row(page, "mod-a");
+    await expect(a.locator("[data-item-adopted]")).toBeVisible();
+    // KONTROLL: utkastet er lastet, og ingenting er endret ennå.
+    await expect(page.locator("#formPageDirty")).toHaveText("Alt lagret");
+    await expect(page.locator("#formSaveBtn")).toBeDisabled();
+
+    await a.locator("[data-adopt-cancel]").click();
+    await expect(a.locator("[data-item-newer-major]")).toBeVisible();
+    await expect(page.locator("#formPageDirty")).toHaveText("Ulagrede endringer");
+    await expect(page.locator("#formSaveBtn")).toBeEnabled();
+
+    await page.locator("#formSaveBtn").click();
+    await expect.poll(() => writes(state).length).toBe(1);
+    const saved = writes(state)[0].body as { items: Array<{ moduleId?: string; shownMajor?: number }> };
+    expect(saved.items.find((item) => item.moduleId === "mod-a")).not.toHaveProperty("shownMajor");
+  });
+
   test("på engelsk og nynorsk", async ({ page }) => {
     await openBuilder(page, { locale: "en-GB" });
     await expect(row(page, "mod-a").locator("[data-item-newer-major]")).toHaveText(/New major version available \(v2\)/);

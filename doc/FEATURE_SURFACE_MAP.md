@@ -1610,6 +1610,13 @@ sletter raden etterpå, og ruta kaller den én gang). Skrivingen holder innholds
 | Merket, linja «Utkast lagret av …» og merknaden for et avpublisert kurs | `lifecycleBadge` (felles), `courseDraftStateHtml` |
 | Knappene som spør «er kurset ute?» | `isLiveLifecycle`, brukt i kurslista og i `courseDetailActions` |
 | Merkede elementer | `courseDraftItemToFormItem`, `renderModuleList` |
+| Innholdslista er endret (legg til, fjern, flytt, «Ta i bruk», «Avbryt») | `courseItemsChanged`: merker kurset som ulagret og tegner lista |
+
+**Når en ny handling endrer innholdslista:** kall `courseItemsChanged`, ikke `renderModuleList`. `renderModuleList` tegner bare,
+og kalles også når ingenting er endret (forfatteren kommer tilbake til fanen, `refreshPickerLibrary`). En endring som bare
+tegner, slår ikke på Lagre og går tapt når forfatteren forlater sida; en omtegning som merker, slår på Lagre uten grunn
+(2.224.1). Tester: `test/e2e/admin-content-course-picker-live-module.spec.ts` (tilbake til fanen, «Eksporter», legg til, fjern),
+`test/e2e/admin-content-course-adopt-1140-e3b.spec.ts` («Ta i bruk», «Avbryt»).
 
 **Når en ny knapp eller liste spør om et kurs er publisert:** bruk `isLiveLifecycle`, ikke `=== "published"`. Et kurs med
 utkast er publisert.

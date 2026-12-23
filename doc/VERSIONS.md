@@ -2,6 +2,36 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.224.1 - 2026-12-23
+
+**«Eksporter» og fanebytte merket kurset som ulagret.** Meldt av produkteier 23.12.2026: i et åpnet kurs slo «Eksporter» på
+Lagre og Avbryt, enda eksporten bare leser.
+
+- **Årsak:** det var ikke eksporten. Når forfatteren kommer tilbake til fanen, hentes biblioteket på nytt og innholdslista
+  tegnes om, så merknaden «Ikke publisert ennå» følger det som er gjort i en annen fane (2.181.5). Funksjonen som tegner
+  lista, merket samtidig kurset som ulagret. Nedlastingen tar fokus fra vinduet og gir det tilbake, og da gikk samme vei.
+  Et vanlig fanebytte ga det samme. Feilen har ligget i prod siden 2.181.5 (24.11.2026).
+- **Rettet:** å tegne lista merker ikke lenger noe. De fem stedene som endrer lista (legg til, fjern, flytt, «Ta i bruk»,
+  «Avbryt» etter «Ta i bruk»), merker kurset selv (`courseItemsChanged` i `admin-content-courses.js`).
+- **Følge av feilen:** ingen data gikk tapt. Forfatteren fikk spørsmålet «forlate uten å lagre?» uten noe å lagre, og «Åpne»
+  på et element lagret kurset først (for et publisert kurs: et utkast ingen hadde bedt om).
+
+**Rotårsak — hvorfor slapp det gjennom?** Testen for 2.181.5 («lista hentes på nytt når forfatteren kommer tilbake») har et
+tomt kurs, og et tomt kurs har ingen liste å tegne om. Fiksturen sa ikke det regelen leser (pre-flight punkt 4). Og
+`renderModuleList` gjorde to ting, tegne og merke, så en ny kaller som bare ville tegne, fikk merkingen med på kjøpet
+(punkt 1: les hva funksjonen jeg kaller, gjør). Ingen ny rutine: testen har nå et kurs med innhold, for begge hendelsene, med
+kontroll (å fjerne et element etterpå merker kurset), og funksjonen som tegner, kan ikke lenger merke.
+
+**Kontrollert ved å ta rettingen bort ett sted om gangen:** fire av de fem stedene ble fanget av testene som fantes. «Avbryt»
+etter «Ta i bruk» ble ikke fanget: den eneste testen trykket «Avbryt» på et skjema som alt var ulagret. Ny test der «Ta i
+bruk» ligger i det lagrede utkastet, så skjemaet åpner uten endringer; den fanger det. Fem av fem.
+
+**QA-porten:** GO, to kjente mangler, begge tatt: testen trykker nå «Eksporter» i kursets hode og venter på fila, og
+`doc/FEATURE_SURFACE_MAP.md` sier at en ny handling som endrer lista, skal kalle `courseItemsChanged`.
+
+**Ikke prøvd:** at vinduet faktisk mister fokus under en nedlasting. En hodeløs nettleser gjør ikke det, så testen sender
+hendelsene (`focus`, `visibilitychange`) selv etter at fila er lastet ned.
+
 ## 2.224.0 - 2026-12-22
 
 **#1203 skive 1: revisjonssporet uten hash-kjede og uten felles lås.** Plan: `doc/design/PLAN_1203.md`; avgjørelsen:
