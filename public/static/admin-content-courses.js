@@ -29,6 +29,7 @@ import { describeAltWarnings, describePackageCueWarnings, describeRubricWarnings
 import { apiErrorBody, apiErrorCode, apiErrorCodeText, apiErrorStatus, describeApiError } from "/static/api-error.js";
 import { courseVersionLabel, createCourseVersionChoice, versionRequestBody } from "/static/course-version-choice.js";
 import { flushQueuedToast, queueToast, showToast } from "/static/toast.js";
+import { missingAssetsNotice } from "/static/export-missing-assets.js";
 import {
   detectCoursesRoute,
   buildCourseDeleteDialogText,
@@ -1175,7 +1176,10 @@ async function downloadCoursePackage(courseId, courseTitle) {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    showToast(tf("courses.exported", { title: courseTitle }));
+    // 2.225.0: bilder som ikke fantes i bildelageret, er utelatt fra fila. Forfatteren får vite hvilke.
+    const missing = missingAssetsNotice(envelope, tf);
+    if (missing) showToast(tf("courses.exported", { title: courseTitle }), "warning", missing);
+    else showToast(tf("courses.exported", { title: courseTitle }));
   } catch (error) {
     const described = describeApiError(error, t);
     showToast(tf("adminContent.courses.exportFailed", { reason: described.headline }), "error", described.detail);
@@ -1227,6 +1231,8 @@ async function handleImportCoursePackageFile(event) {
       const details = [
         clonedNames.length > 0 ? tf("adminContent.courses.updatedCloned", { names: clonedNames.map((name) => `«${name}»`).join(", ") }) : "",
         importCueDetail(updated),
+        // 2.225.0: fila kan mangle bilder som ikke fantes i bildelageret da den ble laget.
+        missingAssetsNotice(payload, tf, "import") ?? "",
       ].filter(Boolean);
       // Meldingen er en advarsel bare når noe av det over står der, som før.
       const tone = details.length > 0 ? "warning" : "success";
@@ -1263,7 +1269,8 @@ async function handleImportCoursePackageFile(event) {
     const count = result.moduleIds?.length ?? 0;
     // #1095: samme for disse — de ble vist og navigert bort fra i samme øyeblikk.
     // #1119: tester der svaret kan røpe seg følger med i samme melding — det er bare plass til én.
-    const cueDetail = importCueDetail(result);
+    // 2.225.0: bilder fila mangler (de fantes ikke i bildelageret da den ble laget) står i samme melding.
+    const cueDetail = [importCueDetail(result), missingAssetsNotice(payload, tf, "import") ?? ""].filter(Boolean).join(" ");
     if (result.heldBackByTranslationGate) {
       queueToast(tf("adminContent.courses.importedHeldBack", { count }), "warning", cueDetail);
     } else {

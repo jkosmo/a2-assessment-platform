@@ -100,6 +100,12 @@ purpose — #925 will rebuild this page, and the weight of the feature is in the
 layer, which survive that. An imported section always lands as **Utkast**, and publishing it runs
 the same translation gate as a module (see `doc/FEATURE_SURFACE_MAP.md` § 23).
 
+**2.225.0 — an export package can be incomplete, and says so.** `GET /courses/:id/export-package` and
+`GET /sections/:id/export-package` answer `200` also when a picture is missing from image storage: the package is made without
+it, and each section lists what it left out in `missingAssets`. Every page that makes or takes a package shows the file names
+in a warning (`public/static/export-missing-assets.js`): the two exports and «Dupliser» on a section, and the course import,
+the section import and «Erstatt fra fil». A new consumer of a package must do the same (`doc/FEATURE_SURFACE_MAP.md` § 43).
+
 ## Participant, «Deltakere» and review workspaces
 
 The **«Deltakere»** top-nav area (#765) groups the participant-/outcome-oriented surfaces —

@@ -5,7 +5,7 @@ import type { DbTransactionClient } from "../../db/transaction.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import { DomainRuleError, NotFoundError } from "../../errors/AppError.js";
 import { assertNotArchived, assertNotArchivedBeforeLock } from "../content/archivedGuard.js";
-import { putAsset, getAsset, deleteAsset } from "./assetStorage.js";
+import { putAsset, getAsset, getAssetIfExists, deleteAsset } from "./assetStorage.js";
 import { canParticipantReadSection } from "./enrollmentService.js";
 import { sanitizeSvg, svgHasText, extractSvgTexts, applySvgTextTranslations, isSvgReadableAsImage, svgDrawnWidth, svgMotionProblems } from "./svgSanitizer.js";
 import { localizeSvgTexts, type GenerationLocale } from "../adminContent/llmContentGenerationService.js";
@@ -626,9 +626,25 @@ export interface ExportedSectionAsset {
  * The `sizeBytes` reported per asset is the ACTUAL base-blob byte length (not the stored metadata),
  * so the importer can trust it.
  */
+/**
+ * 2.225.0: et bilde seksjonen har en rad for, men som ikke finnes i lageret. `whole`: originalen mangler, og hele bildet er utelatt
+ * fra fila. Ellers er bildet med, uten en oversatt utgave eller et annet oppsett som manglet.
+ */
+export interface ExportMissingAsset {
+  sourceId: string;
+  filename: string;
+  whole: boolean;
+}
+
+/**
+ * ⚠️ 2.225.0: en fil som MANGLER i lageret, stopper ikke eksporten. Før kastet lesingen, og hele kurset kunne ikke eksporteres
+ * (og ikke dupliseres, og en kursfil kunne ikke importeres tilbake) fordi ett bilde var borte; forfatteren fikk «Noe gikk galt
+ * på serveren». Nå utelates det som mangler, og `missing` sier hva. Bildet var like borte for deltakerne før eksporten.
+ * Bare «finnes ikke» tåles (`getAssetIfExists`); et brudd i lageret stopper fortsatt.
+ */
 export async function loadSectionAssetsForExport(
   sectionId: string,
-): Promise<{ assets: ExportedSectionAsset[]; totalBytes: number }> {
+): Promise<{ assets: ExportedSectionAsset[]; totalBytes: number; missing: ExportMissingAsset[] }> {
   const rows = await prisma.sectionAsset.findMany({
     where: { sectionId },
     orderBy: { createdAt: "asc" },
@@ -644,23 +660,37 @@ export async function loadSectionAssetsForExport(
   });
 
   const assets: ExportedSectionAsset[] = [];
+  const missing: ExportMissingAsset[] = [];
   let totalBytes = 0;
 
   for (const row of rows) {
     // Every file of the asset, read once and counted once. Built on `assetFiles`, so a file the
     // asset has is a file the export carries — there is no second list to forget a layout in.
     const content = new Map<AssetFile, Buffer>();
+    let missingFiles = 0;
     for (const file of assetFiles(row)) {
-      const fileBuffer = await getAsset(file.blobPath);
-      totalBytes += fileBuffer.byteLength;
+      const fileBuffer = await getAssetIfExists(file.blobPath);
+      if (!fileBuffer) {
+        missingFiles += 1;
+        console.warn(`[asset-export] section ${sectionId}, asset ${row.id}: file not in storage (${file.blobPath})`);
+        continue;
+      }
       content.set(file, fileBuffer);
     }
     const files = [...content.keys()];
+    const original = files.find((f) => f.layout === null && f.locale === null);
+    // Uten originalen er det ikke noe bilde å bære: fila krever den, og de andre utgavene er laget av den.
+    if (!original) {
+      missing.push({ sourceId: row.id, filename: row.filename, whole: true });
+      continue;
+    }
+    if (missingFiles > 0) missing.push({ sourceId: row.id, filename: row.filename, whole: false });
+    for (const buffer of content.values()) totalBytes += buffer.byteLength;
+
     const base64 = (file: AssetFile) => content.get(file)!.toString("base64");
     const translationsOf = (layout: AssetLayout | null) =>
       files.filter((f) => f.layout === layout && f.locale !== null).map((f) => ({ locale: f.locale!, contentBase64: base64(f) }));
 
-    const original = files.find((f) => f.layout === null && f.locale === null)!;
     const localizedVariants = translationsOf(null);
     const layoutVariants = files
       .filter((f) => f.layout !== null && f.locale === null)
@@ -681,7 +711,7 @@ export async function loadSectionAssetsForExport(
     });
   }
 
-  return { assets, totalBytes };
+  return { assets, totalBytes, missing };
 }
 
 // Decode + validate a single inlined blob: enforce the per-asset size cap and (for SVG) run the

@@ -69,8 +69,12 @@ export function showToast(message, type = "info", detail = "", options = {}) {
   const normalizedType = normalizeType(type);
   // Samme melding to ganger på én gang er støy, ikke informasjon (#1046: modulskallet speiler
   // samtaleutfall som toast når samtaleruta er skjult, og noen flyter toaster alt selv).
-  for (const el of region.querySelectorAll(".toast__message")) {
-    if (el.textContent === String(message)) return;
+  // 2.225.0 (QA-porten): «samme melding» er hovedteksten OG detaljen. Bare hovedteksten sammenlignet lot en advarsel som sto
+  // («Seksjon eksportert.» + bildene som manglet) sluke den neste eksportens advarsel, så feil filnavn ble stående.
+  for (const el of region.querySelectorAll(".toast")) {
+    const sameMessage = el.querySelector(".toast__message")?.textContent === String(message);
+    const sameDetail = (el.querySelector(".toast__detail")?.textContent ?? "") === String(detail ?? "");
+    if (sameMessage && sameDetail) return;
   }
 
   const toast = document.createElement("section");

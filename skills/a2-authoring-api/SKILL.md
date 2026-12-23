@@ -1,7 +1,7 @@
 ---
 name: a2-authoring-api
 description: >
-  v2.224.1 – Builds draft courses, learning sections and test modules for A-2 læringsplattform (the A-2 learning
+  v2.225.0 – Builds draft courses, learning sections and test modules for A-2 læringsplattform (the A-2 learning
   platform) from source material, stepwise with approval gates. Use when the user wants a course,
   section, module or test made for the platform — from a PowerPoint presentation (.pptx, slides,
   lysark, presentasjon), from documents, notes or a transcript, from web sources, or from their own
@@ -25,7 +25,7 @@ assessment) and **modules** (tests: multiple choice, free text, or both).
 
 ## Version
 
-This is **a2-authoring-api v2.224.1**. The number is set from the platform's release; never edit it by hand.
+This is **a2-authoring-api v2.225.0**. The number is set from the platform's release; never edit it by hand.
 
 - Asked which version you are, answer with this number. You need no script, file or GitHub access for that.
 - Use the scripts that came with this skill (`scripts/`). If you have to fetch a script from somewhere else

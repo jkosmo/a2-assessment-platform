@@ -907,6 +907,25 @@ Course export/import now transport a section's figures/images (`SectionAsset`), 
 - **Export** inlines each `SectionAsset` blob (and every #657 localized SVG variant) as base64. Enforced caps: **5 MB per asset** and a **25 MB total-decoded-asset budget per envelope** — export fails `400 validation_error` if the total is exceeded (a figure is never silently dropped).
 - **Import** decodes each asset, enforces the **mime allowlist** (`image/svg+xml`, `image/png`, `image/jpeg`, `image/gif`, `image/webp`) and the 5 MB per-asset cap, **re-sanitises SVG** (base + variants; scripts/handlers/`foreignObject`/`<a>` stripped — defence in depth), stores it to a fresh blob under the new section, creates the `SectionAsset` row (preserving `sourceLocale`/localized variants), then **rewrites the section's active `bodyMarkdown`** so every `asset:<sourceId>` points at the new asset id. A failing asset surfaces a clear `400` naming the section/asset (no silent skip). Ordering is create-section → create-assets → re-save markdown with remapped refs, so the persisted active version never references source ids. See `doc/design/COURSE_FIGURES_AND_ASSETS.md` (Layer A). Skill figure *design* (Layer B) is a later phase.
 
+**A picture that is missing from storage does not stop the export (2.225.0).** Before, one `SectionAsset` row whose file was gone
+made the whole export answer `500` — for the course, for the section, for «Dupliser» on a section, and for a course file imported
+back into its course (the import builds a fresh package to compare with). Now the file is made without what is missing, and each
+section payload says what it left out:
+
+```json
+"missingAssets": [{ "sourceId": "<SectionAsset id>", "filename": "flyt.svg", "whole": true }]
+```
+
+`whole: true` — the original is gone and the picture is not in `assets[]`. `whole: false` — the picture is there, without a
+translated variant or another layout that was gone. The field is absent when nothing was missing. The text still refers to the
+picture (`asset:<sourceId>`), as at the source, where it was just as broken. **Import does not read the field.** Imported into the
+same section the reference still points at the existing row; imported as something new it stays as it was. Only «not found»
+is tolerated (`404` with error code `BlobNotFound` from blob storage, a missing file in the local folder): no access, a network
+error, a missing container and anything else still fail the export, so an outage or a wrong setup cannot produce a file that
+silently lacks every picture. The clients show the file names in a warning (`public/static/export-missing-assets.js`): with
+«Eksportert»/«Kopi opprettet» when the file is made, and with the import receipt when a file that carries `missingAssets` is
+imported (course import, section import, «Erstatt fra fil»).
+
 #### Envelope scopes (#433, #512, #916)
 
 `a2-content-export/v1` carries exactly one payload, named by `scope`:

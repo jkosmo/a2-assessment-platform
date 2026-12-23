@@ -29,6 +29,7 @@ import { createListPage } from "/static/list-page.js";
 import { setHidden } from "/static/dom-visibility.js";
 import { confirmSectionArchive, confirmSectionDelete } from "/static/module-lifecycle-dialogs.js";
 import { duplicateSectionCopy } from "/static/content-duplicate.js";
+import { missingAssetsNotice } from "/static/export-missing-assets.js";
 import {
   lagretTittelkart,
   manglendeSpraak,
@@ -738,7 +739,10 @@ async function downloadSectionPackage(sectionId) {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    showToast(L("exported"));
+    // 2.225.0: bilder som ikke fantes i bildelageret, er utelatt fra fila. Forfatteren får vite hvilke.
+    const missing = missingAssetsNotice(envelope, tf);
+    if (missing) showToast(L("exported"), "warning", missing);
+    else showToast(L("exported"));
   } catch (err) {
     apiErrorToast(err);
   }
@@ -844,7 +848,10 @@ async function replaceSectionFromFile(input) {
       method: "POST",
       body: JSON.stringify({ payload, mode: "replaceExisting", targetId }),
     }));
-    showToast(L("replaced"));
+    // 2.225.0: fila kan mangle bilder som ikke fantes i bildelageret da den ble laget. Den som importerer, får vite hvilke.
+    const missingInFile = missingAssetsNotice(payload, tf, "import");
+    if (missingInFile) showToast(L("replaced"), "warning", missingInFile);
+    else showToast(L("replaced"));
     // Hent redigeringen på nytt, ellers står forfatteren igjen med det gamle innholdet på skjermen
     // og tror ingenting skjedde.
     if (stillHere()) await renderEditorView(targetId);
@@ -908,7 +915,10 @@ async function importSectionPackage(input) {
       body: JSON.stringify({ payload, mode: "createNew" }),
     }), { detail: t("adminContent.work.detail") });
     if (!result?.sectionId) throw new Error("Import-respons mangler sectionId.");
-    showToast(L("imported"));
+    // 2.225.0: som «Erstatt fra fil» over.
+    const missingInFile = missingAssetsNotice(payload, tf, "import");
+    if (missingInFile) showToast(L("imported"), "warning", missingInFile);
+    else showToast(L("imported"));
     goTo("editor", result.sectionId);
   } catch (error) {
     // #937: `error.message` fra apiFetch er `"<status>: <hele JSON-kroppen>"` — for en
@@ -940,8 +950,11 @@ async function importSectionPackage(input) {
 async function duplicateSection(sectionId, btn, { openCopy = false } = {}) {
   if (btn) btn.disabled = true;
   try {
-    const copyId = await duplicateSectionCopy({ sectionId, apiFetch, getHeaders, t });
-    showToast(L("duplicated"));
+    // 2.225.0: kopien lages av eksportpakka, så bilder som ikke fantes i bildelageret, er ikke med i den heller.
+    let missing = null;
+    const copyId = await duplicateSectionCopy({ sectionId, apiFetch, getHeaders, t, onEnvelope: (envelope) => { missing = missingAssetsNotice(envelope, tf); } });
+    if (missing) showToast(L("duplicated"), "warning", missing);
+    else showToast(L("duplicated"));
     if (openCopy) goTo("editor", copyId, { returnTo: null });
     else await renderListView();
   } catch (err) {

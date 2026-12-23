@@ -435,7 +435,8 @@ export async function buildSectionExportPayload(
     throw new Error("Section has no versions to export.");
   }
 
-  const { assets, totalBytes } = await loadSectionAssetsForExport(sectionId);
+  // 2.225.0: bilder som ikke finnes i lageret, utelates og føres i `missingAssets` (se `loadSectionAssetsForExport`).
+  const { assets, totalBytes, missing } = await loadSectionAssetsForExport(sectionId);
   if (assetBudget) {
     assetBudget.total += totalBytes;
     if (assetBudget.total > MAX_EXPORT_ASSET_TOTAL_BYTES) {
@@ -480,6 +481,7 @@ export async function buildSectionExportPayload(
     ...versionPayload(sourceVersion),
     ...(publishedVersion ? { publishedVersion: publishedVersion as never } : {}),
     ...(assets.length > 0 ? { assets: assets as never } : {}),
+    ...(missing.length > 0 ? { missingAssets: missing } : {}),
   };
 }
 

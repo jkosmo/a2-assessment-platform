@@ -2291,3 +2291,26 @@ alltid den levende; regelen blir virksom i 5b.
 **Fortsatt felles for alle kurs:** om seksjonen er tilgjengelig (`sectionAvailableWhere`), og tilgangen til bildene.
 
 **Vakt:** `test/section-version-guard.test.js`.
+
+## 43. Eksportpakka og bildene i lageret — et bilde som mangler, stopper ingenting (2.225.0)
+
+Seksjonens bilder leses fra lageret ETT sted, `loadSectionAssetsForExport` (`assetCommands.ts`), kalt av
+`buildSectionExportPayload` (`adminContentQueries.ts`). En fil som ikke finnes i lageret, utelates og føres i `missingAssets`
+på seksjonen. Bare «finnes ikke» tåles (`getAssetIfExists`, `assetStorage.ts`): et brudd i lageret stopper fortsatt.
+
+| Flate som bygger på pakka | Hvor | Test |
+|---|---|---|
+| Kurseksporten (lista og kursets hode) | `GET /courses/:id/export-package` → `downloadCoursePackage` (`admin-content-courses.js`) | `m2-export-missing-assets-2225`, `e2e/export-missing-images-2225` |
+| Seksjonseksporten (lista og redigereren) | `GET /sections/:id/export-package` → `downloadSectionPackage` (`admin-content-sections.js`) | samme |
+| «Dupliser» for en seksjon | samme rute + `POST /sections/import` → `duplicateSectionCopy` (`content-duplicate.js`, `onEnvelope`) | samme |
+| Importen av en kursfil tilbake i kurset («uendret?») | `contentImportService.ts` lager en fersk pakke for å sammenligne | `m2-export-missing-assets-2225` |
+| Kursimporten (nytt kurs og «Oppdater dette kurset») | `handleImportCoursePackageFile` (`admin-content-courses.js`): den som importerer, får navnene i samme melding | `e2e/export-missing-images-2225` |
+| Seksjonsimporten og «Erstatt fra fil» | `importSectionPackage`, `replaceSectionFromFile` (`admin-content-sections.js`) | samme |
+| Meldingen til forfatteren | `missingAssetsNotice(envelope, tf, kind)` (`export-missing-assets.js`), nøklene `adminContent.export.missingImages…` og `adminContent.import.missingImages…` | `e2e/export-missing-images-2225` |
+
+**Når en ny flate lager eller tar imot en pakke:** vis `missingAssetsNotice(envelope, tf, "export" | "import")` sammen med
+flatens egen «ferdig»-melding. To varsler med samme hovedtekst og ulik detalj vises begge (`toast.js` sammenligner begge deler).
+**Når en ny lesing av bildelageret skal tåle at fila mangler:** bruk `getAssetIfExists`, ikke `try/catch` rundt `getAsset`.
+
+**Ikke dekket:** skillets «juster kurs» (`package-assets.mjs` `checkAssets`) melder fortsatt «the text shows asset:…, and the
+section has no such picture» for en seksjon der fila mangler et bilde. Kjent mangel, se `doc/VERSIONS.md` 2.225.0.

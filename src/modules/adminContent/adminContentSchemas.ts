@@ -754,12 +754,21 @@ export const sectionPublishedVersionSchema = z.object({
   bodyMarkdown: localizedTextPatchSchema,
   audit: exportAuditSchema.optional(),
 });
+// 2.225.0: bilder seksjonen har en rad for, men som ikke fantes i lageret da fila ble laget. En OPPLYSNING til den som leser
+// fila (forfatteren, skillet): `whole` betyr at hele bildet er utelatt, ellers mangler bare en oversatt utgave eller et annet
+// oppsett. Importen leser den ikke: teksten viser fortsatt til bildet (`asset:<sourceId>`), som ved kilden.
+export const sectionMissingAssetSchema = z.object({
+  sourceId: z.string().min(1),
+  filename: z.string(),
+  whole: z.boolean(),
+});
 export const sectionExportPayloadSchema = z.object({
   title: localizedTextPatchSchema,
   bodyMarkdown: localizedTextPatchSchema,
   audit: exportAuditSchema.optional(),
   publishedVersion: sectionPublishedVersionSchema.optional(),
   assets: z.array(sectionAssetExportSchema).optional(),
+  missingAssets: z.array(sectionMissingAssetSchema).optional(),
 });
 
 // Course export inlines each module's full payload so the file is

@@ -185,6 +185,13 @@ Kurs-eksport (**«Eksporter»** på et kurs) tar med seksjonene og rekkefølgen 
 **«Importer kurs-pakke»** gjenskaper dem i målmiljøet. (Eldre pakker uten seksjoner importeres
 fortsatt.)
 
+**Mangler et bilde i bildelageret, lages fila likevel (2.225.0).** Du får da en advarsel sammen med «eksportert», med navnet
+på bildene som ikke er med, for eksempel «2 bilder manglet helt eller delvis i bildelageret og er utelatt: flyt.svg,
+diagram.png». Teksten viser fortsatt til bildet, og deltakerne ser det like lite som før eksporten. Last opp bildet på nytt
+i seksjonen hvis du har det. Det samme gjelder «Dupliser» på en seksjon: kopien lages uten bildet, og du får samme advarsel.
+Den som senere importerer en slik fil, får også beskjed: «Fila mangler 2 bilder som ikke fantes i bildelageret da fila ble
+laget: …». Importen går gjennom; bildene må lastes opp på nytt i seksjonen.
+
 **En enkelt seksjon kan også reise alene (#916).** På **Seksjoner**-lista:
 
 - **«Eksporter»** på en rad laster ned seksjonen som en JSON-pakke — tittel, innhold på alle

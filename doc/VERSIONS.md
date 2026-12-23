@@ -2,6 +2,66 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.225.0 - 2026-12-23
+
+**Et bilde som mangler i bildelageret, stopper ikke lenger eksporten.** Bestilt av produkteier 23.12.2026, etter funnet under
+2.224.1: på stage kunne 8 av 16 kurs ikke eksporteres, fordi kursene var kopiert fra prod og bildene bare fantes i prod.
+
+- **Før:** lesingen av ETT bilde som ikke fantes, kastet. Hele kurset kunne ikke eksporteres, og forfatteren fikk «Noe gikk
+  galt på serveren». Det samme gjaldt alt som bygger på eksportpakka: seksjonseksporten, «Dupliser» på en seksjon, og importen
+  av en kursfil tilbake i kurset (den lager en fersk pakke for å se om fila er endret).
+- **Nå:** fila lages uten det som mangler, og hver seksjon i fila sier hva som er utelatt (`missingAssets`: bildets id,
+  filnavn, og om hele bildet eller bare en oversatt utgave eller et annet oppsett mangler). Forfatteren får en advarsel sammen
+  med «eksportert» eller «Kopi opprettet», med filnavnene (de fem første, så «…»), på tre språk.
+- **Teksten viser fortsatt til bildet**, som ved kilden. Bildet var like borte for deltakerne før eksporten. Importen leser
+  ikke `missingAssets`: tilbake i samme seksjon peker henvisningen fortsatt på bilderaden som står der; som noe nytt står den
+  som den var.
+- **Bare «fila finnes ikke» tåles** (`getAssetIfExists`: 404 med feilkoden `BlobNotFound` fra bildelageret, eller en fil som
+  mangler i den lokale mappa). Ingen tilgang, nettfeil, en beholder som mangler, og alt annet stopper fortsatt eksporten.
+  Ellers ville et kort brudd gitt en fil som stille mangler alle bildene, og en import tilbake ville sett ut som om
+  forfatteren hadde fjernet dem.
+- **Den som importerer fila, får også vite det.** Kursimporten (nytt kurs og «Oppdater dette kurset»), seksjonsimporten og
+  «Erstatt fra fil» sier «Fila mangler N bilder som ikke fantes i bildelageret da fila ble laget: …».
+- **To varsler med samme hovedtekst og ulik detalj vises begge** (`toast.js`). Før ble det andre slukt.
+- **Tjeneren logger** hver fil som manglet (`[asset-export] section …, asset …: file not in storage`).
+
+**Kontroller:** integrasjon gjennom rutene (`test/m2-export-missing-assets-2225.test.ts`, 6: kontroll uten mangler,
+kurseksport, seksjonseksport og kopi, import som nytt kurs, import tilbake i kurset, og kontroll for en annen lagerfeil),
+enhetstest for Azure-grenen med SDK-en byttet ut (`test/unit/asset-storage-missing-2225.test.ts`, 10), nettlesertest for
+meldingene ved eksport, «Dupliser» og import (`test/e2e/export-missing-images-2225.spec.ts`, 15). Hver del av rettingen
+tatt bort etter tur: 21 av 21 fanget. Én overlevde første gang (en bar seksjon uten pakke rundt, #937): testen importerte
+bare hele pakker. Nå importeres alle tre formene.
+
+**QA-porten, runde 1: NO-GO, tre funn, alle i denne endringen.**
+1. *En beholder som mangler i Azure, svarer også 404* og ble lest som «bildet mangler». Rettet: bare feilkoden `BlobNotFound`
+   tåles (hviteliste).
+2. *Et varsel som sto, slukte det neste* (samme hovedtekst), så feil filnavn ble stående. Rettet i `toast.js`.
+3. *Importen sa ingenting om bilder fila mangler.* Rettet: den som importerer, får filnavnene. **Ikke rettet, ført som kjent
+   mangel:** et publisert kurs importert som nytt kurs, publiseres fortsatt selv om fila mangler bilder (se under).
+
+**QA-porten, runde 2: GO.** Ett funn, ført som kjent mangel under (bildegrensen teller en fil som ikke blir med).
+
+**Rotårsak — hvorfor slapp de tre gjennom før porten?** (1) Jeg skrev «404 = finnes ikke» etter HTTP-koden, uten å slå opp
+hva lageret ellers svarer 404 på. SDK-en selv skiller på feilkoden (`deleteIfExists`); oppslaget tok et minutt da porten ba om
+det (pre-flight punkt 3: hviteliste for det som er tillatt). (2) Jeg leste ikke `showToast` før jeg kalte den med en ny
+kombinasjon (samme tekst, ulik detalj, varsel som blir stående) — pre-flight punkt 1. (3) Jeg telte flatene som LAGER en pakke
+og ikke dem som TAR IMOT den (pre-flight punkt 2: hvem leser det jeg skriver). Ingen ny rutine: alle tre er oppslag som
+allerede står i sjekklista, og ingen av dem ble kjørt for denne endringen.
+
+**Kjente mangler:**
+- **Et publisert kurs importert som nytt kurs publiseres fortsatt selv om fila mangler bilder** (QA-porten runde 1). Importøren
+  får advarselen med filnavnene, men kurset holdes ikke tilbake. Bildet var like borte for deltakerne ved kilden. Å holde
+  kurset tilbake er en ny regel på tjeneren, ikke bestilt.
+- **Bildegrensen på 25 MB kan telle en fil som ikke blir med** (QA-porten runde 2): mangler et oppsett sin egen grunnfil mens
+  en oversatt utgave av det oppsettet finnes, utelates oppsettet, men utgaven telles. Et kurs tett under grensen kan da avvises
+  med `export_asset_cap_exceeded`. Krever både et delvis borte oppsett og et kurs nær grensen.
+- **Skillets «juster kurs»** (`package-assets.mjs`, `checkAssets`) melder «the text shows asset:…, and the section has no such
+  picture» for en seksjon der fila mangler et bilde, og stopper der til henvisningen er tatt ut av teksten. Før 2.225.0 kom
+  skillet ikke så langt (eksporten feilet). Ikke rettet: krever ny skill-zip, og i prod er det ikke kjent at noe bilde mangler.
+- **«Dupliser» på en seksjon med et manglende bilde:** kopiens tekst viser til originalens bilderad. Bildet er borte begge
+  steder; lastes det opp på nytt i originalen, får kopien det ikke.
+- **Ingen egen melding når lageret er nede:** forfatteren får fortsatt «Noe gikk galt på serveren».
+
 ## 2.224.1 - 2026-12-23
 
 **«Eksporter» og fanebytte merket kurset som ulagret.** Meldt av produkteier 23.12.2026: i et åpnet kurs slo «Eksporter» på

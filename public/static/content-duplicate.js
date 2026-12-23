@@ -39,11 +39,16 @@ export async function duplicateModuleCopy({ moduleId, moduleVersionId = null, ap
   return importResult.moduleId;
 }
 
-/** @returns {Promise<string>} id-en til kopien */
-export async function duplicateSectionCopy({ sectionId, apiFetch, getHeaders, t }) {
+/**
+ * `onEnvelope` (2.225.0): får eksportpakka kopien lages av, før importen. Sida leser derfra hvilke bilder som manglet i
+ * bildelageret (`missingAssetsNotice`), og sier det sammen med «Kopi opprettet».
+ * @returns {Promise<string>} id-en til kopien
+ */
+export async function duplicateSectionCopy({ sectionId, apiFetch, getHeaders, t, onEnvelope = null }) {
   const body = await apiFetch(`/api/admin/content/sections/${encodeURIComponent(sectionId)}/export-package`, getHeaders);
   const envelope = body?.envelope ?? null;
   if (!envelope?.section) throw new Error("Eksport returnerte tom envelope.");
+  onEnvelope?.(envelope);
   envelope.section.title = withCopySuffix(envelope.section.title);
   const result = await runWithWorkDialog(t("adminContent.work.copying"), () => apiFetch("/api/admin/content/sections/import", getHeaders, {
     method: "POST",
