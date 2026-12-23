@@ -29,7 +29,17 @@ bruk» ligger i det lagrede utkastet, så skjemaet åpner uten endringer; den fa
 **QA-porten:** GO, to kjente mangler, begge tatt: testen trykker nå «Eksporter» i kursets hode og venter på fila, og
 `doc/FEATURE_SURFACE_MAP.md` sier at en ny handling som endrer lista, skal kalle `courseItemsChanged`.
 
-**Ikke prøvd:** at vinduet faktisk mister fokus under en nedlasting. En hodeløs nettleser gjør ikke det, så testen sender
+**Målt på stage hjemme 23.12.2026** (`test/stage/release-2-224-1-eksport-ulagret.spec.ts`, et ekte kurs med 16 elementer, som
+administrator, skriver ingenting): «Eksporter» laster ned fila, tilbake til fanen med begge hendelsene, kurset står som «Alt
+lagret»; kontroll: en flytting merker kurset. Samme test mot 2.224.0 (stage rullet kort tilbake) ble rød på «Ulagrede
+endringer» etter `focus`, og ikke etter selve eksporten. Det bekrefter årsaken.
+
+**Funnet underveis, ikke rettet:** på stage svarer eksporten 500 for 8 av 16 kurs. Kursene er kopiert fra prod, og bildene
+deres finnes bare i prod (`RestError` fra bildelageret i loggen). Det er stage-dataene, ikke en ny feil, og stage-testen velger
+et kurs som lar seg eksportere. Men det viser en mangel som også gjelder prod: mangler ett bilde i lageret, kan hele kurset
+ikke eksporteres, og forfatteren får bare «Noe gikk galt på serveren» uten å få vite hvilket bilde.
+
+**Ikke prøvd:** at vinduet faktisk mister fokus under en nedlasting. En hodeløs nettleser gjør ikke det, så testene sender
 hendelsene (`focus`, `visibilitychange`) selv etter at fila er lastet ned.
 
 ## 2.224.0 - 2026-12-22
