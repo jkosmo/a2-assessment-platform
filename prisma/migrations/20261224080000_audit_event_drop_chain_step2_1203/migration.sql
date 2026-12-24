@@ -1,0 +1,11 @@
+-- #1203, andre og siste steg: kolonnene for hash-kjeden i revisjonssporet fjernes.
+--
+-- Første steg (`…_audit_event_drop_chain_step1_1203`, 2.224.0) tok feltene ut av koden og lot kolonnene stå. Den versjonen
+-- kjører i prod på både web og worker (2.224.1 fra 24.12.2026), så ingen kjørende kode leser eller skriver kolonnene lenger
+-- (regelen fra #963 og #1005: en kolonne fjernes først i en senere utrulling enn den der koden sluttet å røre den).
+--
+-- ⚠️ Etter dette steget kan vi bare gå tilbake til kode fra 2.224.0 eller nyere. Eldre kode skriver begge kolonnene og
+-- feiler på hver hendelse i sporet.
+--
+-- `chainSeq` blir stående: den gir fast rekkefølge når to hendelser har samme klokkeslett.
+ALTER TABLE "AuditEvent" DROP COLUMN IF EXISTS "prevHash", DROP COLUMN IF EXISTS "payloadHash";

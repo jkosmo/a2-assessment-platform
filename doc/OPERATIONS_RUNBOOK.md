@@ -97,6 +97,10 @@ Do not assume that re-deploying an older commit will reverse:
 - destructive data writes
 - operator/admin changes already committed to the database
 
+**Rollback floor: 2.224.0.** From 2.226.0 (#1203, the audit table lost the columns `prevHash` and `payloadHash`) an environment
+can only be redeployed with code from 2.224.0 or newer. Older code writes both columns and fails on every audit event. See
+"Audit Trail Maintenance".
+
 ### Production rollback decision guide
 
 Use the simplest safe option that matches the failure mode.
@@ -300,11 +304,11 @@ queued every transaction that logged anything (decision in `doc/DECISIONS.md`). 
 
 - `chainSeq` remains and gives a stable order when two events share a timestamp. **Sorting only:** without the lock a row with
   a lower number can become visible after a row with a higher one, so never use it as a "read up to here" cursor.
-- The columns `prevHash` and `payloadHash` stay in the database until the follow-up release drops them. Nothing reads them;
-  new rows get an empty string in `payloadHash`.
-- **Between the two releases the Prisma schema has fewer fields than the table.** Do not run `prisma migrate dev` against a
-  shared database, and run maintenance scripts that write audit events (`maint:scrub-audit-pii`,
-  `assign-owner-to-unowned-content`) from a checkout of the version the environment runs.
+- **2.226.0 dropped the columns `prevHash` and `payloadHash`** (the second of the two releases; 2.224.0 took them out of the
+  code and left them in the table). **Rollback floor:** an environment that has run this migration can only go back to code
+  from 2.224.0 or newer. Older code writes both columns and fails on every audit event.
+- Run maintenance scripts that write audit events (`maint:scrub-audit-pii`, `assign-owner-to-unowned-content`) from a checkout
+  of the version the environment runs: a checkout older than 2.224.0 fails against a database that has the migration.
 
 **Historical PII scrub (#806)** — one-time, removes email/name left in old audit metadata (idempotent;
 0 = nothing to clean). It touches only the rows that carried the field:

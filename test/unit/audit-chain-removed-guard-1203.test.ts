@@ -5,9 +5,9 @@ import { describe, expect, it } from "vitest";
 // #1203: hash-kjeden og den felles låsen i revisjonssporet er fjernet. Vakta holder dem ute:
 //
 //   1. Ingen kode i `src` eller `scripts` nevner kjeden eller låsen (akseptansekriteriet i saken).
-//   2. Modellen `AuditEvent` i Prisma-skjemaet har ikke feltene for kjeden. Det er FORUTSETNINGEN for neste utrulling: kolonnene
-//      fjernes da, og Prisma henter alle felt i modellen når en spørring ikke velger felt. Et felt som står igjen, går gjennom
-//      alle andre tester og feiler først i prod, i minuttene mens kolonnene forsvinner.
+//   2. Modellen `AuditEvent` i Prisma-skjemaet har ikke feltene for kjeden. Kolonnene er fjernet fra databasen (skive 2,
+//      2.226.0), og Prisma henter alle felt i modellen når en spørring ikke velger felt: et felt som kom inn igjen i modellen
+//      uten en migrering, ville feilet på hver lesing av sporet.
 //   3. `recordAuditEvent` tar ingen rådgivende lås.
 
 const ROOT = process.cwd();

@@ -16,7 +16,8 @@ import { recordFixturePass } from "./support/modulePassFixture.js";
 //   2. Et vedtak og en ny diskusjonstråd blir ferdige mens en innholdsendring som har logget, står åpen (kjent mangel 35).
 //   3. Hendelsen skrives i kallerens transaksjon: rulles endringen tilbake, finnes den ikke.
 //   4. Klokkeslettet settes av appen, og `chainSeq` avgjør rekkefølgen når klokkeslettet er likt.
-//   5. Utrullingen: gammel kode kan skrive og lese mens ny kode kjører.
+//   5. Skive 2: kolonnene for kjeden er fjernet; koden skriver og leser som før, og en skriving slik kode fra før 2.224.0
+//      gjorde den, feiler (derfor kan vi bare gå tilbake til 2.224.0 eller nyere).
 //   6. En tråd som opprettes mens kursets elementer skrives på nytt, mister ikke elementet sitt.
 // Låsene holdes av testen selv, og forespørsler startes UTENFOR callbacken (ellers arver de transaksjonens kontekst).
 
@@ -294,44 +295,36 @@ describe("#1203: hendelsen følger endringen", () => {
   });
 });
 
-describe("#1203: utrullingen, mens gammel og ny kode kjører samtidig", () => {
-  // ⚠️ Gjelder til kolonnene fjernes i neste utrulling (skive 2 i planen). Da skrives disse testene om.
-  it("payloadHash er fortsatt påkrevd og har tom streng som standard; prevHash finnes", async () => {
-    const columns = await prisma.$queryRaw<Array<{ column_name: string; is_nullable: string; column_default: string | null }>>`
-      SELECT column_name, is_nullable, column_default FROM information_schema.columns
-      WHERE table_schema = current_schema() AND table_name = 'AuditEvent' AND column_name IN ('payloadHash', 'prevHash')
+describe("#1203 skive 2: kolonnene for hash-kjeden er fjernet", () => {
+  // Skive 1 (2.224.0) lot kolonnene stå, med tom streng som standard, så kode fra før 2.224.0 kunne skrive under utrullingen.
+  // Testene for det er skrevet om her: kolonnene finnes ikke lenger (migreringen `…_audit_event_drop_chain_step2_1203`).
+  it("tabellen har verken prevHash eller payloadHash; chainSeq står", async () => {
+    const columns = await prisma.$queryRaw<Array<{ column_name: string }>>`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'AuditEvent' AND column_name IN ('payloadHash', 'prevHash', 'chainSeq')
       ORDER BY column_name`;
-    expect(columns.map((c) => c.column_name)).toEqual(["payloadHash", "prevHash"]);
-    const payloadHash = columns[0]!;
-    expect(payloadHash.is_nullable).toBe("NO");
-    expect(payloadHash.column_default).toMatch(/^''(::text)?$/);
+    expect(columns.map((c) => c.column_name)).toEqual(["chainSeq"]);
   });
 
-  it("en rad skrevet av ny kode har tom streng, aldri NULL: gammel kode leser den som et påkrevd felt", async () => {
-    await recordAuditEvent(event("ny-kode"));
-    const rows = await prisma.$queryRaw<Array<{ payloadHash: string | null; prevHash: string | null }>>`
-      SELECT "payloadHash", "prevHash" FROM "AuditEvent" WHERE "entityId" = ${`${TAG}-ny-kode`}`;
-    expect(rows).toEqual([{ payloadHash: "", prevHash: null }]);
-    const nulls = await prisma.$queryRaw<Array<{ n: bigint }>>`SELECT count(*)::bigint AS n FROM "AuditEvent" WHERE "payloadHash" IS NULL`;
-    expect(Number(nulls[0]!.n)).toBe(0);
+  it("koden skriver og leser en hendelse som før, med et nytt løpenummer", async () => {
+    await recordAuditEvent(event("uten-kolonner-1"));
+    await recordAuditEvent(event("uten-kolonner-2"));
+    const rows = await prisma.auditEvent.findMany({ where: { entityId: { in: [`${TAG}-uten-kolonner-1`, `${TAG}-uten-kolonner-2`] } }, orderBy: { chainSeq: "asc" } });
+    expect(rows.map((r) => r.entityId)).toEqual([`${TAG}-uten-kolonner-1`, `${TAG}-uten-kolonner-2`]);
+    expect(rows[1]!.chainSeq > rows[0]!.chainSeq).toBe(true);
+    expect(Object.keys(rows[0]!)).not.toContain("payloadHash");
+    expect(Object.keys(rows[0]!)).not.toContain("prevHash");
   });
 
-  it("gammel kode kan fortsatt skrive: lås, les siste rad, sett inn med begge kolonnene", async () => {
+  // Dette er grunnen til at vi etter skive 2 bare kan gå tilbake til 2.224.0 eller nyere, og til at skive 2 ventet til
+  // 2.224.x kjørte i prod på både web og worker.
+  it("KONTROLL: slik kode fra før 2.224.0 skrev (med begge kolonnene), feiler nå", async () => {
     const id = `${TAG}-gammel-kode`;
-    await runInTransaction(async (tx) => {
-      // Slik 2.223.0 gjør det (`appendToAuditChain`): låsen, siste rads hash, og en rad med `prevHash` og `payloadHash`.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(8040804::bigint)`;
-      const head = await tx.$queryRaw<Array<{ payloadHash: string }>>`SELECT "payloadHash" FROM "AuditEvent" ORDER BY "chainSeq" DESC LIMIT 1`;
-      expect(typeof head[0]?.payloadHash).toBe("string");
-      await tx.$executeRaw`
-        INSERT INTO "AuditEvent" ("id", "entityType", "entityId", "action", "actorId", "timestamp", "metadataJson", "submissionId", "prevHash", "payloadHash")
-        VALUES (${id}, 'test', ${id}, 'test_old_code', NULL, now(), '{}', NULL, ${head[0]!.payloadHash}, 'abc123')`;
-    });
-    // Ny kode leser raden som alle andre, uten å kjenne de to kolonnene.
-    const read = await prisma.auditEvent.findUniqueOrThrow({ where: { id } });
-    expect(read.action).toBe("test_old_code");
-    expect(Object.keys(read)).not.toContain("payloadHash");
-    expect(Object.keys(read)).not.toContain("prevHash");
+    const write = prisma.$executeRaw`
+      INSERT INTO "AuditEvent" ("id", "entityType", "entityId", "action", "actorId", "timestamp", "metadataJson", "submissionId", "prevHash", "payloadHash")
+      VALUES (${id}, 'test', ${id}, 'test_old_code', NULL, now(), '{}', NULL, NULL, 'abc123')`;
+    await expect(write).rejects.toThrow(/prevHash|payloadHash|42703/);
+    expect(await prisma.auditEvent.count({ where: { id } })).toBe(0);
   });
 });
 

@@ -2,6 +2,36 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.226.0 - 2026-12-24
+
+**#1203 skive 2: kolonnene for hash-kjeden i revisjonssporet er fjernet.** Siste del av #1203. Plan: `doc/design/PLAN_1203.md`.
+
+- **Migreringen** `20261224080000_audit_event_drop_chain_step2_1203` fjerner `prevHash` og `payloadHash` fra `AuditEvent`.
+  `chainSeq` står: den gir fast rekkefølge når to hendelser har samme klokkeslett.
+- **Ingen kodeendring.** Koden sluttet å lese og skrive kolonnene i 2.224.0, som kjører i prod på både web og worker fra
+  24.12.2026 kl. 07:39 (2.224.1). Det var vilkåret for dette steget.
+- **Tilbake:** et miljø som har kjørt migreringen, kan bare gå tilbake til 2.224.0 eller nyere. Eldre kode skriver begge
+  kolonnene og feiler på hver hendelse i sporet (`doc/OPERATIONS_RUNBOOK.md`, «Audit Trail Maintenance»).
+- **Utrulling:** migreringen tar en kort lås på tabellen. Rull ut utenom arbeidstid og utenom en lang import. Gammel og ny kode
+  under utrullingen er begge fra 2.224.0 eller nyere, så rekkefølgen web og worker byttes i, spiller ingen rolle.
+- **⚠️ Ikke rull ut mens en kopi eller eksport av prod-databasen går** (`pg_dump`, for eksempel prod → stage-kopien).
+  Migreringen må ha tabellen alene og stiller seg i kø bak kopien, uten tidsgrense, og alt som skriver til sporet, stiller
+  seg bak migreringen. Varer det lenger enn oppstartsfristen i Azure (600 s), kan migreringen bli stående som feilet. La
+  kopien bli ferdig først.
+- **Ingen eksport av de to kolonnene tas først.** Verdiene har ingen bruk etter avgjørelsen i `doc/DECISIONS.md`.
+
+**Kontroller:** testene for utrullingen i `test/m2-audit-no-lock-1203.test.ts` er skrevet om (kolonnene finnes ikke; koden
+skriver og leser som før; kontroll: en skriving slik kode fra før 2.224.0 gjorde den, feiler nå). Integrasjon 1757/1757,
+enhet 3691/3691, DOM 108/108.
+
+**QA-porten (uavhengig Claude-agent; Codex leser ikke #1203): GO.** Ingenting i repoet leser eller skriver kolonnene, heller
+ikke i 2.224.0, 2.224.1 eller 2.225.0, som kjører under utrullingen. Ingen indeks, view eller trigger avhenger av dem.
+Funnene er tatt: advarselen om kopi av databasen over, tilbakerullingsgrensen flyttet til «Rollback boundary» i runbooken,
+og hodet i testfila rettet.
+
+**Ikke prøvd:** gammel kode (2.224.x/2.225.0) mot tabellen uten kolonnene. På stage hjemme byttes web og worker samtidig, så
+det hviler på lesingen av koden.
+
 ## 2.225.0 - 2026-12-23
 
 **Et bilde som mangler i bildelageret, stopper ikke lenger eksporten.** Bestilt av produkteier 23.12.2026, etter funnet under

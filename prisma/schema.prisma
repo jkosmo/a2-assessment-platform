@@ -719,9 +719,9 @@ model AuditEvent {
   // `chainSeq` gir fast rekkefølge når to hendelser har samme klokkeslett (millisekund). Den er BARE til sortering: uten lås
   // kan en rad med lavere nummer bli synlig etter en med høyere, så den kan ikke brukes til å huske hvor langt man har lest.
   //
-  // ⚠️ #1203: hash-kjeden fra #804 er fjernet. Feltene for den (to kolonner) er tatt ut av modellen HER, men kolonnene står i
-  // databasen til neste utrulling (migreringen `…_audit_event_drop_chain_step1_1203` forklarer hvorfor). Ikke legg dem inn
-  // igjen: koden som kjører når kolonnene fjernes, må ikke lese dem. `test/unit/audit-chain-removed-guard-1203.test.ts` vokter det.
+  // ⚠️ #1203: hash-kjeden fra #804 er fjernet, i to steg: feltene ut av koden (2.224.0), så kolonnene ut av databasen
+  // (migreringen `…_audit_event_drop_chain_step2_1203`). Ikke legg dem inn igjen uten en ny avgjørelse: se `doc/DECISIONS.md`,
+  // «Revisjonssporet har ingen hash-kjede». `test/unit/audit-chain-removed-guard-1203.test.ts` vokter det.
   chainSeq     BigInt   @unique @default(autoincrement())
   entityType   String
   entityId     String
