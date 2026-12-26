@@ -18,7 +18,14 @@ This document tracks release versions and what each version includes.
 - **Etter en prod-kopi til stage:** kjør `npm run stage-copy:neutralize-email` fra 2.228.0 eller nyere. Skriptet i 2.227.0 feiler mot
   en base uten tabellen.
 
-<!-- KONTROLL-2228 -->
+**Kontroller:** enhet 3682/3682, DOM 115/115, integrasjon 1751/1751, nettleser 1512/1512. Tre mutasjoner av migreringen (uten
+`DROP TABLE`, uten filteret på type, uten filteret på status) gir alle rød test. Testen er `test/m2-module-major-notice-drop-1204.test.ts`.
+
+**QA-porten (Codex): GO i første runde.** Ett funn, rettet: testen for at eierne ikke får e-post, så ikke lenger etter
+`module_major_notice`, fordi typen gikk ut av lista testen leste.
+
+**Sett underveis, ikke rettet:** `MCQResponse` har en indeks på `mcqAttemptId` i databasen som ikke står i Prisma-skjemaet. Den er
+overflødig (den unike indeksen dekker det samme) og ufarlig.
 
 ## 2.227.0 - 2026-12-26
 

@@ -210,7 +210,7 @@ describe("2.210.0 B: en ny hovedversjon gir merket hos kursene som ligger bak; #
     for (const courseId of [x, y, z, w]) expect(await shownOf(courseId, m.moduleId)).toBe(1);
 
     const events = await prisma.outboxEvent.findMany({
-      where: { type: { in: [...SENDS_TO_A_PERSON] }, OR: [m.moduleId, x, y, z, w].map((id) => ({ payloadJson: { contains: id } })) },
+      where: { type: { in: [...SENDS_TO_A_PERSON, "module_major_notice"] }, OR: [m.moduleId, x, y, z, w].map((id) => ({ payloadJson: { contains: id } })) },
       select: { type: true },
     });
     expect(events).toEqual([]);
