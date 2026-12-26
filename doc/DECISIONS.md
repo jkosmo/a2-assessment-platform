@@ -2858,7 +2858,7 @@ Produkteier 21.12.2026: merket i kursbyggeren er nok.
   (2026-12-20, #1140 etappe 5, punkt 3).
 - E-posten til deltakere med kursbevis når et KURS får hovedversjon (#934), er ikke berørt.
 
-**Sak:** #1204 · **Dato:** 2026-12-21 · **Status:** avgjort av produkteier. Tabellen fjernes i en egen utrulling etterpå.
+**Sak:** #1204 · **Dato:** 2026-12-21 · **Status:** avgjort av produkteier. Tabellen er fjernet i 2.228.0.
 
 ## Én begrunnelse per avgjørelse, og deltakeren ser den (#1206, 2026-12-21)
 

@@ -11,7 +11,7 @@ import { withRevision } from "./support/courseRevision.js";
 //      en fagansvarlig (`item_not_owned` i forhåndsvisningen, `422 course_publish_blocked_by_items` om noen sender likevel); en
 //      kollegas upubliserte seksjon publiseres ikke og stopper ikke (`staysHidden`). En administrator tar alt med, som før.
 //   B. En ny hovedversjon av en modul gir merket i kurslista (antall moduler kurset ligger bak på) og på modulraden i kursbyggeren.
-//      #1204: den gir ingen e-post til kurseierne og ingen rad, og forhåndsvisningen på modulsida lover ingen.
+//      #1204: den gir ingen e-post til kurseierne, og forhåndsvisningen på modulsida lover ingen.
 // Testene går gjennom rutene (supertest), som klienten. Arkivering og «tatt i bruk» settes direkte der det ikke er det som testes.
 
 const RUN = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
@@ -184,7 +184,7 @@ describe("2.210.0 A: «Publiser kurs» følger kursets «Publiser» for andres i
 });
 
 describe("2.210.0 B: en ny hovedversjon gir merket hos kursene som ligger bak; #1204: ingen e-post til eierne", () => {
-  it("modulsida: merket i kurslista og på modulraden, ingen rad i ModuleMajorNotice, ingen e-post i utboksen, og ikke noe tall på hvem som får beskjed", async () => {
+  it("modulsida: merket i kurslista og på modulraden, ingen e-post i utboksen, og ikke noe tall på hvem som får beskjed", async () => {
     const author = smo();
     const owner = smo();
     const third = smo();
@@ -209,7 +209,6 @@ describe("2.210.0 B: en ny hovedversjon gir merket hos kursene som ligger bak; #
     // Ingen kurs endret (vendingen): alle står fortsatt på 1.
     for (const courseId of [x, y, z, w]) expect(await shownOf(courseId, m.moduleId)).toBe(1);
 
-    expect(await prisma.moduleMajorNotice.count({ where: { moduleId: m.moduleId } })).toBe(0);
     const events = await prisma.outboxEvent.findMany({
       where: { type: { in: [...SENDS_TO_A_PERSON] }, OR: [m.moduleId, x, y, z, w].map((id) => ({ payloadJson: { contains: id } })) },
       select: { type: true },

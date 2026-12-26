@@ -58,10 +58,6 @@ export const OUTBOX_EVENT_TYPES = {
   // `course_completion_check` med `sectionId`: der ville `moduleId` vært udefinert og matchet alle publiserte kurs. En gammel worker
   // under utrullingen kjenner den ikke og gir opp etter fem forsøk; avstemmingen når «Mine kurs» åpnes, tar beviset da.
   sectionReadCompletionCheck: "section_read_completion_check",
-  // #1204: e-posten til kurseierne om en ny hovedversjon av en modul er fjernet, og ingenting legger inn typen lenger (den står
-  // ikke i `OutboxEnqueueInput`). Den er kjent her fordi en hendelse kan ligge i køen når versjonen rulles ut, og fordi en gammel
-  // worker kan legge inn en til mens begge kjører. Behandleren markerer den som levert uten å sende noe.
-  moduleMajorNotice: "module_major_notice",
 } as const;
 
 type AssessmentNotificationPayload = {
@@ -223,8 +219,6 @@ export const SENDS_TO_A_PERSON: ReadonlySet<string> = new Set<string>([
   OUTBOX_EVENT_TYPES.courseMajorVersionNotification,
   OUTBOX_EVENT_TYPES.courseAssignmentDigest,
   OUTBOX_EVENT_TYPES.weeklyDigest,
-  // #1204: sender ingenting her, men gjorde det i versjonen før. Stage-kopien stopper derfor fortsatt hendelser prod har i køen.
-  OUTBOX_EVENT_TYPES.moduleMajorNotice,
 ]);
 
 // Deliver one event by dispatching on its type. Both handlers are idempotent (completion checks whether
@@ -317,11 +311,6 @@ export async function deliverOutboxEvent(event: { type: string; payloadJson: str
     // Som #1142: behandleren eier radens tilstand, kaster ved en sikker feil og gir opp av seg selv ved en som kan ha gått.
     const lastAttempt = event.attempts !== undefined && event.maxAttempts !== undefined && event.attempts + 1 >= event.maxAttempts;
     await deliverWeeklyDigest(p.digestId, { lastAttempt });
-    return;
-  }
-  if (event.type === OUTBOX_EVENT_TYPES.moduleMajorNotice) {
-    // #1204: e-posten er fjernet. Uten denne grenen ville hendelsen feilet fem ganger som ukjent type. Grenen fjernes sammen med
-    // tabellen `ModuleMajorNotice`, i utrullingen etter.
     return;
   }
   throw new Error(`Unknown outbox event type: ${event.type}`);

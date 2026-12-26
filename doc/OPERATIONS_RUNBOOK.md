@@ -97,9 +97,12 @@ Do not assume that re-deploying an older commit will reverse:
 - destructive data writes
 - operator/admin changes already committed to the database
 
-**Rollback floor: 2.224.0.** From 2.226.0 (#1203, the audit table lost the columns `prevHash` and `payloadHash`) an environment
-can only be redeployed with code from 2.224.0 or newer. Older code writes both columns and fails on every audit event. See
-"Audit Trail Maintenance".
+**Rollback floor**, by the version the environment has run:
+
+| Has run | Can go back to | Why |
+|---|---|---|
+| 2.228.0 or newer | **2.227.0** or newer | #1204 dropped the table `ModuleMajorNotice`. Older code writes to it in the same transaction as a new major of a module that sits in someone else's course, so that publish fails, and its worker job fails every minute. |
+| 2.226.0 or 2.227.0 | **2.224.0** or newer | #1203 dropped the audit columns `prevHash` and `payloadHash`. Older code writes both and fails on every audit event. See "Audit Trail Maintenance". |
 
 ### Production rollback decision guide
 

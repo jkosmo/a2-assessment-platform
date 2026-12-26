@@ -679,8 +679,6 @@ export type StageCopyNeutralizeSummary = {
   weeklyDigestsPendingSkipped: number;
   /** #1139: `skipped`-rader laget for uka, for nåbare uten rad. */
   weeklyDigestsWeekSkipped: number;
-  /** #1204: ventende rader i `ModuleMajorNotice` som ble `skipped`. Fjernes sammen med tabellen, i utrulling 2. */
-  moduleMajorNoticesSkipped: number;
 };
 
 const COPIED_FROM_PROD = "copied_from_prod";
@@ -723,12 +721,6 @@ export async function neutralizeEmailStateAfterProdCopy(): Promise<StageCopyNeut
       });
       // #1139 (PLAN_1139 12.5): den ukentlige e-posten. Ventende rader → `skipped`, og `skipped` for uka for alle nåbare uten rad.
       const weekly = await neutralizeWeeklyDigestAfterProdCopy(tx, now);
-      // #1204: ingenting sender fra `ModuleMajorNotice` lenger, men tabellen står til utrulling 2. Rulles kopien tilbake til en
-      // versjon før 2.227.0, ville jobben der sendt det som ventet i prod.
-      const moduleMajorNotices = await tx.moduleMajorNotice.updateMany({
-        where: { status: { in: ["waiting", "queued", "sending"] } },
-        data: { status: "skipped", reason: COPIED_FROM_PROD },
-      });
       return {
         pendingToBaseline,
         settledNow,
@@ -737,7 +729,6 @@ export async function neutralizeEmailStateAfterProdCopy(): Promise<StageCopyNeut
         outboxEventsFailed: failed.count,
         weeklyDigestsPendingSkipped: weekly.pendingSkipped,
         weeklyDigestsWeekSkipped: weekly.weekSkipped,
-        moduleMajorNoticesSkipped: moduleMajorNotices.count,
       };
     },
     { timeout: 60_000 },

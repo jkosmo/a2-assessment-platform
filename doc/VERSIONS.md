@@ -2,6 +2,24 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.228.0 - 2026-12-26
+
+**#1204, utrulling 2: tabellen for e-posten til kurseierne er fjernet.** Siste del av #1204. Ingenting endres for brukerne.
+
+- **Migreringen** `20261226130000_module_major_notice_drop_1204` fjerner tabellen `ModuleMajorNotice`. Først merker den en eventuell
+  ventende hendelse `module_major_notice` i utboksen som levert, slik 2.227.0 gjorde, så køen ikke må sjekkes for hånd i prod.
+- **Koden:** hendelsestypen er ute av utboksen, og steget for tabellen er ute av `npm run stage-copy:neutralize-email`.
+- **Vilkåret er oppfylt:** 2.227.0 kjører i prod på både web og worker fra 26.12.2026 kl. 13:38. Verken web eller worker der leser
+  eller skriver tabellen, så rekkefølgen de byttes i, spiller ingen rolle.
+- **Tilbake:** et miljø som har kjørt migreringen, kan bare gå tilbake til 2.227.0 eller nyere (`doc/OPERATIONS_RUNBOOK.md`,
+  «Rollback boundary»). Tabellen inneholdt bare status for e-poster, og radene tas ikke vare på.
+- **⚠️ Utrulling:** migreringen tar en kort lås på `Course`, `Module` og `User`, fordi tabellen pekte på dem. Rull ut når det er lite
+  trafikk, og **ikke mens en kopi eller eksport av prod-databasen går** (se 2.226.0 for hvorfor).
+- **Etter en prod-kopi til stage:** kjør `npm run stage-copy:neutralize-email` fra 2.228.0 eller nyere. Skriptet i 2.227.0 feiler mot
+  en base uten tabellen.
+
+<!-- KONTROLL-2228 -->
+
 ## 2.227.0 - 2026-12-26
 
 To forenklinger, avgjort av produkteier 21.12.2026 og bygget parallelt i hver sin agent. Ingen migrering.
