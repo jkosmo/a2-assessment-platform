@@ -200,6 +200,12 @@ The same endpoints accept `sortOrder` (#1093): an integer 0–9999 places the co
 | `POST` | `/api/reviews/:reviewId/claim` | ADMINISTRATOR, REVIEWER |
 | `POST` | `/api/reviews/:reviewId/override` | ADMINISTRATOR, REVIEWER |
 
+### One reason per decision (#1206, 2.227.0)
+
+`POST /api/reviews/:reviewId/override` and `POST /api/appeals/:appealId/resolve` take `{ passFailTotal: boolean, decisionReason: string }`. `decisionReason` is at least 5 characters after trimming, and is shown to the participant on the results page and, for appeals, in the e-mail. The former `overrideReason` / `resolutionNote` are accepted and ignored.
+
+In responses, those two fields hold only notes from cases resolved before 2.227.0, or `superseded_by_submission:<id>`. Read the reason from the decision of type `MANUAL_OVERRIDE` / `APPEAL_RESOLUTION` whose `finalisedAt` equals the case's `reviewedAt` / `resolvedAt`.
+
 ### `submission.module` i køsvaret (#1027)
 
 Gjelder både `/api/reviews` og `/api/appeals`.
@@ -226,6 +232,8 @@ det var før serveren lokaliserte.
 | `GET` | `/api/appeals/:appealId` | ADMINISTRATOR, APPEAL_HANDLER |
 | `POST` | `/api/appeals/:appealId/claim` | ADMINISTRATOR, APPEAL_HANDLER |
 | `POST` | `/api/appeals/:appealId/resolve` | ADMINISTRATOR, APPEAL_HANDLER |
+
+The body of `resolve` is described under «One reason per decision» in Manual Review.
 
 ---
 
@@ -368,9 +376,8 @@ Replaced the per-course answers for the module's own publish. Plan: `doc/design/
   - Response unchanged: `{ moduleVersion, courses: [{ courseId, version }], validationWarnings }`.
 - **`409 module_version_older_minor`** (`details: { version, newest }`) from `…/publish-versioned` and `…/publish`: the version has a number, and a higher minor of the same major exists. An older minor is not put live again; restore it (`…/module-versions/:id/restore`) and publish the new copy. Nothing written. Re-sending the active version is not refused. An older major is still `409 module_version_outdated`.
 - **`GET …/publish-preview-versioned`** adds `coursesWithModule` (every course holding the module, also unpublished and archived) and `coursesOnLine` (those on the line of the newest major). The page shows the dialog when the preview has `moduleVersion` and `coursesWithModule`. The old per-course list `courses` (always `[]` from 2.207.0, for tabs from before 3a) is no longer sent from 2.212.0 (#1140 3e).
-- **The page:** the dialog has only the module's choice and one sentence on the consequence («Går til N kurs.» / «Ingen kurs endres. Eierne av N kurs får beskjed …»). It always asks when the module is in a course, also when no one has passed (decision 4). The notice to course owners is 3c: until then no one is told.
-- **#1140 etappe 3c (2.210.0): `coursesNotified`** on `GET …/publish-preview-versioned`: how many courses get the e-mail if the version is published as major (`findModuleMajorNoticeTargets`, the same selection that creates the rows). A course counts when it holds the module, is not archived, shows a lower major (`shownModuleMajor`), and has at least one reachable owner other than the caller. The page's «Eierne av N kurs» uses it; `0` with courses gives its own sentence. An older server without the field: the client falls back to `coursesWithModule`.
-- **#1140 etappe 3c (2.210.0): the e-mail to course owners.** Publishing a module as major 2 or higher (the module page with `major`, or a course's «Publiser»/«Publiser kurs» with the answer major) writes one `ModuleMajorNotice` row per course and owner in the same transaction, unique on `(courseId, moduleId, versionMajor, userId)`. The course being published is left out (it takes the version into use itself), and so is the publisher. Nothing on the wire changes. The worker sends at most one such e-mail per 20 minutes (outbox type `module_major_notice`; the queue slot is taken under an advisory lock, so two workers queue at most one), re-checks the row just before sending (course archived or gone, module taken out, version taken into use, newer major, owner removed or unreachable → `skipped` with the reason), and links to `/admin-content/courses/:id`. One e-mail per course and owner: the other waiting rows for the same course and owner are checked one by one and go into the same e-mail (`skipped`, reason `bundled`, `bundledIntoId` = the row that was sent); if the e-mail does not go, they wait again. ACS throttling (429) after the send's three tries puts the row back to `waiting` (not `failed`). Migration `20261207120000_module_major_notice` (additive, idempotent).
+- **The page:** the dialog has only the module's choice and one sentence on the consequence («Går til N kurs.» / «Ingen kurs endres. Kursene med modulen viser at den nye versjonen finnes, og eierne kan ta den i bruk.»). It always asks when the module is in a course, also when no one has passed (decision 4).
+- **#1204 (2.227.0): course owners get no e-mail about a new major of a module.** The badge in the course list (`newerModuleMajors`) and on the module's row (`shownMajor`/`newestMajor`) is the notice, as for sections. `coursesNotified` (2.210.0–2.226.0) is no longer sent on `GET …/publish-preview-versioned`. The outbox type `module_major_notice` is still known and is marked delivered without sending. The table `ModuleMajorNotice` is unused and is dropped in a later release.
 - `PUT /api/admin/content/courses/:id/items`, «Dupliser kurs», «Publiser nye versjoner» and «Publiser kurs» are unchanged on the wire. Underneath, every row they create sets `shownModuleMajor` (the course's own major when a course is duplicated), and a major from «Publiser nye versjoner» raises it in the same write as the requirement. («Publiser nye versjoner» answers `409 client_outdated` from 2.208.0; its routes were removed in 2.211.0.)
 - **Migration** `20261204120000_course_module_shown_major_fill` (additive, idempotent): a requirement row for every module in a course that had none, and `shownModuleMajor` filled where empty with the active version's major (or the one active before archiving, or the highest published), never below the requirement. (Its rollback, `SET "shownModuleMajor" = NULL`, no longer works after 2.212.0.)
 - **Migration** `20261211120000_course_module_shown_major_required` (2.212.0, #1140 3e, contract step): the same fill again, then `shownModuleMajor` is `NOT NULL`, and the CHECK `CourseModuleRequirement_shown_not_below_min` is `"shownModuleMajor" >= "minModuleMajor"` (no `IS NULL OR`). Nothing on the wire changes. Must not reach an environment before 2.211.x runs on both web and worker (2.210.1 and older insert rows without the field). Code rollback to 2.211.x works; to 2.210.1 or older only after `ALTER COLUMN "shownModuleMajor" DROP NOT NULL`.

@@ -2,6 +2,46 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.227.0 - 2026-12-26
+
+To forenklinger, avgjort av produkteier 21.12.2026 og bygget parallelt i hver sin agent. Ingen migrering.
+
+**#1204, utrulling 1: kurseierne får ikke lenger e-post om en ny hovedversjon av en modul.** Merket «Ny hovedversjon» i kurslista
+og på modulraden er nok. Moduler følger nå samme regel som seksjoner.
+
+- **Borte:** radene i `ModuleMajorNotice`, jobben i workeren (`moduleMajorNoticeMonitor` i helsesvaret), e-posten og tekstene,
+  og steget for tabellen i `npm run stage-copy:neutralize-email`.
+- **Publiseringsdialogen** på modulsida har én tekst i stedet for tre: «Ingen kurs endres. Kursene med modulen viser at den nye
+  versjonen finnes, og eierne kan ta den i bruk.» `coursesNotified` er ute av `GET …/publish-preview-versioned`.
+- **Merket er uendret** (`countModulesBehindPerCourse`, `findCourseModuleMajors`).
+- **Utboksen kjenner fortsatt `module_major_notice`** og markerer den levert uten å sende. Uten det ville en hendelse i køen
+  feilet som ukjent type. Tabellen og den tomme grenen fjernes i utrulling 2, når ingen kode fra før denne versjonen kjører.
+
+**#1206: ett begrunnelsesfelt i manuell vurdering og anke.** Vurdereren og ankebehandleren skriver én «Begrunnelse til deltakeren»
+i stedet for to tekster. Hjelpeteksten sier at deltakeren ser den på resultatsiden, og for anke også i e-posten.
+
+- **Rutene** `POST /api/reviews/:id/override` og `POST /api/appeals/:id/resolve` krever ikke lenger `overrideReason` og
+  `resolutionNote`. Et kall som sender dem, godtas; feltet lagres ikke.
+- **Lagring:** kolonnene står. De skrives bare når en sak erstattes av en ny innlevering.
+- **E-posten om anken** har samme begrunnelse som resultatsiden. Hendelsen beholder feltnavnet `resolutionNote`, så en gammel
+  worker virker under utrullingen. Den engelske e-posten sier «Explanation» i stedet for «Resolution note».
+- **Ankevisningen** henter begrunnelsene fra vedtaket som avgjorde saken, funnet på type og tidspunkt. Målt på prod-kopien på
+  stage 26.12: alle 8 avgjorte saker (7 vurderinger, 1 anke) har et slikt vedtak med tekst. Saker uten vedtak viser statusen.
+- **Rettet samtidig:** saker erstattet av en ny innlevering manglet statustekst på alle språk, og en avgjort anke viste
+  utfallet fra det nyeste vedtaket i stedet for sitt eget.
+
+**Under utrullingen:** en gammel worker kan sende e-post til kurseiere som alt venter, til den stopper. En fane som var åpen fra
+før, lover fortsatt beskjed til kurseierne, og det som skrives i det gamle andre begrunnelsesfeltet der, lagres ikke.
+**Tilbakerulling:** koden til 2.226.0. ⚠️ Rader som sto i `waiting` eller `queued` i `ModuleMajorNotice`, kan da bli sendt, hvis
+kurset fortsatt ligger bak. En fane åpnet på 2.227.0 får 400 når den avgjør en sak mot 2.226.0, til den lastes på nytt.
+
+**Kjente mangler:**
+- Ligger modulen bare i arkiverte kurs, sier dialogen likevel at kursene viser den nye versjonen.
+- Utfallet av den manuelle vurderingen står som «PASS»/«FAIL» i ankehistorikken. Slik var det før også.
+- Detaljvisningene bruker fortsatt «Beslutningsgrunn» og «Begrunnelse for overstyringen» om samme tekst.
+
+<!-- KONTROLLER-2227 -->
+
 ## 2.226.0 - 2026-12-24
 
 **#1203 skive 2: kolonnene for hash-kjeden i revisjonssporet er fjernet.** Siste del av #1203. Plan: `doc/design/PLAN_1203.md`.

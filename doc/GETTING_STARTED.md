@@ -183,7 +183,7 @@ http://localhost:3000/review
 
 - Queue shows `OPEN` / `IN_REVIEW` reviews by default; expand to `RESOLVED` via status pills
 - Select a row -> Claim review
-- Finalize with decision reason + override note + pass/fail
+- Finalize with pass/fail and one explanation, which the participant sees
 
 ### Appeal Handler (`APPEAL_HANDLER` / `ADMINISTRATOR` role)
 

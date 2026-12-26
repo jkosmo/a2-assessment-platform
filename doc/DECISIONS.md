@@ -1660,7 +1660,7 @@ tilfellet, men for mønsteret: «et konsistent grunnlag med noen gjennomgående 
 - **En bestått teller i hvert kurs etter kravet der** (terskelen fra #934), uansett hvilket kurs modulen ble åpnet fra.
 - **Eldre hovedversjoner fryses:** ingen rettelser i en gammel linje når en nyere finnes. Modulen har én rett historie.
 - **En kurseier kan lage ny hovedversjon av en modul hen ikke eier,** for sitt kurs. Eierne av modulen og av andre kurs med
-  modulen får beskjed på e-post og i kursbyggeren.
+  modulen får beskjed på e-post og i kursbyggeren. (E-posten er fjernet, #1204, avgjort 2026-12-21; merket står.)
 - **Seksjoner tas til slutt,** som egen etappe, og virker som før til da.
 - **Prøven på at dette forenkler** er lista over det som fjernes (designnotatet, «Dette fjernes»). Blir den kort, er det et lag
   til, og da skal det ikke bygges.
@@ -2719,7 +2719,8 @@ Produkteier 20.12.2026, etter planen `doc/design/PLAN_1140_E5.md` (ingenting er 
    som står på linja; en hovedversjon endrer ingen kurs før kurseieren tar den i bruk.
 2. **En lesing av en nyere hovedversjon teller i et kurs som viser en eldre** (en terskel, som bestått modul).
 3. **Ny hovedversjon av en seksjon gir bare merke** i kursbyggeren og kurslista, ingen e-post til kurseierne. Her er seksjoner
-   og moduler ulike med vilje: delte seksjoner er sjeldne, og e-posten ville krevd egen tabell og jobb.
+   og moduler ulike med vilje: delte seksjoner er sjeldne, og e-posten ville krevd egen tabell og jobb. (Endret 2026-12-21,
+   #1204: moduler gir nå også bare merke.)
 4. **En rettelse (mindre versjon) krever aldri ny lesing**, heller ikke når kurset får hovedversjon. Før: en endret seksjon måtte
    leses på nytt ved hovedversjon av kurset, også for en skrivefeil. Den som vil at deltakerne leser på nytt, publiserer
    seksjonen som hovedversjon.
@@ -2844,3 +2845,28 @@ Produkteier 21.12.2026 (plan: `doc/design/PLAN_1203.md`):
 kursets tavle. Produkteier 22.12.2026: «må rettes».
 
 **Sak:** #1203 · **Dato:** 2026-12-22 · **Status:** avgjort av produkteier
+
+## Kurseierne får ikke e-post om en ny hovedversjon av en modul (#1204, 2026-12-21)
+
+Produkteier 21.12.2026: merket i kursbyggeren er nok.
+
+- **Moduler og seksjoner følger samme regel:** en ny hovedversjon gir merke i kurslista og på raden i kursbyggeren, ingen e-post.
+- **Hvorfor:** kurset endres ikke før eieren tar versjonen i bruk, så en eier som ser merket senere, taper ingenting. E-posten
+  hadde egen tabell, egen jobb hvert minutt, egen lås og sju tilstander, og delte sendekvoten på 10 e-poster i timen med
+  resultater, anker og påminnelser.
+- **Erstatter** at eierne får beskjed på e-post (2026-11-11, #1140), og at moduler og seksjoner er ulike med vilje
+  (2026-12-20, #1140 etappe 5, punkt 3).
+- E-posten til deltakere med kursbevis når et KURS får hovedversjon (#934), er ikke berørt.
+
+**Sak:** #1204 · **Dato:** 2026-12-21 · **Status:** avgjort av produkteier. Tabellen fjernes i en egen utrulling etterpå.
+
+## Én begrunnelse per avgjørelse, og deltakeren ser den (#1206, 2026-12-21)
+
+Produkteier 21.12.2026: ett felt er nok ved manuell vurdering. Ankeskjemaet hadde samme dobbelt og er tatt med.
+
+- **Det finnes ikke noe internt notat ved siden av.** To felt uten forklaring på hvem som leser hva, ga dobbeltarbeid.
+- **Vedtaket (`AssessmentDecision.decisionReason`) er kilden,** også for e-posten om anken og for ankebehandleren.
+- **Det gamle overstyringsnotatet** i saker avgjort før endringen vises ikke lenger på siden. Det er ikke slettet.
+- `ManualReview.overrideReason` og `Appeal.resolutionNote` står i databasen til anke og manuell vurdering eventuelt slås sammen.
+
+**Sak:** #1206 · **Dato:** 2026-12-21 · **Status:** avgjort av produkteier

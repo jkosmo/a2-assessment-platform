@@ -1621,17 +1621,10 @@ tegner, slår ikke på Lagre og går tapt når forfatteren forlater sida; en omt
 **Når en ny knapp eller liste spør om et kurs er publisert:** bruk `isLiveLifecycle`, ikke `=== "published"`. Et kurs med
 utkast er publisert.
 
-**Beskjed til kurseierne om en ny hovedversjon** (#1140 etappe 3c, 2.210.0, `src/modules/course/moduleMajorNotice.ts`):
-
-| Flate | Hvor | Utvalget |
-|---|---|---|
-| Radene (`ModuleMajorNotice`), i publiseringens transaksjon | `createModuleMajorNotices`, kalt bare fra `publishModuleVersion` (adminContentCommands.ts) når modulen blir hovedversjon 2 eller høyere: modulsida med `major` og `publishEditionItems` (kursets «Publiser» og «Publiser kurs» med svaret hoved; kurset selv unntatt via `adoptedByCourseId`) | `findModuleMajorNoticeTargets` |
-| Tallet på modulsida («Eierne av N kurs får beskjed») | `coursesNotified` i `GET …/publish-preview-versioned` → `moduleKindConsequence` (admin-content-publish.js) | samme funksjon |
-| E-posten | `ModuleMajorNoticeMonitor` (workeren, hvert minutt) → `runModuleMajorNoticeSchedule` (høyst én per 20 min; køplassen under låsen `MODULE_MAJOR_NOTICE_QUEUE_LOCK_KEY`) → utboksen `module_major_notice` → `deliverModuleMajorNotice` (én e-post per kurs og eier: de andre ventende radene blir med, `bundled`) → `sendModuleMajorNotice` | regelen `judgeNotice`, sjekket i jobben og rett før sendingen, for hver modul i e-posten |
-| Prod → stage-kopi | `neutralizeModuleMajorNoticesAfterProdCopy`, kalt fra `neutralizeEmailStateAfterProdCopy` | ventende rader → `skipped` |
-
-**Ny vei som publiserer en hovedversjon av en modul:** gå gjennom `publishModuleVersion` med `moduleVersionKind: "major"`, så
-lages radene. Importen med `autoPublish`, kalibreringen og gjenopprettingen gir alltid mindre og lager ingen.
+**Beskjed til kurseierne om en ny hovedversjon** er bare merket (#1204, 2.227.0): i kurslista (raden over) og på raden i
+kursbyggeren (`findCourseModuleMajors`), likt for moduler og seksjoner. Ingen e-post, og dialogen på modulsida
+(`moduleKindConsequence`, admin-content-publish.js) lover ingen. Tester: `test/m2-course-notice-1140-2210.test.ts` (del B),
+`test/e2e/admin-content-module-publish-934-5b.spec.ts` og `test/admin-content-translations.test.js`.
 
 **Når en ny vei skriver kursets felt eller liste:** la den gå gjennom `claimCourseRevision`, så gjelder låsen.
 
@@ -2314,3 +2307,19 @@ flatens egen «ferdig»-melding. To varsler med samme hovedtekst og ulik detalj 
 
 **Ikke dekket:** skillets «juster kurs» (`package-assets.mjs` `checkAssets`) melder fortsatt «the text shows asset:…, and the
 section has no such picture» for en seksjon der fila mangler et bilde. Kjent mangel, se `doc/VERSIONS.md` 2.225.0.
+
+## 44. Begrunnelsen for en manuell vurdering eller anke — skrevet ett sted (#1206, 2.227.0)
+
+Vurdereren og ankebehandleren skriver ÉN tekst, `decisionReason` i vedtaket. Alt som viser en begrunnelse, leser den derfra.
+
+| Flate | Hvor | Test |
+|---|---|---|
+| Skjemaene (manuell vurdering og anke) | `public/review.html`, `validateOverrideInput` og `validateResolveAppealInput` (`review.js`) | `e2e/review-single-reason-1206`, `dom/review-single-reason-1206` |
+| Resultatsiden til deltakeren | `participantGuidance` | `m2-manual-review`, `m2-appeal-flow` |
+| E-posten om anken | `resolutionNote` i hendelsen, fylt med `decisionReason` i `appealService.ts` | `m2-email-links-1141` |
+| Ankevisningen (historikk og tekniske detaljer) | `decisionForCase` (`decision-history.js`): type og nøyaktig tidspunkt | `unit/decision-history-1034`, `dom/review-single-reason-1206` |
+| Dataeksporten til deltakeren | `me.ts` (vedtakene) | – |
+
+**Nye lesere skal ikke bruke `Appeal.resolutionNote` eller `ManualReview.overrideReason`.** De skrives bare når en sak erstattes av
+en ny innlevering (`superseded_by_submission:<id>`), og har ellers bare tekst fra saker avgjort før 2.227.0.
+**Når noe skriver en avgjørelse:** saken og vedtaket må få SAMME klokkeslett, ellers finner ikke ankevisningen begrunnelsen.

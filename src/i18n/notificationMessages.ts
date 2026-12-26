@@ -64,7 +64,7 @@ type ContextLabels = { module: string; submitted: string };
 type ResolutionLabels = { outcome: string; passed: string; notPassed: string; resolutionNote: string };
 
 const resolutionLabels: Record<SupportedLocale, ResolutionLabels> = {
-  "en-GB": { outcome: "Outcome", passed: "Passed", notPassed: "Not passed", resolutionNote: "Resolution note" },
+  "en-GB": { outcome: "Outcome", passed: "Passed", notPassed: "Not passed", resolutionNote: "Explanation" },
   nb: { outcome: "Resultat", passed: "Bestått", notPassed: "Ikke bestått", resolutionNote: "Begrunnelse" },
   nn: { outcome: "Resultat", passed: "Bestått", notPassed: "Ikkje bestått", resolutionNote: "Grunngjeving" },
 };
@@ -105,7 +105,7 @@ const notificationMessages: Record<SupportedLocale, StatusTemplates> = {
     },
     RESOLVED: {
       subject: "Your appeal has been resolved",
-      nextStepGuidance: "Review the updated result and resolution note in your submission history.",
+      nextStepGuidance: "Review the updated result and explanation in your submission history.",
     },
     REJECTED: {
       subject: "Your appeal has been rejected",
