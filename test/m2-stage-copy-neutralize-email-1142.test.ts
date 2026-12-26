@@ -71,7 +71,18 @@ describe("#1142 skive 3 — prod → stage-kopi: det som venter i prod, sendes a
     const weekly = await prisma.weeklyDigest.create({ data: { userId: queued.id, weekKey: "2026-11-16", status: "queued" }, select: { id: true } });
     await enqueueOutboxEvents([{ type: OUTBOX_EVENT_TYPES.weeklyDigest, payload: { digestId: weekly.id } }]);
 
+    // #1204: ventende rader fra før 2.227.0. Tabellen står til utrulling 2, og en tilbakerulling ville sendt dem.
+    const module = await prisma.module.create({ data: { title: L(tag("modul")) }, select: { id: true } });
+    for (const [user, status] of [[waiting, "waiting"], [queued, "queued"], [sending, "sending"], [alreadySent, "sent"]] as const) {
+      await prisma.moduleMajorNotice.create({ data: { courseId: course.id, moduleId: module.id, versionMajor: 2, userId: user.id, status } });
+    }
+
     const summary = await neutralizeEmailStateAfterProdCopy();
+    expect(summary.moduleMajorNoticesSkipped).toBeGreaterThanOrEqual(3);
+    const notices = await prisma.moduleMajorNotice.findMany({ where: { moduleId: module.id }, select: { userId: true, status: true } });
+    expect(Object.fromEntries(notices.map((row) => [row.userId, row.status]))).toEqual({
+      [waiting.id]: "skipped", [queued.id]: "skipped", [sending.id]: "skipped", [alreadySent.id]: "sent",
+    });
     expect(summary.weeklyDigestsPendingSkipped).toBeGreaterThanOrEqual(1);
     expect((await prisma.weeklyDigest.findUniqueOrThrow({ where: { id: weekly.id } })).status).toBe("skipped");
     // Uka kopien ble tatt: alle nåbare uten rad har en `skipped`-rad, så stage ikke sender den ukentlige e-posten i dag.

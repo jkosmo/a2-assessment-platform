@@ -9,8 +9,9 @@ To forenklinger, avgjort av produkteier 21.12.2026 og bygget parallelt i hver si
 **#1204, utrulling 1: kurseierne får ikke lenger e-post om en ny hovedversjon av en modul.** Merket «Ny hovedversjon» i kurslista
 og på modulraden er nok. Moduler følger nå samme regel som seksjoner.
 
-- **Borte:** radene i `ModuleMajorNotice`, jobben i workeren (`moduleMajorNoticeMonitor` i helsesvaret), e-posten og tekstene,
-  og steget for tabellen i `npm run stage-copy:neutralize-email`.
+- **Borte:** radene i `ModuleMajorNotice`, jobben i workeren (`moduleMajorNoticeMonitor` i helsesvaret), e-posten og tekstene.
+- **Står til utrulling 2:** steget for tabellen i `npm run stage-copy:neutralize-email`. Saken sa at det skulle bort nå, men så lenge
+  tabellen finnes, ville en kopi som rulles tilbake til 2.226.0, sendt det som ventet i prod (funn i QA-porten).
 - **Publiseringsdialogen** på modulsida har én tekst i stedet for tre: «Ingen kurs endres. Kursene med modulen viser at den nye
   versjonen finnes, og eierne kan ta den i bruk.» `coursesNotified` er ute av `GET …/publish-preview-versioned`.
 - **Merket er uendret** (`countModulesBehindPerCourse`, `findCourseModuleMajors`).
@@ -40,7 +41,13 @@ kurset fortsatt ligger bak. En fane åpnet på 2.227.0 får 400 når den avgjør
 - Utfallet av den manuelle vurderingen står som «PASS»/«FAIL» i ankehistorikken. Slik var det før også.
 - Detaljvisningene bruker fortsatt «Beslutningsgrunn» og «Begrunnelse for overstyringen» om samme tekst.
 
-<!-- KONTROLLER-2227 -->
+- En anke avgjort i 2.226.0 som venter i e-postkøen når 2.227.0 starter, får e-posten med det gamle «Løsningsnotat», mens
+  resultatsiden viser den andre teksten. Det er e-posten ankebehandleren skrev, og slik alle anker før 2.227.0 er sendt.
+
+**Kontroller:** enhet 3685/3685, DOM 115/115, integrasjon 1749/1749, nettleser 1512/1512. 32 mutasjoner, alle røde på riktig
+påstand (22 på enhets- og DOM-nivå, 10 på integrasjons- og nettlesernivå; den nye testen for #1204 er også rød mot koden i 2.226.0).
+
+<!-- QA-2227 -->
 
 ## 2.226.0 - 2026-12-24
 
