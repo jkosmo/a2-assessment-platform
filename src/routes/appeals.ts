@@ -29,9 +29,9 @@ const listQuerySchema = z.object({
 });
 
 const resolveBodySchema = z.object({
+  // #1206: ett felt. En åpen fane med den gamle siden sender fortsatt `resolutionNote`; skjemaet er ikke strengt, så det tas bort her.
   passFailTotal: z.boolean(),
   decisionReason: z.string().trim().min(5),
-  resolutionNote: z.string().trim().min(5),
 });
 
 appealsRouter.get("/", async (request, response) => {

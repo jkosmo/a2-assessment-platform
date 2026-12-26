@@ -295,7 +295,6 @@ describe("appeal service", () => {
       handlerId: "handler-1",
       passFailTotal: true,
       decisionReason: "Appeal accepted.",
-      resolutionNote: "Resolved after human review.",
     });
 
     expect(appendDecisionWithLineage).toHaveBeenCalledWith(
@@ -314,7 +313,6 @@ describe("appeal service", () => {
       "appeal-1",
       "handler-1",
       expect.any(Date),
-      "Resolved after human review.",
       false,
     );
     expect(recordAuditEvent).toHaveBeenCalledWith(
@@ -338,6 +336,8 @@ describe("appeal service", () => {
       currentStatus: AppealStatus.RESOLVED,
       recipientUserId: "user-1",
       passFailTotal: true,
+      // #1206: e-posten leser resolutionNote; den skal bære begrunnelsen til deltakeren.
+      resolutionNote: "Appeal accepted.",
     });
     expect(result).toEqual({
       appeal: {

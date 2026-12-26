@@ -131,7 +131,6 @@ describe("MVP manual review workspace", () => {
       .send({
         passFailTotal: true,
         decisionReason: "Participant should not be allowed to override.",
-        overrideReason: "Unauthorized attempt",
       });
     expect(forbiddenOverrideResponse.status).toBe(403);
 
@@ -150,7 +149,6 @@ describe("MVP manual review workspace", () => {
       .send({
         passFailTotal: false,
         decisionReason: "Manual reviewer overrode decision due to quality concerns.",
-        overrideReason: "Insufficient practical depth despite automatic score.",
       });
     expect(overrideResponse.status).toBe(200);
 
@@ -169,6 +167,14 @@ describe("MVP manual review workspace", () => {
     const resolvedReview = await prisma.manualReview.findUniqueOrThrow({ where: { id: reviewId } });
     expect(resolvedReview.reviewStatus).toBe("RESOLVED");
     expect(resolvedReview.overrideDecision).toBe("FAIL");
-    expect(resolvedReview.overrideReason).toContain("Insufficient practical depth");
+    // #1206: ett felt. Kolonnen skrives ikke lenger; begrunnelsen står i vedtaket, med samme klokkeslett som saken —
+    // det er slik ankevisningen finner riktig vedtak (decisionForCase, public/static/decision-history.js).
+    expect(resolvedReview.overrideReason).toBeNull();
+    expect(decisions[0].decisionReason).toBe("Manual reviewer overrode decision due to quality concerns.");
+    expect(decisions[0].finalisedAt).toEqual(resolvedReview.reviewedAt);
+
+    const result = await request(app).get(`/api/submissions/${submissionId}/result`).set(participantHeaders);
+    expect(result.status).toBe(200);
+    expect(result.body.participantGuidance.decisionReason).toBe("Manual reviewer overrode decision due to quality concerns.");
   });
 });

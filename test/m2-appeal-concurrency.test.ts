@@ -67,8 +67,8 @@ describe("appeal transition concurrency (#790)", () => {
     const finalisedAt = new Date();
 
     const results = await Promise.all([
-      appealRepository.markAppealResolvedGuarded(appealId, handlerA, finalisedAt, "note-1", false),
-      appealRepository.markAppealResolvedGuarded(appealId, handlerA, finalisedAt, "note-2", false),
+      appealRepository.markAppealResolvedGuarded(appealId, handlerA, finalisedAt, false),
+      appealRepository.markAppealResolvedGuarded(appealId, handlerA, finalisedAt, false),
     ]);
 
     expect(results.filter((r) => r.count === 1)).toHaveLength(1);

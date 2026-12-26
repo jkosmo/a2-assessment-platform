@@ -38,7 +38,7 @@ describe("appeal repository", () => {
     } as never);
     const resolvedAt = new Date("2026-03-11T07:00:00.000Z");
 
-    await repository.markAppealResolvedGuarded("appeal-1", "handler-1", resolvedAt, "Resolved after review.", false);
+    await repository.markAppealResolvedGuarded("appeal-1", "handler-1", resolvedAt, false);
 
     expect(updateMany).toHaveBeenCalledWith({
       where: {
@@ -46,11 +46,11 @@ describe("appeal repository", () => {
         appealStatus: { notIn: ["RESOLVED", "REJECTED", "SUPERSEDED"] },
         OR: [{ resolvedById: null }, { resolvedById: "handler-1" }],
       },
+      // #1206: toHaveBeenCalledWith er nøyaktig, så resolutionNote skrives ikke.
       data: {
         appealStatus: "RESOLVED",
         resolvedAt,
         resolvedById: "handler-1",
-        resolutionNote: "Resolved after review.",
       },
     });
   });
@@ -59,7 +59,7 @@ describe("appeal repository", () => {
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const repository = createAppealRepository({ appeal: { updateMany } } as never);
 
-    await repository.markAppealResolvedGuarded("appeal-1", "admin-1", new Date(), "note", true);
+    await repository.markAppealResolvedGuarded("appeal-1", "admin-1", new Date(), true);
 
     expect(updateMany).toHaveBeenCalledWith(
       expect.objectContaining({

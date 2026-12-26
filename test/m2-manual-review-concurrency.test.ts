@@ -57,8 +57,8 @@ describe("manual review transition concurrency (#791)", () => {
     const now = new Date();
 
     const results = await Promise.all([
-      manualReviewRepository.resolveManualReviewGuarded({ reviewId, reviewerId: reviewer, reviewStatus: "RESOLVED", reviewedAt: now, overrideDecision: "PASS", overrideReason: "a", allowTakeover: false }),
-      manualReviewRepository.resolveManualReviewGuarded({ reviewId, reviewerId: reviewer, reviewStatus: "RESOLVED", reviewedAt: now, overrideDecision: "FAIL", overrideReason: "b", allowTakeover: false }),
+      manualReviewRepository.resolveManualReviewGuarded({ reviewId, reviewerId: reviewer, reviewStatus: "RESOLVED", reviewedAt: now, overrideDecision: "PASS", allowTakeover: false }),
+      manualReviewRepository.resolveManualReviewGuarded({ reviewId, reviewerId: reviewer, reviewStatus: "RESOLVED", reviewedAt: now, overrideDecision: "FAIL", allowTakeover: false }),
     ]);
 
     expect(results.filter((r) => r.count === 1)).toHaveLength(1);

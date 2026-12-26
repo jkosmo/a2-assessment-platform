@@ -339,8 +339,7 @@ export const translations = {
     "appealHandler.statusHint": "Select one or more statuses using the checkboxes.",
     "appealHandler.selectedAppeal": "Selected appeal ID",
     "appealHandler.loadQueue": "Load appeals",
-    "appealHandler.resolveDecision": "Decision reason",
-    "appealHandler.resolveNote": "Resolution note",
+    "appealHandler.resolveDecision": "Explanation to the participant",
     "appealHandler.passFail": "Pass/fail total",
     "appealHandler.pass": "Pass",
     "appealHandler.fail": "Fail",
@@ -394,6 +393,7 @@ export const translations = {
     "appeal.statusValue.IN_REVIEW": "In review",
     "appeal.statusValue.RESOLVED": "Resolved",
     "appeal.statusValue.REJECTED": "Rejected",
+    "appeal.statusValue.SUPERSEDED": "Replaced by a new submission",
     "appeal.statusValue.UNKNOWN": "Unknown",
     // #940: overskriften på resultatskjermen. Utfallet avgjør hva som står åpent, så teksten må
     // bære svaret alene — resten ligger bak «Vis detaljer».
@@ -929,8 +929,7 @@ export const translations = {
     "appealHandler.statusHint": "Velg en eller flere statuser med avkrysningsboksene.",
     "appealHandler.selectedAppeal": "Valgt anke-ID",
     "appealHandler.loadQueue": "Last anker",
-    "appealHandler.resolveDecision": "Begrunnelse for avgjørelse",
-    "appealHandler.resolveNote": "Løsningsnotat",
+    "appealHandler.resolveDecision": "Begrunnelse til deltakeren",
     "appealHandler.passFail": "Bestått/ikke bestått",
     "appealHandler.pass": "Bestått",
     "appealHandler.fail": "Ikke bestått",
@@ -982,6 +981,7 @@ export const translations = {
     "appeal.statusValue.IN_REVIEW": "Under behandling",
     "appeal.statusValue.RESOLVED": "Avgjort",
     "appeal.statusValue.REJECTED": "Avvist",
+    "appeal.statusValue.SUPERSEDED": "Erstattet av en ny innlevering",
     "appeal.statusValue.UNKNOWN": "Ukjent",
     // #940: overskriften på resultatskjermen. Utfallet avgjør hva som står åpent, så teksten må
     // bære svaret alene — resten ligger bak «Vis detaljer».
@@ -1518,8 +1518,7 @@ export const translations = {
     "appealHandler.statusHint": "Vel ein eller fleire statuser med avkryssingsboksane.",
     "appealHandler.selectedAppeal": "Vald anke-ID",
     "appealHandler.loadQueue": "Last ankar",
-    "appealHandler.resolveDecision": "Grunngjeving for avgjerd",
-    "appealHandler.resolveNote": "Løysingsnotat",
+    "appealHandler.resolveDecision": "Grunngjeving til deltakaren",
     "appealHandler.passFail": "Bestått/ikkje bestått",
     "appealHandler.pass": "Bestått",
     "appealHandler.fail": "Ikkje bestått",
@@ -1571,6 +1570,7 @@ export const translations = {
     "appeal.statusValue.IN_REVIEW": "Under behandling",
     "appeal.statusValue.RESOLVED": "Avgjord",
     "appeal.statusValue.REJECTED": "Avvist",
+    "appeal.statusValue.SUPERSEDED": "Erstatta av ei ny innlevering",
     "appeal.statusValue.UNKNOWN": "Ukjend",
     // #940: overskrifta på resultatskjermen. Utfallet avgjer kva som står ope, så teksten må bere
     // svaret åleine — resten ligg bak «Vis detaljar».

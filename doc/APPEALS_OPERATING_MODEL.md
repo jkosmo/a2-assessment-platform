@@ -72,7 +72,12 @@ Where available:
 - Status visibility:
   - Current status available in appeal/admin endpoints and reporting.
 - Resolution communication:
-  - Resolution includes `decisionReason` and `resolutionNote`.
+  - The handler writes one explanation to the participant, `decisionReason` (at least 5 characters). The participant sees it on
+    the results page and in the email about the outcome (#1206).
+  - `Appeal.resolutionNote` and `ManualReview.overrideReason` are no longer written when a case is resolved. They hold the notes
+    from cases resolved before the change, and the marker `superseded_by_submission:<id>` when a new submission replaced the case.
+  - The appeal handler sees the reviewer's explanation from the `MANUAL_OVERRIDE` decision, also for older cases. The old internal
+    override note is not shown on the page any more; it is still in the database and in `GET /api/appeals/{appealId}`.
   - Participant can verify final decision through result/submission endpoints.
 
 ## Minimal Runbook (Staging)

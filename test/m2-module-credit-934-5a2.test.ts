@@ -504,7 +504,7 @@ describe("#934 5a-2: hvert vedtaksspor skriver ModulePass", () => {
     const { submissionId } = await legacyDecision(u.userId, moduleId, versionId, { status: "UNDER_REVIEW" });
     const review = await prisma.manualReview.create({ data: { submissionId, triggerReason: "Test", reviewStatus: "OPEN" }, select: { id: true } });
     expect((await request(app).post(`/api/reviews/${review.id}/claim`).set(REVIEWER)).status).toBe(200);
-    const response = await request(app).post(`/api/reviews/${review.id}/override`).set(REVIEWER).send({ passFailTotal: true, decisionReason: "Bestått etter vurdering.", overrideReason: "Holder." });
+    const response = await request(app).post(`/api/reviews/${review.id}/override`).set(REVIEWER).send({ passFailTotal: true, decisionReason: "Bestått etter vurdering." });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     const decisions = await prisma.assessmentDecision.findMany({ where: { submissionId, decisionType: "MANUAL_OVERRIDE" } });
     expect((await passesOf(u.userId, moduleId)).map((p) => p.decisionId)).toEqual([decisions[0]!.id]);
@@ -516,7 +516,7 @@ describe("#934 5a-2: hvert vedtaksspor skriver ModulePass", () => {
     const { submissionId } = await legacyDecision(u.userId, moduleId, versionId, { status: "UNDER_REVIEW" });
     const review = await prisma.manualReview.create({ data: { submissionId, triggerReason: "Test", reviewStatus: "OPEN" }, select: { id: true } });
     expect((await request(app).post(`/api/reviews/${review.id}/claim`).set(REVIEWER)).status).toBe(200);
-    const response = await request(app).post(`/api/reviews/${review.id}/override`).set(REVIEWER).send({ passFailTotal: false, decisionReason: "Stryk.", overrideReason: "For tynt." });
+    const response = await request(app).post(`/api/reviews/${review.id}/override`).set(REVIEWER).send({ passFailTotal: false, decisionReason: "Stryk." });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect(await passesOf(u.userId, moduleId)).toEqual([]);
     expect((await statusOf(u.userId, moduleId)).status).toBe("NOT_CERTIFIED");
@@ -533,7 +533,7 @@ describe("#934 5a-2: hvert vedtaksspor skriver ModulePass", () => {
     const u = await learner();
     const { submissionId } = await legacyPass(u.userId, moduleId, versionId);
     const appealId = await appealed(u.userId, submissionId);
-    const response = await request(app).post(`/api/appeals/${appealId}/resolve`).set(HANDLER).send({ passFailTotal: true, decisionReason: "Står.", resolutionNote: "Ny vurdering er gjort." });
+    const response = await request(app).post(`/api/appeals/${appealId}/resolve`).set(HANDLER).send({ passFailTotal: true, decisionReason: "Står." });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     const decision = await prisma.assessmentDecision.findFirstOrThrow({ where: { submissionId, decisionType: "APPEAL_RESOLUTION" } });
     expect((await passesOf(u.userId, moduleId)).map((p) => p.decisionId)).toEqual([decision.id]);
@@ -547,7 +547,7 @@ describe("#934 5a-2: hvert vedtaksspor skriver ModulePass", () => {
     await recordFixturePass({ userId: u.userId, moduleId, moduleVersionId: versionId, submissionId, decisionId });
     expect(await passesOf(u.userId, moduleId)).toHaveLength(1);
     const appealId = await appealed(u.userId, submissionId);
-    const response = await request(app).post(`/api/appeals/${appealId}/resolve`).set(HANDLER).send({ passFailTotal: false, decisionReason: "Stryk etter anke.", resolutionNote: "Ny vurdering er gjort." });
+    const response = await request(app).post(`/api/appeals/${appealId}/resolve`).set(HANDLER).send({ passFailTotal: false, decisionReason: "Stryk etter anke." });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect(await passesOf(u.userId, moduleId)).toEqual([]);
     expect(await findCreditedModuleIds(prisma, u.userId, courseId)).toEqual([]);
@@ -562,7 +562,7 @@ describe("#934 5a-2: hvert vedtaksspor skriver ModulePass", () => {
     const { submissionId, decisionId } = await legacyPass(u.userId, moduleId, versionId);
     await recordFixturePass({ userId: u.userId, moduleId, moduleVersionId: versionId, submissionId, decisionId });
     const appealId = await appealed(u.userId, submissionId);
-    const response = await request(app).post(`/api/appeals/${appealId}/resolve`).set(HANDLER).send({ passFailTotal: true, decisionReason: "Bestått etter anke.", resolutionNote: "Ny vurdering er gjort." });
+    const response = await request(app).post(`/api/appeals/${appealId}/resolve`).set(HANDLER).send({ passFailTotal: true, decisionReason: "Bestått etter anke." });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     const rows = await passesOf(u.userId, moduleId);
     expect(rows).toHaveLength(1);
@@ -589,7 +589,7 @@ describe("#934 5a-2: hvert vedtaksspor skriver ModulePass", () => {
     const { submissionId, decisionId } = await legacyPass(u.userId, moduleId, versionId);
     await prisma.modulePass.create({ data: { userId: u.userId, moduleId, submissionId, decisionId, moduleVersionId: versionId, passedAt: new Date(), invalidatedAt: new Date() } });
     const appealId = await appealed(u.userId, submissionId);
-    const response = await request(app).post(`/api/appeals/${appealId}/resolve`).set(HANDLER).send({ passFailTotal: true, decisionReason: "Står.", resolutionNote: "Ny vurdering er gjort." });
+    const response = await request(app).post(`/api/appeals/${appealId}/resolve`).set(HANDLER).send({ passFailTotal: true, decisionReason: "Står." });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
     expect((await passesOf(u.userId, moduleId))[0]?.invalidatedAt).toBeNull();
   });

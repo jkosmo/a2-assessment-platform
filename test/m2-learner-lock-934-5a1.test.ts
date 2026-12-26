@@ -608,7 +608,7 @@ describe("#934 5a-1: vedtakene tar deltakerlåsen", () => {
     expect((await request(app).post(`/api/reviews/${review.id}/claim`).set(REVIEWER)).status).toBe(200);
     const lock = holdLearner(s.userId);
     await lock.held;
-    const pending = request(app).post(`/api/reviews/${review.id}/override`).set(REVIEWER).send({ passFailTotal: false, decisionReason: "Stryk etter vurdering.", overrideReason: "For tynt." }).then((r) => r);
+    const pending = request(app).post(`/api/reviews/${review.id}/override`).set(REVIEWER).send({ passFailTotal: false, decisionReason: "Stryk etter vurdering." }).then((r) => r);
     expect(await stillWaiting(pending)).toBe(true);
     expect(await prisma.assessmentDecision.count({ where: { submissionId: s.submissionId } })).toBe(1);
     lock.release();
@@ -624,7 +624,7 @@ describe("#934 5a-1: vedtakene tar deltakerlåsen", () => {
     expect((await request(app).post(`/api/appeals/${appeal.id}/claim`).set(HANDLER)).status).toBe(200);
     const lock = holdLearner(s.userId);
     await lock.held;
-    const pending = request(app).post(`/api/appeals/${appeal.id}/resolve`).set(HANDLER).send({ passFailTotal: false, decisionReason: "Stryk etter anke.", resolutionNote: "Ny vurdering er gjort." }).then((r) => r);
+    const pending = request(app).post(`/api/appeals/${appeal.id}/resolve`).set(HANDLER).send({ passFailTotal: false, decisionReason: "Stryk etter anke." }).then((r) => r);
     expect(await stillWaiting(pending)).toBe(true);
     expect(await prisma.assessmentDecision.count({ where: { submissionId: s.submissionId } })).toBe(1);
     lock.release();

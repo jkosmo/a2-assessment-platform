@@ -131,7 +131,7 @@ describe("RBAC - /api/reviews", () => {
       await supertest(app)
         .post("/api/reviews/any-id/override")
         .set(APPEAL_HANDLER)
-        .send({ outcome: "pass", overrideReason: "test" }),
+        .send({ passFailTotal: true, decisionReason: "test av tilgang" }),
     );
   });
 });

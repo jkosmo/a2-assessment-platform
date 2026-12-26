@@ -120,7 +120,6 @@ export async function finalizeManualReviewOverride(input: {
   reviewerId: string;
   passFailTotal: boolean;
   decisionReason: string;
-  overrideReason: string;
   isAdmin?: boolean;
 }) {
   const review = await manualReviewRepository.findManualReviewForOverride(input.reviewId);
@@ -200,7 +199,7 @@ type LatestDecision = NonNullable<OverrideReview["submission"]["decisions"][numb
 
 async function finalizeManualReviewOverrideCommand(
   review: OverrideReview,
-  input: { reviewerId: string; passFailTotal: boolean; decisionReason: string; overrideReason: string; isAdmin?: boolean },
+  input: { reviewerId: string; passFailTotal: boolean; decisionReason: string; isAdmin?: boolean },
   latestDecision: LatestDecision,
   finalisedAt: Date,
 ) {
@@ -216,7 +215,6 @@ async function finalizeManualReviewOverrideCommand(
       reviewStatus: ReviewStatus.RESOLVED,
       reviewedAt: finalisedAt,
       overrideDecision: input.passFailTotal ? "PASS" : "FAIL",
-      overrideReason: input.overrideReason,
       allowTakeover: input.isAdmin ?? false,
     });
     if (transition.count === 0) {

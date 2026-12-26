@@ -130,7 +130,6 @@ describe("manual review service", () => {
         reviewerId: "reviewer-1",
         passFailTotal: true,
         decisionReason: "Override pass.",
-        overrideReason: "Human reviewer accepts the response.",
       }),
     ).rejects.toMatchObject({
       code: "missing_decision",
@@ -201,7 +200,6 @@ describe("manual review service", () => {
       reviewerId: "reviewer-1",
       passFailTotal: false,
       decisionReason: "Override fail.",
-      overrideReason: "Human reviewer found the response insufficient.",
     });
 
     expect(appendDecisionWithLineage).toHaveBeenCalledWith(
@@ -222,7 +220,6 @@ describe("manual review service", () => {
       reviewStatus: ReviewStatus.RESOLVED,
       reviewedAt: expect.any(Date),
       overrideDecision: "FAIL",
-      overrideReason: "Human reviewer found the response insufficient.",
       allowTakeover: false,
     });
     expect(recordAuditEvent).toHaveBeenCalledWith(

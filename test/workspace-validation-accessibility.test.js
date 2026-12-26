@@ -30,8 +30,8 @@ describe("workspace validation accessibility", () => {
     // test/participant-console-config.test.ts (den serverte sida).
 
     const reviewHtml = readFile("public/review.html");
-    expect(reviewHtml).toContain('aria-describedby="resolveValidationMessage"');
-    expect(reviewHtml).toContain('aria-describedby="overrideValidationMessage"');
+    expect(reviewHtml).toContain('aria-describedby="handlerDecisionReasonHint resolveValidationMessage"');
+    expect(reviewHtml).toContain('aria-describedby="reviewDecisionReasonHint overrideValidationMessage"');
     expect(reviewHtml).toContain('id="reviewActionSequenceHint"');
   });
 

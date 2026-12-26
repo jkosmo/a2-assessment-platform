@@ -336,11 +336,11 @@ export function createAppealRepository(client: AppealRepositoryClient = prisma) 
     // #790: atomic guarded resolve. Same guard as the claim: the appeal must not already be terminal, and
     // (unless admin takeover) must be unassigned or ours. count 0 → another handler resolved first → the
     // caller raises ConflictError, rolling back the transaction BEFORE any resolution decision is appended.
+    // #1206: begrunnelsen står i vedtaket (decisionReason). resolutionNote skrives bare av supersedeMany.
     markAppealResolvedGuarded(
       appealId: string,
       handlerId: string,
       resolvedAt: Date,
-      resolutionNote: string,
       allowTakeover: boolean,
     ) {
       return client.appeal.updateMany({
@@ -353,7 +353,6 @@ export function createAppealRepository(client: AppealRepositoryClient = prisma) 
           appealStatus: "RESOLVED",
           resolvedAt,
           resolvedById: handlerId,
-          resolutionNote,
         },
       });
     },

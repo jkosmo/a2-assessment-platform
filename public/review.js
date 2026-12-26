@@ -14,7 +14,7 @@ import { localizeDecisionReason } from "/static/decision-reason.js";
 import { showToast } from "/static/toast.js";
 import { describeApiError } from "/static/api-error.js";
 import { OUTCOME_FAILED, OUTCOME_PASSED, rawPassFailState } from "/static/outcome.js";
-import { decisionHistoryActorKey, decisionHistoryOutcome } from "/static/decision-history.js";
+import { decisionForCase, decisionHistoryActorKey, decisionHistoryOutcome } from "/static/decision-history.js";
 import {
   findMatchingPreset,
   resolveRoleSwitchState,
@@ -57,7 +57,6 @@ const manualReviewDetails = document.getElementById("manualReviewDetails");
 const claimReviewButton = document.getElementById("claimReview");
 const overrideReviewButton = document.getElementById("overrideReview");
 const reviewDecisionReasonInput = document.getElementById("reviewDecisionReason");
-const reviewOverrideReasonInput = document.getElementById("reviewOverrideReason");
 const reviewPassFailTotalInput = document.getElementById("reviewPassFailTotal");
 const reviewActionSequenceHint = document.getElementById("reviewActionSequenceHint");
 const overrideValidationMessage = document.getElementById("overrideValidationMessage");
@@ -80,7 +79,6 @@ const appealHandlerDetails = document.getElementById("appealHandlerDetails");
 const claimAppealButton = document.getElementById("claimAppeal");
 const resolveAppealButton = document.getElementById("resolveAppeal");
 const handlerDecisionReasonInput = document.getElementById("handlerDecisionReason");
-const handlerResolutionNoteInput = document.getElementById("handlerResolutionNote");
 const handlerPassFailTotalInput = document.getElementById("handlerPassFailTotal");
 const resolveValidationMessage = document.getElementById("resolveValidationMessage");
 // v1.2.19 (#349): strukturerte content-slots i appeal-detail-panelet.
@@ -978,7 +976,6 @@ function setSelectedReview(reviewId, resetInputs = false) {
 
 function resetOverrideInputs() {
   reviewDecisionReasonInput.value = "";
-  reviewOverrideReasonInput.value = "";
   reviewPassFailTotalInput.value = defaultOverridePassFailValue;
   resetOverrideValidationFeedback();
 }
@@ -986,8 +983,6 @@ function resetOverrideInputs() {
 function resetOverrideValidationFeedback() {
   reviewDecisionReasonInput.classList.remove("is-invalid");
   reviewDecisionReasonInput.setAttribute("aria-invalid", "false");
-  reviewOverrideReasonInput.classList.remove("is-invalid");
-  reviewOverrideReasonInput.setAttribute("aria-invalid", "false");
   overrideValidationMessage.classList.remove("field-error");
   overrideValidationMessage.removeAttribute("role");
   overrideValidationMessage.textContent = "";
@@ -1003,10 +998,8 @@ function setOverrideValidationError(message, field = null) {
 
 function validateOverrideInput() {
   const decisionReason = reviewDecisionReasonInput.value.trim();
-  const overrideReason = reviewOverrideReasonInput.value.trim();
   if (decisionReason.length < 5) return { valid: false, message: t("manualReview.validation.decisionReasonMin"), field: reviewDecisionReasonInput };
-  if (overrideReason.length < 5) return { valid: false, message: t("manualReview.validation.overrideReasonMin"), field: reviewOverrideReasonInput };
-  return { valid: true, decisionReason, overrideReason };
+  return { valid: true, decisionReason };
 }
 
 // ── Manual Review: API ─────────────────────────────────────────────────────────
@@ -1264,6 +1257,10 @@ function renderAppealHandlerDetails(details) {
   const latestDecision = submission.decisions?.[0] ?? submission.latestDecision ?? null;
   const latestLlmEvaluation = Array.isArray(submission.llmEvaluations) ? submission.llmEvaluations[0] ?? null : null;
   const latestManualReview = Array.isArray(submission.manualReviews) ? submission.manualReviews[0] ?? null : null;
+  // #1206: begrunnelsene leses fra vedtakene, ikke fra Appeal.resolutionNote og ManualReview.overrideReason. De kolonnene
+  // skrives ikke lenger når en sak avgjøres, og i en sak som er erstattet av en ny innlevering, står det et merke der.
+  const resolutionDecision = decisionForCase(submission.decisions, "APPEAL_RESOLUTION", appeal.resolvedAt);
+  const overrideDecision = decisionForCase(submission.decisions, "MANUAL_OVERRIDE", latestManualReview?.reviewedAt);
   const completedMcqAttempts = Array.isArray(submission.mcqAttempts)
     ? submission.mcqAttempts.filter((a) => a?.completedAt) : [];
   const latestMcqAttempt = completedMcqAttempts[0] ?? null;
@@ -1285,7 +1282,7 @@ function renderAppealHandlerDetails(details) {
     `${t("appealHandler.details.claimedAt")}: ${formatDateTime(appeal.claimedAt)}`,
     `${t("appealHandler.details.resolvedAt")}: ${formatDateTime(appeal.resolvedAt)}`,
     `${t("appealHandler.details.handlerId")}: ${appeal.resolvedById ?? appeal.resolvedBy?.id ?? "-"}`,
-    `${t("appealHandler.details.resolutionNote")}: ${normalizeMultilineText(appeal.resolutionNote)}`,
+    `${t("appealHandler.details.decisionReason")}: ${assessorDecisionReason(resolutionDecision)}`,
     "",
     `=== ${t("appealHandler.details.section.submission")} ===`,
     `${t("appealHandler.details.deliveryType")}: ${submission.deliveryType ?? "-"}`,
@@ -1334,7 +1331,7 @@ function renderAppealHandlerDetails(details) {
     lines.push(`${t("appealHandler.details.manualReviewCreatedAt")}: ${formatDateTime(latestManualReview.createdAt)}`);
     lines.push(`${t("appealHandler.details.manualReviewReviewedAt")}: ${formatDateTime(latestManualReview.reviewedAt)}`);
     lines.push(`${t("appealHandler.details.manualReviewOverrideDecision")}: ${latestManualReview.overrideDecision ?? "-"}`);
-    lines.push(`${t("appealHandler.details.manualReviewOverrideReason")}: ${normalizeMultilineText(latestManualReview.overrideReason)}`);
+    lines.push(`${t("appealHandler.details.manualReviewOverrideReason")}: ${assessorDecisionReason(overrideDecision)}`);
   } else {
     lines.push(t("appealHandler.details.noManualReviewHistory"));
   }
@@ -1381,8 +1378,9 @@ function renderAppealHandlerDetails(details) {
     history.push({
       actor: t("case.history.review"),
       when: formatDateTime(latestManualReview.reviewedAt),
-      decision: latestManualReview.overrideDecision ?? "-",
-      reason: latestManualReview.overrideReason,
+      // Uten vedtak (erstattet av en ny innlevering, eller ikke avgjort ennå) vises statusen.
+      decision: latestManualReview.overrideDecision ?? localizeManualReviewStatus(latestManualReview.reviewStatus),
+      reason: overrideDecision ? assessorDecisionReason(overrideDecision) : "",
     });
   }
   history.push({
@@ -1395,8 +1393,8 @@ function renderAppealHandlerDetails(details) {
     history.push({
       actor: t("case.history.appealResolution"),
       when: formatDateTime(appeal.resolvedAt),
-      decision: `${formatAppealPassFail(latestDecision?.passFailTotal)}`,
-      reason: appeal.resolutionNote,
+      decision: resolutionDecision ? formatAppealPassFail(resolutionDecision.passFailTotal) : localizeAppealStatus(appeal.appealStatus),
+      reason: resolutionDecision ? assessorDecisionReason(resolutionDecision) : "",
     });
   }
   paintCaseHistory(appealDecisionHistory, history);
@@ -1414,7 +1412,6 @@ function setSelectedAppeal(appealId, resetInputs = false) {
 
 function resetResolutionInputs() {
   handlerDecisionReasonInput.value = "";
-  handlerResolutionNoteInput.value = "";
   handlerPassFailTotalInput.value = defaultResolutionPassFailValue;
   resetResolveValidationFeedback();
 }
@@ -1422,8 +1419,6 @@ function resetResolutionInputs() {
 function resetResolveValidationFeedback() {
   handlerDecisionReasonInput.classList.remove("is-invalid");
   handlerDecisionReasonInput.setAttribute("aria-invalid", "false");
-  handlerResolutionNoteInput.classList.remove("is-invalid");
-  handlerResolutionNoteInput.setAttribute("aria-invalid", "false");
   resolveValidationMessage.classList.remove("field-error");
   resolveValidationMessage.removeAttribute("role");
   resolveValidationMessage.textContent = "";
@@ -1439,10 +1434,8 @@ function setResolveValidationError(message, field = null) {
 
 function validateResolveAppealInput() {
   const decisionReason = handlerDecisionReasonInput.value.trim();
-  const resolutionNote = handlerResolutionNoteInput.value.trim();
   if (decisionReason.length < 5) return { valid: false, message: t("appealHandler.validation.decisionReasonMin"), field: handlerDecisionReasonInput };
-  if (resolutionNote.length < 5) return { valid: false, message: t("appealHandler.validation.resolutionNoteMin"), field: handlerResolutionNoteInput };
-  return { valid: true, decisionReason, resolutionNote };
+  return { valid: true, decisionReason };
 }
 
 // ── Appeal: API ────────────────────────────────────────────────────────────────
@@ -1661,7 +1654,6 @@ overrideReviewButton.addEventListener("click", async () => {
         body: JSON.stringify({
           passFailTotal: reviewPassFailTotalInput.value === "true",
           decisionReason: validation.decisionReason,
-          overrideReason: validation.overrideReason,
         }),
       });
       showToast(t("manualReview.resolved"), "success");
@@ -1687,9 +1679,6 @@ overrideReviewButton.addEventListener("click", async () => {
 });
 
 reviewDecisionReasonInput.addEventListener("input", () => {
-  if (overrideValidationMessage.textContent) resetOverrideValidationFeedback();
-});
-reviewOverrideReasonInput.addEventListener("input", () => {
   if (overrideValidationMessage.textContent) resetOverrideValidationFeedback();
 });
 
@@ -1729,7 +1718,6 @@ resolveAppealButton.addEventListener("click", async () => {
         body: JSON.stringify({
           passFailTotal: handlerPassFailTotalInput.value === "true",
           decisionReason: validation.decisionReason,
-          resolutionNote: validation.resolutionNote,
         }),
       });
       showToast(t("appealHandler.resolved"), "success");
@@ -1755,9 +1743,6 @@ resolveAppealButton.addEventListener("click", async () => {
 });
 
 handlerDecisionReasonInput.addEventListener("input", () => {
-  if (resolveValidationMessage.textContent) resetResolveValidationFeedback();
-});
-handlerResolutionNoteInput.addEventListener("input", () => {
   if (resolveValidationMessage.textContent) resetResolveValidationFeedback();
 });
 

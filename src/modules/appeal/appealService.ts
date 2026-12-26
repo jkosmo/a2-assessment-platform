@@ -269,7 +269,6 @@ export async function resolveAppeal(input: {
   handlerId: string;
   passFailTotal: boolean;
   decisionReason: string;
-  resolutionNote: string;
   isAdmin?: boolean;
 }) {
   const appeal = await appealRepository.findAppealForResolution(input.appealId);
@@ -329,7 +328,8 @@ export async function resolveAppeal(input: {
     moduleId: appeal.submission.moduleId,
     locale: resolveLocale,
     passFailTotal: input.passFailTotal,
-    resolutionNote: input.resolutionNote,
+    // #1206: feltet i hendelsen beholder navnet, så en gammel worker under utrullingen også får teksten.
+    resolutionNote: input.decisionReason,
   });
 
   // #946: kursfullføringen ligger nå på outboxen, lagt der inne i transaksjonen i
@@ -344,7 +344,7 @@ type ResolutionDecision = NonNullable<ResolutionAppeal["submission"]["decisions"
 
 async function resolveAppealCommand(
   appeal: ResolutionAppeal,
-  input: { handlerId: string; passFailTotal: boolean; decisionReason: string; resolutionNote: string; isAdmin?: boolean },
+  input: { handlerId: string; passFailTotal: boolean; decisionReason: string; isAdmin?: boolean },
   latestDecision: ResolutionDecision,
   finalisedAt: Date,
 ) {
@@ -359,7 +359,6 @@ async function resolveAppealCommand(
       appeal.id,
       input.handlerId,
       finalisedAt,
-      input.resolutionNote,
       input.isAdmin ?? false,
     );
     if (transition.count === 0) {

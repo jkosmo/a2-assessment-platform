@@ -417,7 +417,7 @@ describe("#934 5a-3 bevis: sannhetstabellen", () => {
   async function appealOverturned(userId: string, submissionId: string) {
     const appeal = await prisma.appeal.create({ data: { submissionId, appealedById: userId, appealReason: "Jeg ber om en ny vurdering.", appealStatus: "OPEN" }, select: { id: true } });
     expect((await request(app).post(`/api/appeals/${appeal.id}/claim`).set(HANDLER)).status).toBe(200);
-    const response = await request(app).post(`/api/appeals/${appeal.id}/resolve`).set(HANDLER).send({ passFailTotal: false, decisionReason: "Stryk etter anke.", resolutionNote: "Ny vurdering er gjort." });
+    const response = await request(app).post(`/api/appeals/${appeal.id}/resolve`).set(HANDLER).send({ passFailTotal: false, decisionReason: "Stryk etter anke." });
     expect(response.status, JSON.stringify(response.body).slice(0, 300)).toBe(200);
   }
 

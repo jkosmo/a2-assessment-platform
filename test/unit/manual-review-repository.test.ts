@@ -38,7 +38,6 @@ describe("manual review repository", () => {
       reviewStatus: "RESOLVED",
       reviewedAt,
       overrideDecision: "PASS",
-      overrideReason: "Validated against rubric.",
       allowTakeover: false,
     });
 
@@ -49,12 +48,12 @@ describe("manual review repository", () => {
         reviewStatus: { notIn: ["RESOLVED", "SUPERSEDED"] },
         OR: [{ reviewerId: null }, { reviewerId: "reviewer-1" }],
       },
+      // #1206: toHaveBeenCalledWith er nøyaktig, så overrideReason skrives ikke.
       data: {
         reviewerId: "reviewer-1",
         reviewStatus: "RESOLVED",
         reviewedAt,
         overrideDecision: "PASS",
-        overrideReason: "Validated against rubric.",
       },
     });
   });

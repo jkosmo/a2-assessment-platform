@@ -143,7 +143,6 @@ describe("MVP reporting endpoints", () => {
       .send({
         passFailTotal: true,
         decisionReason: "Appeal resolved and decision confirmed after second review.",
-        resolutionNote: "Confirmed based on complete evidence package.",
       });
     expect(resolveAppealResponse.status).toBe(200);
 

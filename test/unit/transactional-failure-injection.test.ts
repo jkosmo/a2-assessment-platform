@@ -369,7 +369,6 @@ describe("transactional failure injection", () => {
           reviewerId: "reviewer-1",
           passFailTotal: true,
           decisionReason: "Override pass.",
-          overrideReason: "Reviewer accepts.",
         }),
       ).rejects.toThrow("DB write failed");
 
@@ -399,7 +398,6 @@ describe("transactional failure injection", () => {
           reviewerId: "reviewer-1",
           passFailTotal: true,
           decisionReason: "Override pass.",
-          overrideReason: "Reviewer accepts.",
         }),
       ).rejects.toThrow("Row locked by concurrent request");
 
@@ -423,7 +421,6 @@ describe("transactional failure injection", () => {
           reviewerId: "reviewer-1",
           passFailTotal: false,
           decisionReason: "Override fail.",
-          overrideReason: "Response insufficient.",
         }),
       ).rejects.toThrow("FK constraint violation");
 
@@ -453,7 +450,6 @@ describe("transactional failure injection", () => {
         reviewerId: "reviewer-1",
         passFailTotal: true,
         decisionReason: "Override pass.",
-        overrideReason: "Reviewer accepts.",
       });
 
       expect(result).toMatchObject({
@@ -484,7 +480,6 @@ describe("transactional failure injection", () => {
           handlerId: "handler-1",
           passFailTotal: true,
           decisionReason: "Appeal accepted.",
-          resolutionNote: "Resolved after review.",
         }),
       ).rejects.toThrow("DB write failed");
 
@@ -515,7 +510,6 @@ describe("transactional failure injection", () => {
           handlerId: "handler-1",
           passFailTotal: true,
           decisionReason: "Appeal accepted.",
-          resolutionNote: "Resolved after review.",
         }),
       ).rejects.toThrow("Optimistic lock conflict");
 
@@ -539,7 +533,6 @@ describe("transactional failure injection", () => {
           handlerId: "handler-1",
           passFailTotal: true,
           decisionReason: "Appeal accepted.",
-          resolutionNote: "Resolved after review.",
         }),
       ).rejects.toThrow("Deadlock detected");
 
@@ -569,7 +562,6 @@ describe("transactional failure injection", () => {
         handlerId: "handler-1",
         passFailTotal: true,
         decisionReason: "Appeal accepted.",
-        resolutionNote: "Resolved after review.",
       });
 
       expect(result).toMatchObject({

@@ -29,9 +29,9 @@ const listQuerySchema = z.object({
 });
 
 const overrideBodySchema = z.object({
+  // #1206: ett felt. En åpen fane med den gamle siden sender fortsatt `overrideReason`; skjemaet er ikke strengt, så det tas bort her.
   passFailTotal: z.boolean(),
   decisionReason: z.string().trim().min(5),
-  overrideReason: z.string().trim().min(5),
 });
 
 reviewsRouter.get("/", async (request, response) => {

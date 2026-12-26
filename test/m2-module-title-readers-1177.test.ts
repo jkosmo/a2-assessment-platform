@@ -207,7 +207,7 @@ describe("#1177 skive 2: e-postene når anken tas og avgjøres, og når sensor o
     expect(JSON.stringify(workspace.body)).toContain(m.nb(1));
     expect(JSON.stringify(workspace.body)).not.toContain(`${m.base} ARBEID`);
     const resolved = await request(app).post(`/api/appeals/${appealId}/resolve`).set(handler).send({
-      passFailTotal: true, decisionReason: "Vurderingen står etter ny gjennomgang.", resolutionNote: "Ingen endring.",
+      passFailTotal: true, decisionReason: "Vurderingen står etter ny gjennomgang.",
     });
     expect(resolved.status, show(resolved)).toBe(200);
     const titles = await titlesFor(appealId);
@@ -233,7 +233,7 @@ describe("#1177 skive 2: e-postene når anken tas og avgjøres, og når sensor o
     const review = await prisma.manualReview.create({ data: { submissionId: submission.id, triggerReason: "Fikstur for #1177." }, select: { id: true } });
     expect((await request(app).post(`/api/reviews/${review.id}/claim`).set(reviewer)).status).toBe(200);
     const override = await request(app).post(`/api/reviews/${review.id}/override`).set(reviewer)
-      .send({ passFailTotal: true, decisionReason: "Sensor vurderte svaret som godt nok.", overrideReason: "Dekker kriteriene." });
+      .send({ passFailTotal: true, decisionReason: "Sensor vurderte svaret som godt nok." });
     expect(override.status, show(override)).toBe(200);
     const titles = (await titlesFor(submission.id)).filter((t) => t !== undefined);
     expect(titles.length).toBeGreaterThan(0);

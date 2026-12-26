@@ -131,6 +131,7 @@ describe("e-post gjennom rutene", () => {
     expect(mails[0].content.subject).not.toMatch(/ikke bestått/i);
   });
 
+  // Sender også det gamle feltet, som en åpen fane med siden fra før #1206 gjør. Det godtas og lagres ikke.
   it("sensor ble ferdig før raden gikk: deltakeren får resultatet, ikke e-posten om sensor etterpå", async () => {
     const participant = seededParticipant;
     const reviewer = headers("sensor-person", "REVIEWER");
@@ -147,6 +148,7 @@ describe("e-post gjennom rutene", () => {
       .set(reviewer)
       .send({ passFailTotal: false, decisionReason: "Manual reviewer overrode the decision.", overrideReason: "Insufficient practical depth." });
     expect(override.status).toBe(200);
+    expect((await prisma.manualReview.findUniqueOrThrow({ where: { id: review.id } })).overrideReason).toBeNull();
 
     await deliverOutboxEvent({ type: row.type, payloadJson: row.payloadJson });
     expect(mailsTo(participant["x-user-email"])).toHaveLength(0);
@@ -208,7 +210,9 @@ describe("e-post gjennom rutene", () => {
       .post(`/api/appeals/${appealId}/resolve`)
       .set(handler)
       .send({ passFailTotal: true, decisionReason: "Adjusted after a second review.", resolutionNote: "The evidence supports a pass, see the rubric." });
+    // Det gamle feltet er med i kallet, som fra en åpen fane med siden fra før #1206. Det godtas og lagres ikke.
     expect(resolved.status).toBe(200);
+    expect((await prisma.appeal.findUniqueOrThrow({ where: { id: appealId } })).resolutionNote).toBeNull();
 
     const rows = await rowsFor(OUTBOX_EVENT_TYPES.appealNotification, submissionId);
     expect(rows).toHaveLength(3);
@@ -216,6 +220,13 @@ describe("e-post gjennom rutene", () => {
     const mails = mailsTo(participant["x-user-email"]);
     expect(mails).toHaveLength(3);
     for (const mail of mails) expectOwnLink(mail, `${BASE}/participant?moduleId=${moduleId}`, "anke.jpg");
+    // #1206: e-posten om utfallet har samme begrunnelse som resultatsiden.
+    const outcome = mails.filter((mail) => mail.content.plainText.includes("Adjusted after a second review."));
+    expect(outcome).toHaveLength(1);
+    expect(outcome[0].content.html).toContain("Adjusted after a second review.");
+    expect(outcome[0].content.plainText).not.toContain("see the rubric");
+    const result = await request(app).get(`/api/submissions/${submissionId}/result`).set(participant);
+    expect(result.body.participantGuidance.decisionReason).toBe("Adjusted after a second review.");
   });
 
   // #1142 skive 3: tildelingen sender ingenting selv. Jobben i workeren lager raden, samler den et kvarter senere, og

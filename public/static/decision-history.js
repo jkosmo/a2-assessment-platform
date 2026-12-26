@@ -32,6 +32,19 @@ export function decisionHistoryActorKey(decisionType) {
 }
 
 /**
+ * #1206: vedtaket som avgjorde nettopp DENNE saken (en manuell vurdering eller en anke), eller null.
+ *
+ * Saken og vedtaket skrives i samme transaksjon med samme klokkeslett, og har gjort det siden begge sakstypene ble laget (82ba710a), så tidspunktet
+ * peker ut riktig vedtak. Typen alene holder ikke: en innlevering kan ankes på nytt etter en avgjort anke, og da ville den
+ * nye anken vist begrunnelsen fra den gamle. En sak som er erstattet av en ny innlevering, har ikke noe vedtak.
+ */
+export function decisionForCase(decisions, decisionType, decidedAt) {
+  if (!Array.isArray(decisions) || !decidedAt) return null;
+  const time = new Date(decidedAt).getTime();
+  return decisions.find((d) => d?.decisionType === decisionType && new Date(d.finalisedAt).getTime() === time) ?? null;
+}
+
+/**
  * Hva raden skal si om utfallet.
  * @returns {"passed"|"failed"|"pending"|"unknown"}
  */

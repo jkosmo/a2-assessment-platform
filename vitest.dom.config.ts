@@ -18,9 +18,9 @@ export default defineConfig({
         find: /^\/static\/i18n\/(.*)$/,
         replacement: `${publicI18nDir}${path.sep}$1`,
       },
-      // Filer som ligger i public-rota, men serveres under /static (app.ts monterer begge): api-client.js.
+      // Filer som ligger i public-rota, men serveres under /static (app.ts monterer begge).
       {
-        find: /^\/static\/(api-client\.js)$/,
+        find: /^\/static\/(api-client\.js|participant-console-state\.js|consent-guard\.js)$/,
         replacement: `${path.dirname(publicStaticDir)}${path.sep}$1`,
       },
       {

@@ -148,7 +148,6 @@ describe("MVP appeal flow", () => {
       .send({
         passFailTotal: false,
         decisionReason: "Appeal handler resolved with fail due to missing practical evidence.",
-        resolutionNote: "Original decision was adjusted after detailed second review.",
       });
     expect(resolveResponse.status).toBe(200);
 
@@ -197,7 +196,13 @@ describe("MVP appeal flow", () => {
 
     const resolvedAppeal = await prisma.appeal.findUniqueOrThrow({ where: { id: appealId } });
     expect(resolvedAppeal.appealStatus).toBe("RESOLVED");
-    expect(resolvedAppeal.resolutionNote).toContain("adjusted");
+    // #1206: ett felt. Kolonnen skrives ikke lenger; begrunnelsen står i vedtaket, med samme klokkeslett som saken —
+    // det er slik ankevisningen finner riktig vedtak (decisionForCase, public/static/decision-history.js).
+    const reason = "Appeal handler resolved with fail due to missing practical evidence.";
+    expect(resolvedAppeal.resolutionNote).toBeNull();
+    expect(decisions[0].decisionReason).toBe(reason);
+    expect(decisions[0].finalisedAt).toEqual(resolvedAppeal.resolvedAt);
+    expect(resultAfterAppealResolve.body.participantGuidance.decisionReason).toBe(reason);
 
     // #1007: ankevarslene ligger på outboxen (create, claim og resolve — tre rader). Revisjonsraden
     // «participant_notification_sent» skrives først når leveringsarbeideren har levert dem, så

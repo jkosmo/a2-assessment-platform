@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decisionHistoryActorKey, decisionHistoryOutcome } from "../../public/static/decision-history.js";
+import { decisionForCase, decisionHistoryActorKey, decisionHistoryOutcome } from "../../public/static/decision-history.js";
 import { translations } from "../../public/i18n/manual-review-translations.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -73,5 +73,25 @@ describe("#1034 — sensorflaten bruker hjelperen, ikke en fast etikett", () => 
     expect(src).toContain('from "/static/decision-history.js"');
     expect(src).toContain("decisionHistoryActorKey(latestDecision.decisionType)");
     expect(src).toContain("submissionStatus: submission.status");
+  });
+});
+
+describe("#1206 — vedtaket som avgjorde en sak", () => {
+  const at = (ms) => new Date(Date.UTC(2026, 11, 20, 10, 0, 0, ms)).toISOString();
+  const first = { id: "a", decisionType: "APPEAL_RESOLUTION", finalisedAt: at(1) };
+  const second = { id: "b", decisionType: "APPEAL_RESOLUTION", finalisedAt: at(2) };
+  const override = { id: "c", decisionType: "MANUAL_OVERRIDE", finalisedAt: at(1) };
+  const decisions = [second, override, first];
+
+  it("samme type og samme tidspunkt gir riktig vedtak, også når saken er anket to ganger", () => {
+    expect(decisionForCase(decisions, "APPEAL_RESOLUTION", at(1))).toBe(first);
+    expect(decisionForCase(decisions, "APPEAL_RESOLUTION", at(2))).toBe(second);
+    expect(decisionForCase(decisions, "MANUAL_OVERRIDE", at(1))).toBe(override);
+  });
+
+  it("en sak uten vedtak gir null: ikke avgjort, eller erstattet av en ny innlevering", () => {
+    expect(decisionForCase(decisions, "APPEAL_RESOLUTION", null)).toBeNull();
+    expect(decisionForCase(decisions, "APPEAL_RESOLUTION", at(3))).toBeNull();
+    expect(decisionForCase(undefined, "APPEAL_RESOLUTION", at(1))).toBeNull();
   });
 });

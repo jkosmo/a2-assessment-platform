@@ -179,8 +179,7 @@
 
         <section class="case-section case-section-decision">
           <h3 data-i18n="case.section.yourDecision">Your decision</h3>
-          <div><label for="reviewDecisionReason" data-i18n="manualReview.overrideDecision">Decision reason</label><textarea id="reviewDecisionReason" rows="2" aria-describedby="overrideValidationMessage"></textarea></div>
-          <div><label for="reviewOverrideReason" data-i18n="manualReview.overrideReason">Override note</label><textarea id="reviewOverrideReason" rows="2" aria-describedby="overrideValidationMessage"></textarea></div>
+          <div><label for="reviewDecisionReason" data-i18n="manualReview.overrideDecision">Explanation to the participant</label><textarea id="reviewDecisionReason" rows="3" aria-describedby="reviewDecisionReasonHint overrideValidationMessage"></textarea><div class="small" id="reviewDecisionReasonHint" data-i18n="manualReview.decisionReasonHint">The participant sees this text on the results page.</div></div>
           <div>
             <label for="reviewPassFailTotal" data-i18n="manualReview.passFail">Final result</label>
             <select id="reviewPassFailTotal">
@@ -266,8 +265,7 @@
 
         <section class="case-section case-section-decision">
           <h3 data-i18n="case.section.yourDecision">Your decision</h3>
-          <div><label for="handlerDecisionReason" data-i18n="appealHandler.resolveDecision">Decision reason</label><textarea id="handlerDecisionReason" rows="2" aria-describedby="resolveValidationMessage"></textarea></div>
-          <div><label for="handlerResolutionNote" data-i18n="appealHandler.resolveNote">Resolution note</label><textarea id="handlerResolutionNote" rows="2" aria-describedby="resolveValidationMessage"></textarea></div>
+          <div><label for="handlerDecisionReason" data-i18n="appealHandler.resolveDecision">Explanation to the participant</label><textarea id="handlerDecisionReason" rows="3" aria-describedby="handlerDecisionReasonHint resolveValidationMessage"></textarea><div class="small" id="handlerDecisionReasonHint" data-i18n="appealHandler.decisionReasonHint">The participant sees this text on the results page and in the email about the outcome of the appeal.</div></div>
           <div>
             <label for="handlerPassFailTotal" data-i18n="appealHandler.passFail">Pass/fail total</label>
             <select id="handlerPassFailTotal">

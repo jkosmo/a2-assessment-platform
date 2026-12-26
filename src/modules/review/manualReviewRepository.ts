@@ -209,13 +209,13 @@ export function createManualReviewRepository(client: ManualReviewRepositoryClien
 
     // #791: atomic guarded resolve. Same guard as the claim; count 0 → another reviewer finalized first →
     // ConflictError rolls the transaction back BEFORE a second MANUAL_OVERRIDE decision is appended.
+    // #1206: begrunnelsen står i vedtaket (decisionReason). overrideReason skrives bare av supersedeMany.
     resolveManualReviewGuarded(data: {
       reviewId: string;
       reviewerId: string;
       reviewStatus: ReviewStatusType;
       reviewedAt: Date;
       overrideDecision: string;
-      overrideReason: string;
       allowTakeover: boolean;
     }) {
       return client.manualReview.updateMany({
@@ -229,7 +229,6 @@ export function createManualReviewRepository(client: ManualReviewRepositoryClien
           reviewStatus: data.reviewStatus,
           reviewedAt: data.reviewedAt,
           overrideDecision: data.overrideDecision,
-          overrideReason: data.overrideReason,
         },
       });
     },
