@@ -979,9 +979,9 @@ model CourseVersionNotice {
 }
 
 // #1140 etappe 3c (doc/design/PLAN_1140_E3.md, punkt 5): e-posten til et kurs' eiere når en modul i kurset har fått en ny
-// hovedversjon som kurset ikke står på. Én rad per kurs, modul, hovedversjon og eier (ikke den som publiserte). Radene lages i
-// samme transaksjon som publiseringen (`createModuleMajorNotices`, moduleMajorNotice.ts), og workeren sender dem én og én, med
-// god avstand (sendekvoten). Alt som skriver tabellen, bor i moduleMajorNotice.ts (vakt: test/module-major-notice-write-guard.test.js).
+// hovedversjon som kurset ikke står på. Én rad per kurs, modul, hovedversjon og eier (ikke den som publiserte).
+// #1204 (2.227.0): e-posten er fjernet. Ingenting lager eller sender rader lenger, men rader fra før kan ligge her. Tabellen fjernes
+// i utrulling 2. Til da setter `neutralizeEmailStateAfterProdCopy` ventende rader til `skipped` i en kopi fra prod.
 //
 // status: "waiting" | "queued" | "sending" | "sent" | "skipped" | "uncertain" | "failed", som `CourseVersionNotice`.
 model ModuleMajorNotice {

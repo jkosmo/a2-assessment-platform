@@ -9,7 +9,7 @@ To forenklinger, avgjort av produkteier 21.12.2026 og bygget parallelt i hver si
 **#1204, utrulling 1: kurseierne får ikke lenger e-post om en ny hovedversjon av en modul.** Merket «Ny hovedversjon» i kurslista
 og på modulraden er nok. Moduler følger nå samme regel som seksjoner.
 
-- **Borte:** radene i `ModuleMajorNotice`, jobben i workeren (`moduleMajorNoticeMonitor` i helsesvaret), e-posten og tekstene.
+- **Borte:** skrivingen av nye rader i `ModuleMajorNotice` (rader fra før blir liggende), jobben i workeren (`moduleMajorNoticeMonitor` i helsesvaret), e-posten og tekstene.
 - **Står til utrulling 2:** steget for tabellen i `npm run stage-copy:neutralize-email`. Saken sa at det skulle bort nå, men så lenge
   tabellen finnes, ville en kopi som rulles tilbake til 2.226.0, sendt det som ventet i prod (funn i QA-porten).
 - **Publiseringsdialogen** på modulsida har én tekst i stedet for tre: «Ingen kurs endres. Kursene med modulen viser at den nye
@@ -47,7 +47,13 @@ kurset fortsatt ligger bak. En fane åpnet på 2.227.0 får 400 når den avgjør
 **Kontroller:** enhet 3685/3685, DOM 115/115, integrasjon 1749/1749, nettleser 1512/1512. 32 mutasjoner, alle røde på riktig
 påstand (22 på enhets- og DOM-nivå, 10 på integrasjons- og nettlesernivå; den nye testen for #1204 er også rød mot koden i 2.226.0).
 
-<!-- QA-2227 -->
+**QA-porten (Codex):** runde 1 NO-GO, runde 2 GO. Funnet som ble rettet: nøytraliseringen etter en prod-kopi måtte beholdes så lenge
+tabellen finnes. **Rotårsak:** saken listet alt som brukte tabellen under «utrulling 1», også det som verner mot radene som blir
+liggende. Når en tabell fjernes i to steg, hører vernet mot gamle rader til samme steg som tabellen. Regelen om to steg i
+`CLAUDE.md` handler om kode som leser skjemaet, ikke om rader som venter; agenten så risikoen og førte den på lista, og jeg fulgte
+sakens tekst. Ingen ny rutine: porten er sjekken, og den virket.
+
+**Ikke prøvd:** en ekte e-post om en avgjort anke fra 2.227.0, og at en medeier ikke får e-post i en faktisk innboks.
 
 ## 2.226.0 - 2026-12-24
 
