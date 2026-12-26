@@ -193,7 +193,7 @@ http://localhost:3000/review
 
 - Queue shows `OPEN` / `IN_REVIEW` appeals by default
 - Use search to filter by participant/module/appeal
-- Select a row -> Claim appeal -> Resolve with outcome + resolution note
+- Select a row -> Claim appeal -> Resolve with outcome + explanation to the participant
 
 ### Calibration (`SUBJECT_MATTER_OWNER` / `ADMINISTRATOR` role)
 
