@@ -11,6 +11,22 @@ describe("admin content translation resources", () => {
     }
   });
 
+  // #1204: kurseierne får ikke e-post om en ny hovedversjon av en modul. Dialogen skal si at kursene viser den, og ikke love beskjed.
+  it("the module publish dialog promises no e-mail to the course owners, in any locale", () => {
+    const expected = {
+      "en-GB": "No course changes. The courses with the module show that the new version exists, and their owners can take it into use.",
+      nb: "Ingen kurs endres. Kursene med modulen viser at den nye versjonen finnes, og eierne kan ta den i bruk.",
+      nn: "Ingen kurs blir endra. Kursa med modulen viser at den nye versjonen finst, og eigarane kan ta han i bruk.",
+    };
+    expect(Object.keys(expected).sort()).toEqual([...supportedLocales].sort());
+    for (const locale of supportedLocales) {
+      expect(translations[locale]["shell.publish.versioned.majorCourses"]).toBe(expected[locale]);
+      const dialog = Object.entries(translations[locale]).filter(([key]) => key.startsWith("shell.publish.versioned."));
+      expect(dialog.length).toBeGreaterThan(5);
+      for (const [key, text] of dialog) expect(text, `${locale} ${key}`).not.toMatch(/e-?mail|e-post|beskjed|notified|are told/i);
+    }
+  });
+
   // #896 S3c (rewritten 2026-08-18): this list used to be the ADVANCED editor's vocabulary —
   // start-mode tabs, import panel, handoff dialog, its own module/rubric/prompt headings. That
   // page is deleted and 53 of the 56 keys went with it, so the test asserted that translations

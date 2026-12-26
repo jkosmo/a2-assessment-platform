@@ -11,7 +11,6 @@ import {
   getCourseAssignmentDigestMessage,
   getCourseMajorVersionNotificationMessage,
   getEmailReason,
-  getModuleMajorNoticeMessage,
   getModuleRevisedNotificationMessage,
   type EmailReason,
 } from "../../i18n/notificationMessages.js";
@@ -52,8 +51,6 @@ export type NotificationResult = {
    * or the participant may get the email twice. The outbox marks it failed, visibly, and does not retry.
    */
   ambiguous?: boolean;
-  /** #1140: ACS strupet (429) også etter siste forsøk. Raden kan tas igjen senere; feilen er ikke e-postens. */
-  throttled?: boolean;
 };
 
 /** A request we stopped waiting for: it may have reached the receiver. */
@@ -189,7 +186,6 @@ export async function sendViaAcs(input: {
       nextStepGuidance: input.body,
       failureReason,
       ambiguous: isCutOff(error),
-      throttled: classifyAcsError(error).throttled,
     };
   }
 }
@@ -529,44 +525,6 @@ export async function sendCourseMajorVersionNotification(input: CourseMajorVersi
       noticeId: input.noticeId,
       courseId: input.courseId,
       versionMajor: input.versionMajor,
-      recipient: { email: input.recipientEmail, locale: input.locale },
-    },
-  });
-}
-
-/** #1140 etappe 3c: e-posten til en kurseier om en ny hovedversjon av en modul i kurset. Titlene er alt på mottakerens språk. */
-export interface ModuleMajorNoticeEmailInput {
-  noticeId: string;
-  courseId: string;
-  recipientEmail: string;
-  recipientName?: string | null;
-  courseTitle: string;
-  /** Modulene e-posten nevner (én per kurs og eier: raden som sendes, og radene som ble slått sammen med den). Minst én. */
-  modules: Array<{ moduleId: string; title: string; versionMajor: number; shownMajor: number }>;
-  locale: SupportedLocale;
-}
-
-export function buildModuleMajorNoticeEmail(input: ModuleMajorNoticeEmailInput): IllustratedEmail {
-  return buildNotificationEmail({
-    locale: input.locale,
-    message: getModuleMajorNoticeMessage(input.locale, { courseTitle: input.courseTitle, modules: input.modules }),
-    reason: "courseOwner",
-    illustration: EMAIL_ILLUSTRATIONS.courseNewVersion,
-    // Kursbyggeren, der «Ta i bruk» står.
-    link: buildEmailLink(input.locale, "course", { adminCourseId: input.courseId }),
-  });
-}
-
-export async function sendModuleMajorNotice(input: ModuleMajorNoticeEmailInput): Promise<NotificationResult> {
-  return deliverIllustratedEmail({
-    recipientEmail: input.recipientEmail,
-    recipientName: input.recipientName,
-    email: buildModuleMajorNoticeEmail(input),
-    logPayload: {
-      notificationType: "module_major_notice",
-      noticeId: input.noticeId,
-      courseId: input.courseId,
-      modules: input.modules.map((module) => ({ moduleId: module.moduleId, versionMajor: module.versionMajor })),
       recipient: { email: input.recipientEmail, locale: input.locale },
     },
   });

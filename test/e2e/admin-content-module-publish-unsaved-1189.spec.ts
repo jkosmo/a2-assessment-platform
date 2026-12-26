@@ -35,7 +35,6 @@ async function aapneModulMedNyereUtkast(page: Page) {
         textOnly: false,
         coursesWithModule: 0,
         coursesOnLine: 0,
-        coursesNotified: 0,
       }),
     });
   });

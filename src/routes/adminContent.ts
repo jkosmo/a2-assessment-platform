@@ -4,7 +4,6 @@ import { prisma } from "../db/prisma.js";
 import { localizeContentText } from "../i18n/content.js";
 import { findCopyDetail } from "../modules/content/copiedFrom.js";
 import { findModuleCourseReach } from "../modules/course/courseVersioning.js";
-import { findModuleMajorNoticeTargets } from "../modules/course/moduleMajorNotice.js";
 import { countCurrentModulePasses, hasValidModulePass } from "../modules/course/moduleCredit.js";
 import { publishModuleVersioned } from "../modules/course/versionedPublishService.js";
 import { z } from "zod";
@@ -1194,7 +1193,7 @@ adminContentRouter.post("/modules/:moduleId/module-versions/:moduleVersionId/pub
 });
 
 // #934 skive 5a-3: tallene dialogen viser før publiseringen. #1140 etappe 3a: hvor mange kurs en mindre versjon går til, og hvor
-// mange kurs som har modulen (eierne deres får beskjed om en hovedversjon). De samme funksjonene som publiseringen bruker.
+// mange kurs som har modulen (en hovedversjon endrer ingen av dem). De samme funksjonene som publiseringen bruker.
 adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publish-preview-versioned", async (request, response) => {
   const actorId = request.context?.userId;
   if (!actorId) {
@@ -1213,7 +1212,7 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
     }
     const highest = await prisma.moduleVersion.aggregate({ where: { moduleId: request.params.moduleId }, _max: { versionMajor: true } });
     // #1140 etappe 3a: modulsida spør ikke per kurs. En mindre versjon går til kursene på modulens nyeste hovedversjon (første
-    // publisering blir 1.0, og kursene står på 1); en hovedversjon endrer ingen kurs, og eierne av kursene som har modulen, får beskjed.
+    // publisering blir 1.0, og kursene står på 1); en hovedversjon endrer ingen kurs.
     const reach = await findModuleCourseReach(prisma, request.params.moduleId, highest._max.versionMajor ?? 1);
     response.json({
       moduleId: request.params.moduleId,
@@ -1224,13 +1223,6 @@ adminContentRouter.get("/modules/:moduleId/module-versions/:moduleVersionId/publ
       textOnly: await isTextOnlyChange(prisma, request.params.moduleId, request.params.moduleVersionId),
       coursesWithModule: reach.withModule.length,
       coursesOnLine: reach.onLine.length,
-      // #1140 etappe 3c: kursene som får beskjed om en hovedversjon («Eierne av N kurs får beskjed»). SAMME utvalg som radene for
-      // e-posten (`findModuleMajorNoticeTargets`): ikke arkivert, står på en eldre hovedversjon, og har en eier utenom deg.
-      coursesNotified: (await findModuleMajorNoticeTargets(prisma, {
-        moduleId: request.params.moduleId,
-        major: (highest._max.versionMajor ?? 0) + 1,
-        publisherId: actorId,
-      })).length,
     });
   } catch (error) {
     if (error instanceof AppError) {

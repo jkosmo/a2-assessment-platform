@@ -73,9 +73,12 @@ endre en eldre linje, publiserer endringen som ny hovedversjon. Ingen forgrening
 
 - **Mindre versjon** (rettelse): går til alle kurs som står på den hovedversjonen, og de får en mindre kursversjon, som i dag.
   Bare modulens eiere og administrator.
-- **Hovedversjon:** ingen kurs endres. Eierne av kursene som bruker modulen, får beskjed, og kursbyggeren viser «Ny
-  hovedversjon tilgjengelig».
+- **Hovedversjon:** ingen kurs endres. Kurslista og kursbyggeren viser eierne av kursene som bruker modulen, at en «Ny
+  hovedversjon» er tilgjengelig.
 - Dialogen spør bare om mindre eller hoved for **modulen**. Spørsmålene per berørt kurs forsvinner.
+
+> **Endret 2026-12-21 (produkteier, #1204):** kurseierne får ikke lenger e-post. Merket i kurslista og på modulraden er nok, som for
+> seksjoner. E-posten kom i etappe 3c (2.210.0).
 
 ### 5. Kursutkastet og publisering av kurset
 
@@ -154,7 +157,7 @@ Hver etappe kan rulles ut alene, endrer så lite som mulig for brukerne, og blir
 |---|---|---|
 | 1 | **Vist hovedversjon per kurs, og den ene funksjonen for hvilken versjon en deltaker får.** Feltet står tomt (følger modulens nyeste, som i dag). Deltakersiden sier hvilket kurs modulen åpnes fra. | Nei |
 | 2 | **Kursutkast**, bak bryter: «Lagre» skriver til utkastet, «Publiser utkastet» skriver det til kurset med dagens lagring. «Publiser nye versjoner» står som egen knapp. Bryteren av i prod til etappe 3 (`doc/design/PLAN_1140_E2.md`). | Bare på stage |
-| 3 | **Vendingen og den ene publiseringen:** ny hovedversjon av en modul endrer ikke kursene; «ta i bruk» i kursbyggeren; beskjed til eierne. «Publiser» sender ut utkastet og nye versjoner samlet, med ett svar. Det gamle maskineriet fjernes. Bryteren på i prod. | Ja |
+| 3 | **Vendingen og den ene publiseringen:** ny hovedversjon av en modul endrer ikke kursene; «ta i bruk» i kursbyggeren; merke hos kursene som ligger bak (e-posten til eierne er fjernet i #1204). «Publiser» sender ut utkastet og nye versjoner samlet, med ett svar. Det gamle maskineriet fjernes. Bryteren på i prod. | Ja |
 | 4 | **Kursfil og skillet til utkast**, og ny hovedversjon av andres modul. | Ja |
 | 5 | **Seksjoner** med samme mønster. Bygget: 2.218.0–2.219.0. | Ja |
 | 6 | Skillet og dokumentasjonen følger etappe 4. | |
@@ -180,6 +183,7 @@ Hver etappe kan rulles ut alene, endrer så lite som mulig for brukerne, og blir
   (første avgjørelse, nå reserven). En bestått teller i hvert kurs etter kravet der.
 - **Eldre hovedversjoner fryses:** ingen rettelser i en gammel linje når en nyere finnes.
 - **Kurseier kan lage ny hovedversjon av andres modul** for sitt kurs. Eierne av modulen og av andre kurs med modulen får
-  beskjed på e-post og i kursbyggeren.
+  beskjed på e-post og i kursbyggeren. (Begge deler er erstattet: andres modul klones, 2026-12-12, og e-posten er fjernet,
+  2026-12-21, #1204.)
 - **Seksjoner tas til slutt**, som egen etappe, og virker som i dag til da.
 - **Vi går videre.** Plan for etappe 1: `doc/design/PLAN_1140_E1.md`.

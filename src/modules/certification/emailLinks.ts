@@ -9,16 +9,13 @@ import type { SupportedLocale } from "../../i18n/locale.js";
 import type { EmailLink } from "./illustratedEmail.js";
 
 // #1142: `{ page: "myCourses" }` er «Mine kurs» uten id: den samlede e-posten om nye kurs kan nevne flere kurs.
-// #1140 etappe 3c: `{ adminCourseId }` er kurset i innholdsadministrasjonen (kursbyggeren), for e-posten til kursets eiere.
 export type EmailLinkTarget =
   | { courseId: string }
   | { moduleId: string }
   | { courseId: string; threadId: string }
-  | { page: "myCourses" }
-  | { adminCourseId: string };
+  | { page: "myCourses" };
 
 function targetPath(target: EmailLinkTarget): string {
-  if ("adminCourseId" in target) return `/admin-content/courses/${encodeURIComponent(target.adminCourseId)}`;
   if ("page" in target) return "/participant";
   if ("moduleId" in target) return `/participant?moduleId=${encodeURIComponent(target.moduleId)}`;
   if ("threadId" in target) return `/participant?courseId=${encodeURIComponent(target.courseId)}&threadId=${encodeURIComponent(target.threadId)}`;

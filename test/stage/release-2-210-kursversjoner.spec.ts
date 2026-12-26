@@ -28,7 +28,7 @@ import { arkiverKurs } from "./arkiver.js";
 // STAGE_KOLLEGA_EPOST (en e-postadresse for en eksisterende stage-bruker; ikke skrevet her, repoet er offentlig). Uten den hoppes
 // punkt 5 og 6 over. Ingen e-post går til kollegaen herfra: hen eier bare moduler og seksjoner, ikke kurs.
 //
-// E-posten om ny hovedversjon (`module_major_notice`) står i release-2-210-epost.spec.ts (to kjøringer, med venting imellom).
+// At en ny hovedversjon av en modul ikke gir e-post til kurseierne (#1204), står i release-2-210-epost.spec.ts.
 //
 // Det testen skriver på stage, alt med «Stage-test 2.210.0» og et tidsstempel i navnet: kurs, moduler og seksjoner, og to kursbevis
 // for testkontoen (punkt 6 og 8). Punkt 8 sender én e-post om ny kursversjon til testkontoen (#934 4b). Ryddingen avpubliserer,
@@ -298,8 +298,8 @@ test.afterAll(async () => {
 
 // ── Testene ──
 
-test("versjonen er minst 2.210.0, og kontoene finnes", async () => {
-  noter("versjon", await forventMinstVersjon(BASE, "2.210.0"));
+test("versjonen er minst 2.227.0, og kontoene finnes", async () => {
+  noter("versjon", await forventMinstVersjon(BASE, "2.227.0"));
   minId = await meg();
   kollegaId = await finnKollega();
   noter("kollega", kollegaId ? "satt (STAGE_KOLLEGA_EPOST)" : "ikke satt: punkt 5 og 6 hoppes over");
@@ -316,13 +316,13 @@ test("1. modulen får hovedversjon 2; kurs A tar den i bruk med «Ta i bruk» og
   tilstand1.b = await nyttKurs("kurs B blir stående", [{ type: "MODULE", moduleId: m.moduleId }]);
   for (const kurs of [tilstand1.a, tilstand1.b]) expect((await deltakerensVersjon(m.moduleId, kurs)).id).toBe(m.v1);
 
-  // Hovedversjonen fra modulsida (3a): ingen kurs endres. Testkontoen eier begge kursene alene, så ingen får e-post (den som
-  // publiserer, er unntatt); det står i release-2-210-epost.spec.ts.
+  // Hovedversjonen fra modulsida (3a): ingen kurs endres, og ingen får e-post (#1204).
   tilstand1.v2 = await nyVersjon(m.moduleId, "Spørsmål i versjon 2");
   const forhånd = await api("GET", `${modulsti(m.moduleId)}/module-versions/${tilstand1.v2}/publish-preview-versioned`);
-  noter("1: forhåndsvisning på modulsida", { status: forhånd.status, coursesWithModule: forhånd.json.coursesWithModule, coursesOnLine: forhånd.json.coursesOnLine, coursesNotified: forhånd.json.coursesNotified });
+  noter("1: forhåndsvisning på modulsida", { status: forhånd.status, coursesWithModule: forhånd.json.coursesWithModule, coursesOnLine: forhånd.json.coursesOnLine });
   expect(forhånd.status, vis(forhånd)).toBe(200);
-  expect(forhånd.json).toMatchObject({ coursesWithModule: 2, coursesNotified: 0 });
+  expect(forhånd.json).toMatchObject({ coursesWithModule: 2 });
+  expect(forhånd.json).not.toHaveProperty("coursesNotified");
   const hoved = await api("POST", `${modulsti(m.moduleId)}/module-versions/${tilstand1.v2}/publish-versioned`, { moduleVersion: "major" });
   expect(hoved.status, vis(hoved)).toBe(200);
   const rad = await bibliotekrad(m.moduleId);

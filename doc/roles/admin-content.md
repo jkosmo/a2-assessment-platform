@@ -69,7 +69,8 @@ spør dialogen om dette er en mindre versjon eller en hovedversjon, og sier hva 
 - **Mindre versjon** (rettelser og forbedringer) går til kursene som viser samme hovedversjon av modulen. Hvert av dem får en
   ny mindre versjon. Et kurs som fortsatt viser en eldre hovedversjon, endres ikke.
 - **Hovedversjon** (nytt innhold deltakerne må ta) endrer ingen kurs. Kursene viser den versjonen de har, til eieren av
-  kurset tar den nye i bruk. Meldingen til kurseierne og knappen for å ta den i bruk kommer i en senere versjon.
+  kurset tar den nye i bruk. Kurslista og raden for modulen i kursbyggeren viser at den nye versjonen finnes, og knappen
+  «Ta i bruk» står på raden. Kurseierne får ingen e-post.
 
 En eldre versjon i samme hovedversjon kan ikke settes live igjen når en nyere er publisert. Gjenopprett den som en ny versjon,
 og publiser den.

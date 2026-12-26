@@ -47,7 +47,6 @@ import {
 } from "../certification/participantNotificationService.js";
 import { EmailContainsLinkError } from "../certification/illustratedEmail.js";
 import { COURSE_MAJOR_EMAIL_PER_RUN, COURSE_MAJOR_EMAIL_SPACING_MS } from "./courseMajorVersionEmail.js";
-import { neutralizeModuleMajorNoticesAfterProdCopy } from "./moduleMajorNotice.js";
 import { neutralizeWeeklyDigestAfterProdCopy } from "../weeklyDigest/weeklyDigestJob.js";
 import { effectiveDeadline } from "./effectiveDeadline.js";
 
@@ -680,8 +679,6 @@ export type StageCopyNeutralizeSummary = {
   weeklyDigestsPendingSkipped: number;
   /** #1139: `skipped`-rader laget for uka, for nåbare uten rad. */
   weeklyDigestsWeekSkipped: number;
-  /** #1140 etappe 3c: `ModuleMajorNotice` i `waiting`, `queued` og `sending` som ble `skipped`. */
-  moduleMajorNoticesSkipped: number;
 };
 
 const COPIED_FROM_PROD = "copied_from_prod";
@@ -724,8 +721,6 @@ export async function neutralizeEmailStateAfterProdCopy(): Promise<StageCopyNeut
       });
       // #1139 (PLAN_1139 12.5): den ukentlige e-posten. Ventende rader → `skipped`, og `skipped` for uka for alle nåbare uten rad.
       const weekly = await neutralizeWeeklyDigestAfterProdCopy(tx, now);
-      // #1140 etappe 3c: e-posten til kurseierne om en ny hovedversjon av en modul. Ventende rader → `skipped`.
-      const moduleMajorNoticesSkipped = await neutralizeModuleMajorNoticesAfterProdCopy(tx, COPIED_FROM_PROD);
       return {
         pendingToBaseline,
         settledNow,
@@ -734,7 +729,6 @@ export async function neutralizeEmailStateAfterProdCopy(): Promise<StageCopyNeut
         outboxEventsFailed: failed.count,
         weeklyDigestsPendingSkipped: weekly.pendingSkipped,
         weeklyDigestsWeekSkipped: weekly.weekSkipped,
-        moduleMajorNoticesSkipped,
       };
     },
     { timeout: 60_000 },

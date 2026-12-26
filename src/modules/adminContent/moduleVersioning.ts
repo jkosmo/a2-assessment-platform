@@ -428,26 +428,6 @@ export async function filterCoursesOnModuleLine(
 }
 
 /**
- * #1140 etappe 3c (punkt 5): kursene av `courseIds` som står på en hovedversjon av modulen LAVERE enn `major`. De har en nyere
- * tilgjengelig og må ta den i bruk selv («Ta i bruk»). Et kurs uten kravrad for modulen følger modulens nyeste og er ikke med. Utvalget for e-posten
- * til kurseierne (moduleMajorNotice.ts): radene lages for disse kursene, tallet på modulsida er det samme, og jobben sjekker det
- * samme rett før sendingen (kurset har tatt den i bruk i mellomtiden: ingen e-post).
- */
-export async function filterCoursesBehindModuleMajor(
-  client: Pick<DbTransactionClient, "courseModuleRequirement">,
-  moduleId: string,
-  major: number,
-  courseIds: string[],
-): Promise<string[]> {
-  if (courseIds.length === 0) return [];
-  const shown = new Map((await findShownModuleMajors(client, { moduleIds: [moduleId], courseIds })).map((row) => [row.courseId, row.shownModuleMajor]));
-  return courseIds.filter((courseId) => {
-    const lock = shown.get(courseId);
-    return lock !== undefined && lock < major;
-  });
-}
-
-/**
  * #1140 etappe 3c (punkt 5): merket i kurslista. Hvor mange av modulene i hvert kurs som har en nyere publisert hovedversjon enn
  * kurset står på. Samme regel som raden i kursbyggeren («Ny hovedversjon tilgjengelig»: `newestMajor > shownMajor`, bare med lås).
  * Bare låste moduler kan ligge bak, så det holder å lese låsene gjennom den ene leseren (`findShownModuleMajors`) per kurs.

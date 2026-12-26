@@ -4,8 +4,9 @@ import { buildMockModuleExport, mockCommonApis } from "./admin-content-helpers.j
 // #934 skive 5b, skrevet om for #1140 etappe 3a (doc/design/PLAN_1140_E3.md, punkt 2): moduldialogen på modulsida. Påstandene er på
 // HVA som sendes og hva dialogen SIER, ikke på at dialogen finnes.
 //   - Dialogen spør bare mindre eller hoved for modulen. Ingen liste med valg per kurs, og ingen svar per kurs i kallet.
-//   - Én setning om følgen: «Går til N kurs» (mindre, kursene på linja) / «Ingen kurs endres. Eierne av N kurs får beskjed …»
-//     (hoved). Tallene kommer fra serveren (`coursesOnLine`, `coursesWithModule`, `coursesNotified`).
+//   - Én setning om følgen: «Går til N kurs» (mindre, kursene på linja) / «Ingen kurs endres. Kursene med modulen viser …» (hoved).
+//     Tallene kommer fra serveren (`coursesOnLine`, `coursesWithModule`). #1204: ingen får e-post om en hovedversjon, og dialogen
+//     lover ingen.
 //   - Avgjørelse 4 (produkteier 2026-11-30): ligger modulen i et kurs, spørres det ALLTID, også når ingen har bestått.
 //   - En gammel server (404) eller bryteren av (409 module_versioning_not_active) gir den gamle veien, som før.
 //   - 2.211.0 (#1140 3d): sida krever ikke `courses` i forhåndsvisningen. 2.212.0 (#1140 3e): tjeneren sender den ikke lenger, og
@@ -14,20 +15,20 @@ import { buildMockModuleExport, mockCommonApis } from "./admin-content-helpers.j
 const MODULE = "module-1";
 const VERSION = "module-1-version-2";
 
-/** Forhåndsvisningen slik tjeneren sender den i 2.212.0. `coursesNotified` følger `coursesWithModule` når testen ikke setter den. */
-const preview = (overrides: Record<string, unknown> = {}) => {
-  const body: Record<string, unknown> = {
-    moduleId: MODULE,
-    moduleVersion: { id: VERSION, versionNo: 2, versionMajor: null, versionMinor: null },
-    currentMajor: 2,
-    anyonePassed: true,
-    textOnly: false,
-    coursesWithModule: 4,
-    coursesOnLine: 3,
-    ...overrides,
-  };
-  return { coursesNotified: body.coursesWithModule, ...body };
-};
+/** Følgen av hovedversjon når modulen ligger i kurs. */
+const HOVED_NB = "Ingen kurs endres. Kursene med modulen viser at den nye versjonen finnes, og eierne kan ta den i bruk.";
+
+/** Forhåndsvisningen slik tjeneren sender den fra #1204 (uten `coursesNotified`). */
+const preview = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+  moduleId: MODULE,
+  moduleVersion: { id: VERSION, versionNo: 2, versionMajor: null, versionMinor: null },
+  currentMajor: 2,
+  anyonePassed: true,
+  textOnly: false,
+  coursesWithModule: 4,
+  coursesOnLine: 3,
+  ...overrides,
+});
 
 type Answer = { status: number; body: unknown };
 const off: Answer = { status: 409, body: { error: "module_versioning_not_active", message: "x" } };
@@ -162,11 +163,11 @@ test.describe("#1140 etappe 3a — modulsidas dialog uten kursliste", () => {
     await expect(dialog(page)).toBeHidden();
   });
 
-  test("hoved: «Ingen kurs endres», eierne får beskjed, og kallet har bare valget for modulen", async ({ page }) => {
+  test("hoved: «Ingen kurs endres», kursene viser den nye versjonen, og kallet har bare valget for modulen", async ({ page }) => {
     const calls = await setup(page, { previews: [on()] });
     await clickPublish(page);
     await kind(page, "major").check();
-    await expect(consequence(page)).toHaveText("Ingen kurs endres. Eierne av 4 kurs får beskjed og kan ta den i bruk.");
+    await expect(consequence(page)).toHaveText(HOVED_NB);
     await expect(dialog(page)).toContainText("Hovedversjon — blir 3.0");
     await send(page).click();
     await expect.poll(() => calls.versioned.length).toBe(1);
@@ -178,7 +179,7 @@ test.describe("#1140 etappe 3a — modulsidas dialog uten kursliste", () => {
     await clickPublish(page);
     await expect(consequence(page)).toHaveText("Går til 1 kurs.");
     await kind(page, "major").check();
-    await expect(consequence(page)).toHaveText("Ingen kurs endres. Eierne av 1 kurs får beskjed og kan ta den i bruk.");
+    await expect(consequence(page)).toHaveText(HOVED_NB);
     await kind(page, "minor").check();
     await expect(consequence(page)).toHaveText("Går til 1 kurs.");
     await send(page).click();
@@ -227,7 +228,7 @@ test.describe("#1140 etappe 3a — modulsidas dialog uten kursliste", () => {
     await expect(dialog(page)).toBeVisible();
     await expect(consequence(page)).toHaveText("Går til 3 kurs.");
     await kind(page, "major").check();
-    await expect(consequence(page)).toHaveText("Ingen kurs endres. Eierne av 4 kurs får beskjed og kan ta den i bruk.");
+    await expect(consequence(page)).toHaveText(HOVED_NB);
     await send(page).click();
     await expect.poll(() => calls.versioned.length).toBe(1);
     expect(calls.versioned[0]).toEqual({ moduleVersion: "major" });
@@ -333,9 +334,9 @@ test.describe("#1140 etappe 3a — modulsidas dialog uten kursliste", () => {
   });
 
   for (const [locale, tittel, mindre, hoved] of [
-    ["en-GB", "Publish a new version of the module", "Goes to 3 courses.", "No course changes. The owners of 4 courses are told and can take it into use."],
-    ["nb", "Publiser en ny versjon av modulen", "Går til 3 kurs.", "Ingen kurs endres. Eierne av 4 kurs får beskjed og kan ta den i bruk."],
-    ["nn", "Publiser ein ny versjon av modulen", "Går til 3 kurs.", "Ingen kurs blir endra. Eigarane av 4 kurs får beskjed og kan ta han i bruk."],
+    ["en-GB", "Publish a new version of the module", "Goes to 3 courses.", "No course changes. The courses with the module show that the new version exists, and their owners can take it into use."],
+    ["nb", "Publiser en ny versjon av modulen", "Går til 3 kurs.", HOVED_NB],
+    ["nn", "Publiser ein ny versjon av modulen", "Går til 3 kurs.", "Ingen kurs blir endra. Kursa med modulen viser at den nye versjonen finst, og eigarane kan ta han i bruk."],
   ] as const) {
     test(`teksten finnes på ${locale}, uten rå nøkler`, async ({ page }) => {
       await setup(page, { previews: [on()], locale });
@@ -347,6 +348,8 @@ test.describe("#1140 etappe 3a — modulsidas dialog uten kursliste", () => {
       await expect(consequence(page)).toHaveText(hoved);
       const tekst = await dialog(page).innerText();
       expect(tekst).not.toMatch(/courses\.version\.|shell\.publish\.|shell\.action\.|\{n\}|\{next\}/);
+      // #1204: dialogen lover ingen e-post eller beskjed.
+      expect(tekst).not.toMatch(/e-?mail|e-post|beskjed|are told/i);
     });
   }
 });
@@ -358,8 +361,9 @@ test.describe("#1140 etappe 3a — liten skjerm", () => {
       const calls = await setup(page, { previews: [on({ coursesWithModule: 1250, coursesOnLine: 1250 })], locale: "nn" });
       await page.goto(`/admin-content/module/${MODULE}/conversation`);
       await page.locator('[data-action-key="publish"], button').filter({ hasText: /^Publiser$/ }).first().click();
-      await kind(page, "major").check();
       await expect(consequence(page)).toContainText("1250");
+      await kind(page, "major").check();
+      await expect(consequence(page)).toContainText("Ingen kurs blir endra.");
 
       const el = dialog(page);
       expect(await el.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
@@ -387,52 +391,28 @@ test.describe("#1140 etappe 3a — liten skjerm", () => {
   }
 });
 
-// 2.210.0 (#1140 skive 3c): «Eierne av N kurs får beskjed» er sann. N kommer fra `coursesNotified` (findModuleMajorNoticeTargets: kursene
-// som får e-post), ikke fra alle kursene med modulen. Testene over sender det samme tallet for begge (mocken), så her skiller de seg.
-test.describe("2.210.0 — hoved: tallet er kursene som får beskjed", () => {
-  test("fire kurs med modulen, to får beskjed: setningen sier 2", async ({ page }) => {
-    await setup(page, { previews: [on({ coursesWithModule: 4, coursesNotified: 2 })] });
+// #1204: ingen får e-post om en hovedversjon. Setningen er den samme uansett hvor mange kurs modulen ligger i og hvem som eier dem.
+test.describe("#1204 — hoved: kursene viser den nye versjonen, og ingen får beskjed på e-post", () => {
+  for (const coursesWithModule of [1, 4]) {
+    test(`${coursesWithModule} kurs med modulen: samme setning`, async ({ page }) => {
+      await setup(page, { previews: [on({ coursesWithModule })] });
+      await clickPublish(page);
+      await kind(page, "major").check();
+      await expect(consequence(page)).toHaveText(HOVED_NB);
+    });
+  }
+
+  test("under utrullingen: en gammel tjener sender fortsatt `coursesNotified`. Feltet leses ikke", async ({ page }) => {
+    await setup(page, { previews: [on({ coursesNotified: 0 })] });
     await clickPublish(page);
     await kind(page, "major").check();
-    await expect(consequence(page)).toHaveText("Ingen kurs endres. Eierne av 2 kurs får beskjed og kan ta den i bruk.");
+    await expect(consequence(page)).toHaveText(HOVED_NB);
   });
 
-  test("ett kurs får beskjed: entall", async ({ page }) => {
-    await setup(page, { previews: [on({ coursesWithModule: 3, coursesNotified: 1 })] });
-    await clickPublish(page);
-    await kind(page, "major").check();
-    await expect(consequence(page)).toHaveText("Ingen kurs endres. Eierne av 1 kurs får beskjed og kan ta den i bruk.");
-  });
-
-  test("kurs med modulen, men ingen får beskjed: setningen sier det, og publiseringen går som vanlig", async ({ page }) => {
-    const calls = await setup(page, { previews: [on({ coursesWithModule: 2, coursesNotified: 0 })] });
-    await clickPublish(page);
-    await kind(page, "major").check();
-    await expect(consequence(page)).toHaveText(
-      "Ingen kurs endres, og ingen får beskjed på e-post: kursene med modulen er dine, arkivert eller uten andre eiere. De viser at den nye versjonen finnes, og den kan tas i bruk der.",
-    );
-    await send(page).click();
-    await expect.poll(() => calls.versioned.length).toBe(1);
-    expect(calls.versioned[0]).toEqual({ moduleVersion: "major" });
-  });
-
-  test("KONTROLL: ikke i noe kurs gir fortsatt «bare nummeret», også med feltet", async ({ page }) => {
-    await setup(page, { previews: [on({ coursesWithModule: 0, coursesOnLine: 0, coursesNotified: 0 })] });
+  test("KONTROLL: ikke i noe kurs gir fortsatt «bare nummeret»", async ({ page }) => {
+    await setup(page, { previews: [on({ coursesWithModule: 0, coursesOnLine: 0 })] });
     await clickPublish(page);
     await kind(page, "major").check();
     await expect(consequence(page)).toHaveText("Modulen ligger ikke i noe kurs, så bare nummeret på modulen endres.");
   });
-
-  for (const [locale, tekst] of [
-    ["en-GB", "No course changes, and nobody is told by e-mail: the courses with the module are yours, archived, or have no other owner. They show that the new version exists, and it can be taken into use there."],
-    ["nn", "Ingen kurs blir endra, og ingen får beskjed på e-post: kursa med modulen er dine, arkiverte eller utan andre eigarar. Dei viser at den nye versjonen finst, og han kan takast i bruk der."],
-  ] as const) {
-    test(`ingen får beskjed, på ${locale}`, async ({ page }) => {
-      await setup(page, { previews: [on({ coursesWithModule: 2, coursesNotified: 0 })], locale });
-      await page.goto(`/admin-content/module/${MODULE}/conversation`);
-      await page.locator('[data-action-key="publish"], button').filter({ hasText: /^(Publish|Publiser)$/ }).first().click();
-      await kind(page, "major").check();
-      await expect(consequence(page)).toHaveText(tekst);
-    });
-  }
 });

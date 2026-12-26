@@ -17,8 +17,8 @@ export type CoursePublishOutcome = { courseId: string; version: CourseVersionBum
  * ser i et kurs, endres bare når noen publiserer kurset.
  *   - Mindre for modulen: en mindre versjon til kursene som står på modulens nyeste hovedversjon, gjennom den ene veien
  *     (`applyMinorVersionToCoursesContaining`). Kurs på en eldre hovedversjon er fryst og røres ikke.
- *   - Hoved for modulen: modulen publiseres, og INGEN kurs endres: ingen kursversjon, intet krav hevet, ingen e-post. Kurseierne tar
- *     den nye hovedversjonen i bruk selv (3b), og får beskjed (3c).
+ *   - Hoved for modulen: modulen publiseres, og INGEN kurs endres: ingen kursversjon, intet krav hevet, ingen e-post. Kurseierne ser
+ *     merket i kurslista og på modulraden, og tar den nye hovedversjonen i bruk selv (3b).
  * Svarene per kurs fra før vendingen (`courseVersions`, `expectedCourseIds`, `confirmEmailRecipients`) ga `409 client_outdated` til
  * 2.212.0 (#1140 3e). Nå avvises de av det strenge skjemaet i ruta (`400 validation_error`), og ingenting er skrevet.
  */

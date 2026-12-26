@@ -122,7 +122,6 @@ async function openWithPublishFlag(page: Page) {
       textOnly: false,
       coursesWithModule: 0,
       coursesOnLine: 0,
-      coursesNotified: 0,
     })));
   const published: string[] = [];
   await page.route("**/api/admin/content/modules/*/module-versions/*/publish-versioned", (r: Route) => {

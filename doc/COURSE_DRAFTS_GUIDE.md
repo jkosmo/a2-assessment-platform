@@ -130,21 +130,16 @@ ingenting. Raden for modulen i kursbyggeren sier da **«Ny hovedversjon tilgjeng
 - Ligger det en ny versjon av en modul som kurset står på en eldre hovedversjon av, går den ikke ut med kurset før du har tatt
   den nyeste hovedversjonen i bruk.
 
-**Slik får du vite det** (fra 2.210.0, #1140 etappe 3c):
+**Slik får du vite det:**
 
 - Kurslista merker kurset **«Ny hovedversjon»**. Holder du over merket, står det hvor mange moduler det gjelder, og hva du
   skal gjøre: åpne kurset og trykk «Ta i bruk» på raden. Merket står bare på kurs du forvalter og som ikke er arkivert. På et
   publisert kurs forsvinner det først når utkastet med «Ta i bruk» er publisert; så lenge endringen bare ligger i utkastet,
   bruker kurset fortsatt den gamle versjonen, og merket står.
-- Hver eier av kurset får én e-post per kurs. Får flere moduler i kurset en ny hovedversjon før e-posten går, nevner den
-  samme e-posten alle. Den som publiserte modulen, får ingen. Et kurs som tar den nye versjonen i bruk i samme publisering,
-  får heller ingen. E-posten har en lenke til kurset.
-- E-postene sendes med minst 20 minutters mellomrom, så de ikke bruker opp sendekvoten for andre e-poster. En modul i ti kurs
-  gir ti e-poster, én hvert 20. minutt, altså over omtrent tre timer. Hver modul sjekkes rett før e-posten går: har kurset
-  tatt versjonen i bruk, eller er modulen fjernet fra kurset, er den ikke med. Er en enda nyere hovedversjon kommet, nevner
-  e-posten bare den nyeste. Er kurset arkivert, eller er du ikke lenger eier, sendes e-posten ikke.
-- Når du publiserer en hovedversjon fra modulsida, sier dialogen hvor mange kurs som får beskjed. Det er de samme kursene
-  som får e-post.
+- Du får ingen e-post. Kurset endres ikke før du tar versjonen i bruk, så du taper ingenting på å se merket senere. (E-posten
+  til kurseierne fantes fra 2.210.0 og er fjernet i #1204.)
+- Når du publiserer en hovedversjon fra modulsida, sier dialogen at ingen kurs endres, og at kursene med modulen viser at den
+  nye versjonen finnes.
 
 ## Ny hovedversjon av en seksjon (fra 2.219.0)
 
@@ -153,7 +148,7 @@ Seksjoner virker nå som moduler. Når du publiserer en seksjon som har vært pu
 - **Mindre versjon (en rettelse):** deltakerne ser den nye teksten med en gang, i kursene som står på seksjonens nyeste
   hovedversjon. Ingen må lese seksjonen på nytt.
 - **Hovedversjon:** ingen kurs endres. Hvert kurs med seksjonen får raden «Ny hovedversjon tilgjengelig (v2)» med **«Ta i bruk»**,
-  og kurslista merker kurset «Ny hovedversjon». Kurseierne får ikke e-post om seksjoner.
+  og kurslista merker kurset «Ny hovedversjon». Kurseierne får ingen e-post, som for moduler.
 
 «Ta i bruk» virker som for moduler: endringen ligger i utkastet til du trykker «Publiser» i kurset. Svarer du **hovedversjon**
 på kurset, må deltakerne lese den nye versjonen av seksjonen for å få kursbevis. Svarer du **mindre**, teller de gamle

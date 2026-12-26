@@ -643,7 +643,7 @@ export async function publishCourseCascade(
         : "minor";
       const repo = createCourseRepository(tx);
       const snapshot = await repo.snapshotContent(courseId);
-      const published = await publishEditionItems(tx, plan, actorId, courseKind, courseId);
+      const published = await publishEditionItems(tx, plan, actorId, courseKind);
       await applyMinorVersionToCoursesContaining(tx, itemRefs(published.minorItems), actorId, { exceptCourseId: courseId });
       const version = await applyCourseVersionChange(
         tx,
@@ -859,8 +859,6 @@ export async function publishEditionItems(
   plan: ReadonlyArray<{ type: "SECTION"; id: string } | { type: "MODULE"; id: string; versionId: string }>,
   actorId: string | undefined,
   courseKind: CourseVersionChoice,
-  // #1140 etappe 3c: kurset som publiseres. Det tar en modul som blir hovedversjon i bruk selv, og eierne får ingen beskjed om den.
-  courseId: string,
 ): Promise<{
   publishedItems: PublishedItemRef[];
   madeMajor: Array<{ moduleId: string; major: number }>;
@@ -889,7 +887,7 @@ export async function publishEditionItems(
     } else {
       const kind = await editionModuleKind(tx, item.id, item.versionId, courseKind);
       const before = await tx.moduleVersion.aggregate({ where: { moduleId: item.id }, _max: { versionMajor: true } });
-      const result = await publishModuleVersion(item.id, item.versionId, actorId as string, tx, { courseVersionHandledByCaller: true, moduleVersionKind: kind, adoptedByCourseId: courseId });
+      const result = await publishModuleVersion(item.id, item.versionId, actorId as string, tx, { courseVersionHandledByCaller: true, moduleVersionKind: kind });
       const major = result.versionMajor ?? null;
       if (kind === "major" && major !== null && major > (before._max.versionMajor ?? 0)) madeMajor.push({ moduleId: item.id, major });
       else minorItems.push({ type: "MODULE", id: item.id });
