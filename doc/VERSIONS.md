@@ -46,6 +46,9 @@ innlevering». **Utrulling:** ingen særskilte hensyn.
 
 **Kontroller:** enhet 3699 (og én hoppet over på Windows), DOM 115/115, integrasjon 1766/1766, nettleser 1529/1529.
 
+**Stage 27.12.2026 19:55:** web og worker friske, ingen feil i loggen, `release-2-231-anke` 3/3. En manuell vurdering lukket av en anke er
+ikke prøvd på stage; den er målt i integrasjonstesten.
+
 ## 2.230.0 - 2026-12-27
 
 Fire rettinger fra kompleksitetsskanningen 27.12.2026. Ingen migrering.
