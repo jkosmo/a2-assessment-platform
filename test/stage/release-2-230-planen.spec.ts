@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { arkiverKurs } from "./arkiver.js";
 import { vent } from "./pace.js";
 import { readServiceAuth, stageBaseUrl } from "./stageAuth.js";
 import { forventMinstVersjon } from "./versjon.js";
@@ -46,7 +47,14 @@ test.afterAll(async () => {
     if (!id) continue;
     let svar = await api("DELETE", `/${sti}/${id}`);
     if (svar.status >= 400) {
-      await api("POST", `/${sti}/${id}/archive`, {});
+      if (sti === "courses") {
+        await arkiverKurs(async (metode, full, kropp) => {
+          const s = await api(metode, full.replace("/api/admin/content", ""), kropp);
+          return { ...s, tekst: s.vis };
+        }, id);
+      } else {
+        await api("POST", `/${sti}/${id}/archive`, {});
+      }
       svar = await api("DELETE", `/${sti}/${id}`);
     }
     if (svar.status >= 400) rester.push(`${sti}: ${svar.vis}`);

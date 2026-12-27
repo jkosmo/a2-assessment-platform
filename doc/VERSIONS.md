@@ -52,7 +52,10 @@ den feilet igjen i neste fulle kjøring.** Feilmeldingen («1 valg, ventet 2» i
 
 **Tilbake:** koden til 2.229.0, 2.228.0 eller 2.227.0. **Utrulling:** ingen særskilte hensyn.
 
-**Kontroller:** enhet 3696 (og én hoppet over på Windows), DOM 115/115, integrasjon 1759/1759, nettleser 1522/1522.
+**Kontroller:** enhet 3696 (og én hoppet over på Windows), DOM 115/115, integrasjon 1759/1759, nettleser 1522/1522. CI grønn.
+
+**Stage 27.12.2026 12:40:** web og worker friske, ingen feil i loggen, `release-2-230-planen` 3/3. Første kjøring lot testens eget kurs
+stå igjen, fordi oppryddingen ikke brukte den felles hjelperen for arkivering (`test/stage/arkiver.ts`). Rettet, og restene er slettet.
 
 ## 2.229.0 - 2026-12-27
 
