@@ -815,6 +815,26 @@ Check:
 2. whether appeal ownership is clear
 3. whether queue is moving from `OPEN` to `IN_REVIEW` and `RESOLVED`
 
+### Database connections are used up
+
+Symptoms (#1219, 2026-12-27):
+- `remaining connection slots are reserved for roles with the SUPERUSER attribute` in the web or worker log
+- web `/healthz` returns 503, while `/version` returns 200
+- alert `db-connections-missing` (Azure has not measured the connections for 30 minutes) or `db-connections-high`
+
+The app can use 35 connections, not 50: 15 are reserved. Normal use is 24–28.
+
+Check who holds them before blaming the app or a deploy:
+1. Query `pg_stat_activity`, grouped by `usename`. If nobody can log in, stop the worker first. That frees up to ten connections.
+2. If `azuresu` (Azure's own user) holds most of them, the app is not the cause, and rolling back does not help.
+
+Recovery:
+1. Stop the worker. Web usually recovers within a minute. Waiting assessments and e-mails stay in the database.
+2. `az postgres flexible-server restart`. On 2026-12-27 it failed three times with `InternalServerError`.
+3. If restart fails: `az postgres flexible-server stop`, wait for `Stopped`, then `start`. This took five minutes. Web is down meanwhile.
+   Check Azure Service Health first; a server can get stuck while it stops.
+4. Start the worker. Check `/healthz` on web and worker, and that `active_connections` is measured again.
+
 ### Participant notification problems
 
 Signals:
