@@ -292,7 +292,8 @@ var courseAssetsStorageName = toLower('a2${envCode}assets${suffix}')
 var courseAssetsContainerName = 'course-assets'
 // connection_limit/pool_timeout: Prisma defaults the pool to (cores*2+1) = 3 on the 1-core B1 app,
 // which starved under real concurrent participant load (P2024 "Timed out fetching a connection").
-// Set explicitly so web+worker+parser stay well under Postgres max_connections (50): 3 apps × 10 = 30.
+// Set explicitly so web+worker+parser stay under what Postgres gives the app: 3 apps × 10 = 30. The limit is 35, not 50:
+// max_connections is 50, and 15 of them are reserved (superuser_reserved_connections 10 + reserved_connections 5). See #1219.
 var postgresConnectionString = 'postgresql://${uriComponent(postgresAdministratorLogin)}:${uriComponent(postgresAdministratorPassword)}@${postgresHost}:5432/${postgresDatabaseName}?schema=public&sslmode=require&connection_limit=10&pool_timeout=20'
 var llmFailureAlertQuery = '''
 union isfuzzy=true AppServiceConsoleLogs, AzureDiagnostics
@@ -1947,6 +1948,24 @@ resource productionResourceGroupLock 'Microsoft.Authorization/locks@2020-05-01' 
     level: 'CanNotDelete'
     notes: 'Production safety lock — remove only for intentional teardown. See #405.'
   }
+}
+
+// #1219: varsler for tilkoblingene til databasen. Bare i prod: Azure-stage er passiv, og en stoppet database har ingen måling.
+module postgresAlerts 'postgres-alerts.bicep' = if (environmentName == 'production') {
+  name: 'postgres-alerts'
+  params: {
+    environmentName: environmentName
+    location: location
+    postgresServerName: postgresServerRef.name
+    logAnalyticsWorkspaceName: logAnalyticsWorkspace.name
+    actionGroupName: createObservabilityActionGroup ? observabilityActionGroup.name : ''
+    appNamePrefix: appNamePrefix
+    costCenter: costCenter
+    owner: owner
+  }
+  dependsOn: [
+    postgresServer
+  ]
 }
 
 output webAppName string = webApp.name

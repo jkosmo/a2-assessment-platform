@@ -13,6 +13,25 @@ This document records notable staging/production incidents so symptoms, root cau
 - Follow-up:
 - References:
 
+## 2026-12-27 - PROD database out of connections, held by Azure's own user (#1219)
+- Date: `2026-12-27`
+- Environment: `production`
+- Symptom:
+  - `remaining connection slots are reserved for roles with the SUPERUSER attribute`; web `/healthz` 503; the worker failed to start twice.
+- Impact:
+  - 20:22–20:28: ten 500 responses. 20:34–20:55 and 21:04–21:08: web down. 20:54–21:10: worker stopped. No data lost.
+- Root cause:
+  - 37 of 39 connections belonged to `azuresu`, Azure's own user, and had piled up since 17:51. Why Azure did this is unknown.
+    Azure reported no incident. Not caused by 2.230.0 or 2.231.0; both were blamed at first, before anyone had looked in the database.
+- Mitigation:
+  - stopped the worker (web recovered within a minute), then stopped and started the database. Restart had failed three times.
+- Recovery verification:
+  - web 200 from 21:08, worker healthy 21:10, 13–20 connections, `active_connections` measured again.
+- Follow-up:
+  - alerts for missing measurement and for a high number (`infra/azure/postgres-alerts.bicep`). The measurement disappeared 2.5 hours
+    before users noticed anything.
+- References: #1219, OPERATIONS_RUNBOOK.md «Database connections are used up»
+
 ## 2026-07-25 - PROD deploy smoke-test failed on worker wedge (zombie-connection lock) — self-recovered
 - Date: `2026-07-25`
 - Environment: `production`
