@@ -29,6 +29,13 @@ en ekte nettside og leser Word, PDF og PowerPoint på stage; den var grønn mot 
 **QA-porten (Codex): GO i første runde, ingen funn.** Den ber om én sjekk for hånd: å laste opp bakgrunn til kursbeviset på
 `/admin-platform`, som ikke har en stage-test.
 
+**Stage 27.12.2026 kl. 09:33:** grønn. Opplastingen fikk en stage-test (D i `release-2-229-pakker.spec.ts`): fila leses, og feil filtype og
+feil feltnavn avvises. En vellykket lagring av en ny bakgrunn er ikke prøvd, fordi den ville byttet bakgrunnen på stage.
+
+**Foreldet stage-test rettet:** `release-2-78-x.spec.ts` lette etter «Døp om» som en synlig knapp i raden. Den har ligget i «Mer» siden
+#1169, så én test ble rød, og én ble stille hoppet over. **Årsak:** de lokale nettlesertestene ble rettet da knappen ble flyttet, men
+stage-testene kjøres bare når noen velger dem, så ingen merket det. Testen som ble hoppet over, kjører nå som administrator.
+
 ## 2.228.0 - 2026-12-26
 
 **#1204, utrulling 2: tabellen for e-posten til kurseierne er fjernet.** Siste del av #1204. Ingenting endres for brukerne.

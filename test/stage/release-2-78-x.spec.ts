@@ -138,12 +138,12 @@ test.afterAll(async () => {
 // ── Nettleseren ────────────────────────────────────────────────────────────────────────────────
 
 let configCache: Record<string, unknown> | null = null;
-async function forberedSide(page: Page) {
+async function forberedSide(page: Page, ekstraHoder: Record<string, string> = {}) {
   // Samme grep som de andre stage-suitene: appen tror den kjører i mock-modus, og hver API-
   // forespørsel får den ekte innloggingen lagt på. Da kjører den EKTE klienten mot de EKTE dataene.
   await page.route("**/api/**", async (r: Route) => {
     await vent();
-    await r.continue({ headers: { ...r.request().headers(), ...hoder() } });
+    await r.continue({ headers: { ...r.request().headers(), ...hoder(), ...ekstraHoder } });
   });
   configCache ??= (await (await fetch(`${BASE}/participant/config`)).json()) as Record<string, unknown>;
   await page.route("**/participant/config", (r: Route) =>
@@ -278,8 +278,8 @@ const LISTER = [
   { navn: "klasser", rute: "/deltakere/klasser", harMer: false },
 ];
 
-async function åpneListe(page: Page, rute: string, bredde: number) {
-  await forberedSide(page);
+async function åpneListe(page: Page, rute: string, bredde: number, ekstraHoder: Record<string, string> = {}) {
+  await forberedSide(page, ekstraHoder);
   await page.setViewportSize({ width: bredde, height: 844 });
   await page.goto(`${BASE}${rute}`, { waitUntil: "domcontentloaded" });
   await expect(page.locator(".list-table tbody tr").first()).toBeVisible({ timeout: VENT_MS });
@@ -324,11 +324,14 @@ test.describe("#1080 — listene på telefon (390 px), med ekte innhold", () => 
   }
 
   test("moduler: «Døp om» åpner et skrivefelt inne i kortet, og Escape lukker det uten å endre noe", async ({ page }) => {
-    await åpneListe(page, "/admin-content", 390);
-    const knapp = page.getByRole("button", { name: "Døp om" }).first();
+    // Som administrator: testkontoen eier ingen moduler selv, og da ble testen hoppet over. Ingenting lagres.
+    await åpneListe(page, "/admin-content", 390, { "x-stage-test-role": "ADMINISTRATOR" });
+    // «Døp om» ligger i «Mer» (#1169 skive 3), altså skjult til menyen er åpen: let i DOM-en, ikke etter en synlig knapp.
+    const knapp = page.locator('tr[data-row-id] [data-action="rename"]').first();
     test.skip((await knapp.count()) === 0, "ingen modul i lista kan døpes om av denne brukeren");
     const rad = knapp.locator("xpath=ancestor::tr");
     const navnFør = (await rad.locator("td.col-name").innerText()).trim();
+    await rad.locator("details.row-more > summary").click();
     await knapp.click();
     const felt = rad.locator(".row-rename input");
     await expect(felt).toBeFocused();
@@ -461,7 +464,8 @@ test.describe("#894 — omdøping i lista virker som før", () => {
     await åpneListe(page, "/admin-content/sections", 1280);
     const rad = page.locator(`tr[data-row-id="${sectionId}"]`);
     await expect(rad).toBeVisible({ timeout: VENT_MS });
-    await rad.getByRole("button", { name: "Døp om" }).click();
+    await rad.locator("details.row-more > summary").click();
+    await rad.locator('[data-action="rename"]').click();
     const felt = rad.locator(".row-rename input");
     await felt.fill(`${tittel} — nytt navn`);
     await page.keyboard.press("Enter");
