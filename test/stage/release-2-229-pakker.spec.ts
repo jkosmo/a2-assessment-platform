@@ -11,6 +11,7 @@ import { forventMinstVersjon } from "./versjon.js";
 //      bytter ut `fetch`, så de ser ikke om de to passer sammen.
 //   B. KONTROLL: en intern adresse avvises fortsatt.
 //   C. Word, PDF og PowerPoint leses av tolketjenesten.
+//   D. Bakgrunnen til kursbeviset: opplastingen leses, og en tekstfil avvises på typen. Bakgrunnen på stage byttes ikke.
 //
 // Bilder og SVG-figurer (`multer`, `dompurify`) er dekket av `release-2-78-x.spec.ts`. Testen lagrer ingenting på stage.
 // ⚠️ Tokenet leses fra den gitignorerte `.stage-service-auth.json` og skal ALDRI logges.
@@ -64,3 +65,23 @@ for (const [filtype, fil] of [
     expect(String(resultat.extractedText)).toContain(TEKST);
   });
 }
+
+test("D: opplasting av bakgrunn til kursbeviset leses, og feil filtype og feil feltnavn avvises", async () => {
+  const last = async (felt: string) => {
+    const skjema = new FormData();
+    skjema.append(felt, new Blob(["ikke et bilde"], { type: "text/plain" }), "notat.txt");
+    await vent();
+    const svar = await fetch(`${BASE}/api/admin/platform/certificate-background`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${auth!.accessToken}`, "x-stage-test-role": "ADMINISTRATOR" },
+      body: skjema,
+    });
+    return { status: svar.status, error: ((await svar.json()) as { error: string }).error };
+  };
+  // Kom fram til typesjekken: da er fila lest. Feil feltnavn stoppes før det, av selve opplastingen.
+  const type = await last("file");
+  expect(type.error).toBe("asset_unsupported_type");
+  expect(type.status).toBeGreaterThanOrEqual(400);
+  expect(type.status).toBeLessThan(500);
+  expect(await last("feil-felt")).toEqual({ status: 400, error: "upload_error" });
+});

@@ -24,7 +24,10 @@ en ekte nettside og leser Word, PDF og PowerPoint på stage; den var grønn mot 
 
 **Tilbake:** koden til 2.228.0 eller 2.227.0. **Utrulling:** ingen særskilte hensyn.
 
-<!-- KONTROLL-2229 -->
+**Kontroller:** enhet 3685 (og én hoppet over på Windows), DOM 115/115, integrasjon 1751/1751, nettleser 1512/1512.
+
+**QA-porten (Codex): GO i første runde, ingen funn.** Den ber om én sjekk for hånd: å laste opp bakgrunn til kursbeviset på
+`/admin-platform`, som ikke har en stage-test.
 
 ## 2.228.0 - 2026-12-26
 
