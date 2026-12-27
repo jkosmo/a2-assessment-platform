@@ -2,6 +2,30 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.229.0 - 2026-12-27
+
+**#1209, del 1: pakkene som er med i drift, er oppdatert.** Bare `package-lock.json` er endret, ingen kode og ingen migrering.
+`npm audit --omit=dev` går fra 20 funn til 7, og fra ett kritisk til ingen.
+
+- **Oppdatert:** `express`, `body-parser`, `qs`, `path-to-regexp` og `proxy-addr` (alle kall), `undici` (henting av nettsider),
+  `multer` (opplasting), `dompurify` og `parse5` (rensing av seksjonstekst og figurer), `mammoth` og `@xmldom/xmldom` (Word), og
+  noen få til som følger med disse.
+- **Holdt igjen med vilje:** `@azure/identity` (med `@azure/msal-node`) og `fast-xml-parser`. De brukes bare mot Azure, til kursbildene og
+  brukersynkroniseringen i prod. Stage hjemme leser bildene fra en mappe, så en feil ville først vist seg i prod. Funnet i
+  `@azure/msal-node` gjelder innlogging med kode, og appen bruker bare den administrerte identiteten.
+- **Krever nye hovedversjoner, egne utrullinger:** `zod` 3 → 4 og `officeparser` 6 → 8 (med `pdfjs-dist`).
+- **`esbuild`** (lav) gjelder bare utviklingstjeneren.
+
+**Nye tester:** `test/unit/real-document-readers-1209.test.ts` leser ekte filer med de ekte leserne. De andre testene bruker
+etterligninger, så en leser som sluttet å virke, ville gått gjennom alle fire suitene. `test/stage/release-2-229-pakker.spec.ts` henter
+en ekte nettside og leser Word, PDF og PowerPoint på stage; den var grønn mot 2.228.0 også, som sammenligning.
+
+**Funnet, ikke rettet (#1210):** et PDF-vedlegg til en besvarelse har aldri latt seg lese på tjeneren. Ingen skjerm sender vedlegg.
+
+**Tilbake:** koden til 2.228.0 eller 2.227.0. **Utrulling:** ingen særskilte hensyn.
+
+<!-- KONTROLL-2229 -->
+
 ## 2.228.0 - 2026-12-26
 
 **#1204, utrulling 2: tabellen for e-posten til kurseierne er fjernet.** Siste del av #1204. Ingenting endres for brukerne.
