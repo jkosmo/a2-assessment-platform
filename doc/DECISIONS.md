@@ -2885,7 +2885,15 @@ Produkteier 27.12.2026:
 - **En avgjort anke lukker en åpen manuell vurdering av samme innlevering (#1218).** Ankebehandleren har siste ord. #1002 avgjorde bare
   at deltakeren kan anke mens saken venter, ikke hva som skjer med saken etterpå.
 
-**Dato:** 2026-12-27 · **Status:** avgjort av produkteier. #1215 er bygget i 2.230.0; #1216, #1217 og #1218 er ikke bygget.
+**Dato:** 2026-12-27 · **Status:** avgjort av produkteier. #1215 er bygget i 2.230.0 og #1218 i 2.231.0; #1216 og #1217 er ikke bygget.
+
+**Tolkninger i #1218 (2.231.0),** gjort under byggingen:
+
+- Vurderingen lukkes også når en vurderer har tatt den. Ellers ville den som har saken åpen, fått siste ord likevel.
+- Den lukkes også når anken ikke fører fram. Ankebehandleren har da sett på innleveringen og bestemt at utfallet står.
+- Blir vurdereren ferdig først, kan anken fortsatt avgjøres, og bygger på vurdererens vedtak. Det er to vedtak, og anken er det siste.
+- Har en vurderer avgjort innleveringen mens anken lå åpen, og deltakeren så leverer på nytt, beholder den gamle innleveringen
+  vedtaket. Bare en innlevering som fortsatt venter, settes til `SUPERSEDED` (#1212).
 
 ## Antallet spørsmål i planen er et forslag (#1211, 2026-12-27)
 

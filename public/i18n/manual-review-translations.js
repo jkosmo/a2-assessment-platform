@@ -129,6 +129,7 @@ const extraTranslations = {
     "manualReview.statusValue.IN_REVIEW": "In review",
     "manualReview.statusValue.RESOLVED": "Resolved",
     "manualReview.statusValue.SUPERSEDED": "Replaced by a new submission",
+    "manualReview.statusValue.CLOSED_BY_APPEAL": "Closed because the appeal was resolved",
     "manualReview.statusValue.UNKNOWN": "Unknown",
   },
   nb: {
@@ -252,6 +253,7 @@ const extraTranslations = {
     "manualReview.statusValue.IN_REVIEW": "Under behandling",
     "manualReview.statusValue.RESOLVED": "Avgjort",
     "manualReview.statusValue.SUPERSEDED": "Erstattet av en ny innlevering",
+    "manualReview.statusValue.CLOSED_BY_APPEAL": "Lukket fordi anken er avgjort",
     "manualReview.statusValue.UNKNOWN": "Ukjent",
   },
   nn: {
@@ -375,6 +377,7 @@ const extraTranslations = {
     "manualReview.statusValue.IN_REVIEW": "Under behandling",
     "manualReview.statusValue.RESOLVED": "Avgjord",
     "manualReview.statusValue.SUPERSEDED": "Erstatta av ei ny innlevering",
+    "manualReview.statusValue.CLOSED_BY_APPEAL": "Lukka fordi anken er avgjord",
     "manualReview.statusValue.UNKNOWN": "Ukjend",
   },
 };

@@ -204,7 +204,11 @@ The same endpoints accept `sortOrder` (#1093): an integer 0–9999 places the co
 
 `POST /api/reviews/:reviewId/override` and `POST /api/appeals/:appealId/resolve` take `{ passFailTotal: boolean, decisionReason: string }`. `decisionReason` is at least 5 characters after trimming, and is shown to the participant on the results page and, for appeals, in the e-mail. The former `overrideReason` / `resolutionNote` are accepted and ignored.
 
-In responses, those two fields hold only notes from cases resolved before 2.227.0, or `superseded_by_submission:<id>`. Read the reason from the decision of type `MANUAL_OVERRIDE` / `APPEAL_RESOLUTION` whose `finalisedAt` equals the case's `reviewedAt` / `resolvedAt`.
+In responses, those two fields hold only notes from cases resolved before 2.227.0, or `superseded_by_submission:<id>`, or (reviews only) `superseded_by_appeal:<appealId>`. Read the reason from the decision of type `MANUAL_OVERRIDE` / `APPEAL_RESOLUTION` whose `finalisedAt` equals the case's `reviewedAt` / `resolvedAt`.
+
+### Resolving an appeal closes the review (#1218, 2.231.0)
+
+`POST /api/appeals/:appealId/resolve` also closes an open manual review of the same submission (`reviewStatus: "SUPERSEDED"`). After that, `claim` and `override` on the review return `409 review_closed_by_appeal`, and nothing is saved. A review that is closed for another reason returns `409 review_already_resolved`, as before.
 
 ### `submission.module` i køsvaret (#1027)
 

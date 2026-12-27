@@ -16,6 +16,9 @@ const markAppealInReviewGuarded = vi.fn();
 const findAppealForResolution = vi.fn();
 const markAppealResolvedGuarded = vi.fn();
 const findAppealById = vi.fn();
+const findLatestDecision = vi.fn();
+const abandonWaitingSubmissions = vi.fn();
+const closeOpenReviewsForResolvedAppeal = vi.fn();
 const recordAuditEvent = vi.fn();
 const notifyAppealStatusTransition = vi.fn();
 const logOperationalEvent = vi.fn();
@@ -54,10 +57,15 @@ vi.mock("../../src/modules/appeal/appealRepository.js", () => ({
     updateSubmissionStatus,
     markAppealResolvedGuarded,
     findAppealById,
+    findLatestDecision,
+    abandonWaitingSubmissions,
     findOpenByUserAndModule,
     supersedeMany,
   }),
 }));
+
+// #1218: lukkingen av den manuelle vurderingen måles mot databasen i m2-appeal-last-word-1212-1218.
+vi.mock("../../src/modules/review/index.js", () => ({ closeOpenReviewsForResolvedAppeal }));
 
 vi.mock("../../src/services/auditService.js", () => ({
   recordAuditEvent,
@@ -92,6 +100,10 @@ describe("appeal service", () => {
     findAppealForResolution.mockReset();
     markAppealResolvedGuarded.mockReset();
     findAppealById.mockReset();
+    // #1218: det nyeste vedtaket leses på nytt under låsen. Samme som det første oppslaget gir, der testen ikke sier noe annet.
+    findLatestDecision.mockReset().mockResolvedValue({ id: "decision-1", submissionId: "submission-1" });
+    abandonWaitingSubmissions.mockReset().mockResolvedValue({ count: 1 });
+    closeOpenReviewsForResolvedAppeal.mockReset().mockResolvedValue(0);
     recordAuditEvent.mockReset();
     notifyAppealStatusTransition.mockReset();
     outboxCreateMany.mockClear();
@@ -384,6 +396,8 @@ describe("appeal service", () => {
 
     expect(count).toBe(1);
     expect(supersedeMany).toHaveBeenCalledWith(["appeal-1"], "submission-new", expect.any(Date));
+    // #1212: og det gamle forsøket er forlatt.
+    expect(abandonWaitingSubmissions).toHaveBeenCalledWith(["submission-old-1"]);
     expect(recordAuditEvent).toHaveBeenCalledWith(expect.objectContaining({
       entityType: "appeal",
       action: "appeal_superseded",

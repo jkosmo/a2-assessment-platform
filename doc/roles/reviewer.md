@@ -52,6 +52,11 @@ Vurder på grunnlag av innholdet uavhengig av språk. AI-en er trent på flerspr
 **Kan jeg angre en avgjørelse?**
 Nei. En manuell avgjørelse er endelig med mindre deltakeren sender inn en klage.
 
+**Hvorfor forsvant saken fra køen min?**
+Deltakeren kan klage mens saken venter på deg. Når klagebehandleren avgjør klagen, lukkes saken din, også om du har tatt den.
+Klagebehandleren har siste ord. Lagrer du etterpå, får du beskjed om at ingenting ble lagret. Lukkede saker
+vises ikke i lista di, heller ikke under «Avgjort».
+
 ---
 
 ## Klagebehandler (`APPEAL_HANDLER`)
@@ -79,6 +84,8 @@ Klager opprettes av deltakere som ikke er enig i vurderingsutfallet.
    - **Avvis klage** — oppretthold opprinnelig beslutning
 5. Klikk **Lagre avgjørelse** med begrunnelse
 6. Deltakeren varsles om klageresultatet
+
+Venter innleveringen også på en manuell vurdering, lukkes den når du avgjør klagen. Avgjørelsen din gjelder.
 
 ### SLA-krav
 

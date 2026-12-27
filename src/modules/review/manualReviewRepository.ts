@@ -4,6 +4,9 @@ import { publishedModuleTextSelect } from "../content/moduleTitle.js";
 
 type ManualReviewRepositoryClient = Pick<typeof prisma, "manualReview" | "assessmentDecision" | "submission">;
 
+/** #1218: merket i `overrideReason` når saken er lukket av en avgjort anke. `review.js` leser det samme merket. */
+export const CLOSED_BY_APPEAL_PREFIX = "superseded_by_appeal:";
+
 export function createManualReviewRepository(client: ManualReviewRepositoryClient = prisma) {
   return {
     findOpenByUserAndModule(userId: string, moduleId: string) {
@@ -24,6 +27,21 @@ export function createManualReviewRepository(client: ManualReviewRepositoryClien
           reviewedAt: supersededAt,
           overrideReason: `superseded_by_submission:${newSubmissionId}`,
         },
+      });
+    },
+
+    /** #1218: sakene på innleveringen som fortsatt er åpne, tatt eller ikke. */
+    findOpenBySubmission(submissionId: string) {
+      return client.manualReview.findMany({
+        where: { submissionId, reviewStatus: { in: ["OPEN", "IN_REVIEW"] } },
+        select: { id: true, reviewStatus: true, reviewerId: true },
+      });
+    },
+
+    closeForAppeal(reviewIds: string[], appealId: string, closedAt: Date) {
+      return client.manualReview.updateMany({
+        where: { id: { in: reviewIds }, reviewStatus: { in: ["OPEN", "IN_REVIEW"] } },
+        data: { reviewStatus: "SUPERSEDED", reviewedAt: closedAt, overrideReason: `${CLOSED_BY_APPEAL_PREFIX}${appealId}` },
       });
     },
 
@@ -154,6 +172,7 @@ export function createManualReviewRepository(client: ManualReviewRepositoryClien
           submissionId: true,
           reviewStatus: true,
           reviewerId: true,
+          overrideReason: true,
         },
       });
     },
@@ -209,7 +228,7 @@ export function createManualReviewRepository(client: ManualReviewRepositoryClien
 
     // #791: atomic guarded resolve. Same guard as the claim; count 0 → another reviewer finalized first →
     // ConflictError rolls the transaction back BEFORE a second MANUAL_OVERRIDE decision is appended.
-    // #1206: begrunnelsen står i vedtaket (decisionReason). overrideReason skrives bare av supersedeMany.
+    // #1206: begrunnelsen står i vedtaket (decisionReason). overrideReason skrives bare av supersedeMany og closeForAppeal.
     resolveManualReviewGuarded(data: {
       reviewId: string;
       reviewerId: string;

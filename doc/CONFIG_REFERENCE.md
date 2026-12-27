@@ -111,7 +111,8 @@ both individual `CourseEnrollment.dueAt` and class-assigned `CourseGroupAssignme
 background job). Per (user, course) one effective due date is used — individual wins over class, earliest
 class wins among classes. Driven by the daily `CourseReminderMonitor` (env `COURSE_REMINDER_INTERVAL_MS`,
 default 86_400_000 ms), which only runs in the worker role when `PARTICIPANT_NOTIFICATION_CHANNEL !=
-disabled`. Emits audit actions `course_reminder_sent` / `course_reminder_failed`.
+disabled`. If a run fails (for example because the database is unavailable), it is tried again every 5 minutes for up to one hour
+(2.231.0). Emits audit actions `course_reminder_sent` / `course_reminder_failed`.
 
 | Field | Default | Description |
 |---|---|---|

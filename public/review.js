@@ -12,7 +12,7 @@ import { hideLoading, showEmpty, showLoading } from "/static/loading.js";
 import { setHidden } from "/static/dom-visibility.js";
 import { localizeDecisionReason } from "/static/decision-reason.js";
 import { showToast } from "/static/toast.js";
-import { describeApiError } from "/static/api-error.js";
+import { apiErrorCode, describeApiError } from "/static/api-error.js";
 import { OUTCOME_FAILED, OUTCOME_PASSED, rawPassFailState } from "/static/outcome.js";
 import { decisionForCase, decisionHistoryActorKey, decisionHistoryOutcome } from "/static/decision-history.js";
 import {
@@ -559,9 +559,23 @@ function getMrWorkspaceSettings() {
   };
 }
 
-function localizeReviewStatus(value) {
+// #1218: en sak lukket fordi anken ble avgjort, har samme status i databasen som en erstattet av et nytt forsøk. Merket i
+// `overrideReason` (`CLOSED_BY_APPEAL_PREFIX` på tjeneren) skiller dem, så teksten ikke sier «ny innlevering» når det var anken.
+function localizeReviewStatus(value, review = null) {
   const normalized = typeof value === "string" ? value.toUpperCase() : "";
-  return t(`manualReview.statusValue.${normalized || "UNKNOWN"}`);
+  const closedByAppeal = normalized === "SUPERSEDED" && String(review?.overrideReason ?? "").startsWith("superseded_by_appeal:");
+  return t(`manualReview.statusValue.${closedByAppeal ? "CLOSED_BY_APPEAL" : normalized || "UNKNOWN"}`);
+}
+
+/**
+ * Saken er lukket av noen andre mens den sto åpen her: det finnes ikke noe å lagre på nytt. Køen hentes, så saken går ut av den, og
+ * meldingen vises for seg selv (skjemaet kan alt gjelde neste sak). `false`: en annen feil, som vises i skjemaet.
+ */
+async function handleClosedReview(error) {
+  if (!["review_closed_by_appeal", "review_already_resolved"].includes(apiErrorCode(error))) return false;
+  await loadReviewQueue();
+  showToast(toActionableErrorMessage(error), "error");
+  return true;
 }
 
 // #475: localize the participant's AI-use declaration code to a human label (falls back to the code).
@@ -768,7 +782,7 @@ function renderManualReviewDetails(details) {
   const lines = [
     `=== ${t("manualReview.details.section.review")} ===`,
     `${t("manualReview.details.reviewId")}: ${review.id ?? "-"}`,
-    `${t("manualReview.details.reviewStatus")}: ${localizeReviewStatus(review.reviewStatus)}`,
+    `${t("manualReview.details.reviewStatus")}: ${localizeReviewStatus(review.reviewStatus, review)}`,
     `${t("manualReview.details.triggerReason")}: ${assessorTriggerReason(review, latestDecision)}`,
     `${t("manualReview.details.reviewer")}: ${review.reviewer?.name ?? "-"} (${review.reviewer?.email ?? "-"})`,
     `${t("manualReview.details.createdAt")}: ${formatDateTime(review.createdAt)}`,
@@ -836,7 +850,7 @@ function renderManualReviewDetails(details) {
   // v1.2.19 (#349): populer de strukturerte slottene i tillegg til raw-dumpen over.
   // Status/SLA-chips + kandidatens innlevering + beslutningshistorikk.
   const headerChips = [
-    { label: localizeReviewStatus(review.reviewStatus), modifier: caseStatusModifier(review.reviewStatus) },
+    { label: localizeReviewStatus(review.reviewStatus, review), modifier: caseStatusModifier(review.reviewStatus) },
   ];
   if (submission.module?.title) headerChips.push({ label: submission.module.title });
   if (submission.user?.name) headerChips.push({ label: submission.user.name });
@@ -925,7 +939,8 @@ function renderReviewActionState() {
   const review = getSelectedReviewSummary();
   const hasSelection = Boolean(selectedReviewId);
   const claimedByCurrentUser = isSelectedReviewClaimedByCurrentUser();
-  const resolved = review?.reviewStatus === "RESOLVED";
+  // #1218: `SUPERSEDED` er også lukket. Uten den sto «Ta saken» åpen på en sak ingen kan ta.
+  const resolved = ["RESOLVED", "SUPERSEDED"].includes(review?.reviewStatus);
   const claimedByOther = Boolean(
     review && review.reviewStatus === "IN_REVIEW" &&
     (review?.reviewer?.id ?? review?.reviewerId) && !claimedByCurrentUser,
@@ -1078,11 +1093,6 @@ function getAppealWorkspaceSettings() {
 function localizeAppealStatus(value) {
   const normalized = typeof value === "string" ? value.toUpperCase() : "";
   return t(`appeal.statusValue.${normalized || "UNKNOWN"}`);
-}
-
-function localizeManualReviewStatus(value) {
-  const normalized = typeof value === "string" ? value.toUpperCase() : "";
-  return t(`manualReview.statusValue.${normalized || "UNKNOWN"}`);
 }
 
 function populateAppealStatusFilters() {
@@ -1325,7 +1335,7 @@ function renderAppealHandlerDetails(details) {
 
   if (latestManualReview) {
     lines.push(`${t("appealHandler.details.manualReviewId")}: ${latestManualReview.id ?? t("appealHandler.details.none")}`);
-    lines.push(`${t("appealHandler.details.manualReviewStatus")}: ${localizeManualReviewStatus(latestManualReview.reviewStatus)}`);
+    lines.push(`${t("appealHandler.details.manualReviewStatus")}: ${localizeReviewStatus(latestManualReview.reviewStatus, latestManualReview)}`);
     lines.push(`${t("appealHandler.details.manualReviewTriggerReason")}: ${assessorTriggerReason(latestManualReview, latestDecision)}`);
     lines.push(`${t("appealHandler.details.manualReviewReviewerId")}: ${latestManualReview.reviewerId ?? "-"}`);
     lines.push(`${t("appealHandler.details.manualReviewCreatedAt")}: ${formatDateTime(latestManualReview.createdAt)}`);
@@ -1378,8 +1388,8 @@ function renderAppealHandlerDetails(details) {
     history.push({
       actor: t("case.history.review"),
       when: formatDateTime(latestManualReview.reviewedAt),
-      // Uten vedtak (erstattet av en ny innlevering, eller ikke avgjort ennå) vises statusen.
-      decision: latestManualReview.overrideDecision ?? localizeManualReviewStatus(latestManualReview.reviewStatus),
+      // Uten vedtak (erstattet av en ny innlevering, lukket av anken, eller ikke avgjort ennå) vises statusen.
+      decision: latestManualReview.overrideDecision ?? localizeReviewStatus(latestManualReview.reviewStatus, latestManualReview),
       reason: overrideDecision ? assessorDecisionReason(overrideDecision) : "",
     });
   }
@@ -1631,7 +1641,7 @@ claimReviewButton.addEventListener("click", async () => {
       await loadReviewQueue();
       await loadReviewDetails(selectedReviewId);
     } catch (error) {
-      setOverrideValidationError(toActionableErrorMessage(error));
+      if (!(await handleClosedReview(error))) setOverrideValidationError(toActionableErrorMessage(error));
       logDebug(toActionableErrorMessage(error));
     }
   });
@@ -1670,8 +1680,7 @@ overrideReviewButton.addEventListener("click", async () => {
       await loadReviewQueue();
       if (selectedReviewId) await loadReviewDetails(selectedReviewId);
     } catch (error) {
-      const validationMsg = toValidationErrorMessage(error);
-      setOverrideValidationError(validationMsg ?? toActionableErrorMessage(error));
+      if (!(await handleClosedReview(error))) setOverrideValidationError(toValidationErrorMessage(error) ?? toActionableErrorMessage(error));
       logDebug(toActionableErrorMessage(error));
     }
   });

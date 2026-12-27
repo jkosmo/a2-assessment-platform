@@ -38,6 +38,8 @@ const notifyAssessmentResult = vi.fn();
 const findAppealForResolution = vi.fn();
 const markAppealResolvedGuarded = vi.fn();
 const findAppealById = vi.fn();
+const findLatestDecision = vi.fn();
+const closeOpenReviewsForResolvedAppeal = vi.fn();
 const appealSubmissionUpdate = vi.fn();
 const notifyAppealStatusTransition = vi.fn();
 
@@ -77,7 +79,7 @@ vi.mock("../../src/modules/submission/submissionRepository.js", () => ({
   createSubmissionRepository: () => ({ create: (_locked: unknown, data: unknown) => submissionCreate(data) }),
 }));
 vi.mock("../../src/modules/assessment/documentParsingService.js", () => ({ resolveSubmissionResponseJson }));
-vi.mock("../../src/modules/review/index.js", () => ({ supersedeEligibleReviewsForRetake }));
+vi.mock("../../src/modules/review/index.js", () => ({ supersedeEligibleReviewsForRetake, closeOpenReviewsForResolvedAppeal }));
 vi.mock("../../src/modules/appeal/index.js", () => ({ supersedeEligibleAppealsForRetake }));
 
 vi.mock("../../src/repositories/decisionRepository.js", () => ({
@@ -116,6 +118,7 @@ vi.mock("../../src/modules/appeal/appealRepository.js", () => ({
   },
   createAppealRepository: () => ({
     markAppealResolvedGuarded,
+    findLatestDecision,
     findAppealById,
     updateSubmissionStatus: appealSubmissionUpdate,
   }),
@@ -296,6 +299,9 @@ describe("transactional failure injection", () => {
     markAppealResolvedGuarded.mockResolvedValue({ count: 1 });
     findAppealById.mockReset();
     findAppealById.mockResolvedValue({ id: "appeal-1", appealStatus: AppealStatus.RESOLVED });
+    // #1218: vedtaket leses på nytt under låsen; her er det det samme som i saken.
+    findLatestDecision.mockReset().mockResolvedValue(BASE_APPEAL.submission.decisions[0]);
+    closeOpenReviewsForResolvedAppeal.mockReset().mockResolvedValue(0);
     appealSubmissionUpdate.mockReset();
     notifyAppealStatusTransition.mockReset().mockResolvedValue(undefined);
   });

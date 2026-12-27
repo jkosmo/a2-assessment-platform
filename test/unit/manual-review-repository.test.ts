@@ -19,6 +19,8 @@ describe("manual review repository", () => {
         submissionId: true,
         reviewStatus: true,
         reviewerId: true,
+        // #1218: merket sier om saken ble lukket av en anke.
+        overrideReason: true,
       },
     });
   });

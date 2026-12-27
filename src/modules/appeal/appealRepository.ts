@@ -91,6 +91,22 @@ export function createAppealRepository(client: AppealRepositoryClient = prisma) 
       });
     },
 
+    /**
+     * #1212: forsøket er forlatt når anken erstattes av et nytt, som når en manuell vurdering erstattes (#951). Bare det som fortsatt
+     * venter: har en vurderer avgjort innleveringen mens anken lå åpen, står den som `COMPLETED` med et vedtak, og det skal telle.
+     */
+    abandonWaitingSubmissions(submissionIds: string[]) {
+      return client.submission.updateMany({
+        where: { id: { in: submissionIds }, submissionStatus: "UNDER_REVIEW" },
+        data: { submissionStatus: "SUPERSEDED" },
+      });
+    },
+
+    /** Det nyeste vedtaket. #1218: leses under deltakerlåsen, så ankevedtaket bygger på det som faktisk er sist. */
+    findLatestDecision(submissionId: string) {
+      return client.assessmentDecision.findFirst({ where: { submissionId }, orderBy: { finalisedAt: "desc" } });
+    },
+
     updateSubmissionStatus(submissionId: string, submissionStatus: SubmissionStatusType) {
       return client.submission.update({
         where: { id: submissionId },

@@ -171,18 +171,25 @@ test.describe("#1206: én begrunnelse til deltakeren", () => {
     await expect(page.locator("#appealHandlerDetails")).toContainText("Begrunnelse for overstyringen: Vurdererens begrunnelse til deltakeren.");
   });
 
-  test("en manuell vurdering erstattet av en ny innlevering viser statusen, ikke merket fra databasen", async ({ page }) => {
-    await mockShell(page, "APPEAL_HANDLER");
-    await mockAppeal(page, [], {
-      submission: {
-        manualReviews: [{
-          id: "rev-1", reviewStatus: "SUPERSEDED", triggerReason: "manual", reviewerId: null, createdAt: "2026-12-19T10:00:00.000Z",
-          reviewedAt: "2026-12-20T15:00:00.000Z", overrideDecision: null, overrideReason: "superseded_by_submission:sub-2",
-        }],
-      },
+  // #1218: en sak lukket av anken har samme status i databasen som en erstattet av et nytt forsøk. Teksten må skille dem.
+  for (const [marker, text] of [
+    ["superseded_by_submission:sub-2", "Erstattet av en ny innlevering"],
+    ["superseded_by_appeal:ap-1", "Lukket fordi anken er avgjort"],
+  ]) {
+    test(`en manuell vurdering lukket uten vedtak viser «${text}», ikke merket fra databasen`, async ({ page }) => {
+      await mockShell(page, "APPEAL_HANDLER");
+      await mockAppeal(page, [], {
+        submission: {
+          manualReviews: [{
+            id: "rev-1", reviewStatus: "SUPERSEDED", triggerReason: "manual", reviewerId: null, createdAt: "2026-12-19T10:00:00.000Z",
+            reviewedAt: "2026-12-20T15:00:00.000Z", overrideDecision: null, overrideReason: marker,
+          }],
+        },
+      });
+      await page.goto("/review");
+      await expect(page.locator("#appealDecisionHistory")).toContainText(text);
+      await expect(page.locator("#appealHandlerDetails")).toContainText(`: ${text}`);
+      await expect(page.locator("#appealDetailsSection")).not.toContainText("superseded_by_");
     });
-    await page.goto("/review");
-    await expect(page.locator("#appealDecisionHistory")).toContainText("Erstattet av en ny innlevering");
-    await expect(page.locator("#appealDetailsSection")).not.toContainText("superseded_by_submission");
-  });
+  }
 });

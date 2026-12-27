@@ -1,9 +1,9 @@
 import { DecisionType, ReviewStatus, SubmissionStatus } from "../../db/prismaRuntime.js";
 import { allLocaleValues } from "../../i18n/allLocaleValues.js";
 import { ConflictError, NotFoundError } from "../../errors/AppError.js";
-import { manualReviewRepository, createManualReviewRepository } from "./manualReviewRepository.js";
+import { CLOSED_BY_APPEAL_PREFIX, manualReviewRepository, createManualReviewRepository } from "./manualReviewRepository.js";
 import { runInTransaction, type DbTransactionClient } from "../../db/transaction.js";
-import { runLearnerWrite } from "../../db/contentLock.js";
+import { runLearnerWrite, type LearnerTx } from "../../db/contentLock.js";
 import { recordAuditEvent } from "../../services/auditService.js";
 import { appendDecisionWithLineage } from "../assessment/decisionLineageService.js";
 import { enqueueOutboxEvents, OUTBOX_EVENT_TYPES } from "../outbox/outboxService.js";
@@ -60,14 +60,26 @@ export async function getManualReviewWorkspaceView(reviewId: string, locale: str
   return workspace ? toManualReviewWorkspaceView(workspace, locale) : null;
 }
 
+/** Hvorfor en lukket sak ikke kan tas eller avgjøres. #1218: en sak lukket av en anke sier det, så vurdereren vet hva som skjedde. */
+function closedReviewError(review: { overrideReason?: string | null }) {
+  return review.overrideReason?.startsWith(CLOSED_BY_APPEAL_PREFIX)
+    ? new ConflictError(
+        "review_closed_by_appeal",
+        "The appeal of this submission has been resolved, which closed the manual review. Nothing was saved.",
+      )
+    : new ConflictError("review_already_resolved", "Manual review is already resolved.");
+}
+
+function isClosedReview(review: { reviewStatus: string }) {
+  return review.reviewStatus === ReviewStatus.RESOLVED || review.reviewStatus === ReviewStatus.SUPERSEDED;
+}
+
 export async function claimManualReview(reviewId: string, reviewerId: string, isAdmin = false) {
   const review = await manualReviewRepository.findManualReviewForClaim(reviewId);
   if (!review) {
     throw new NotFoundError("Manual review");
   }
-  if (review.reviewStatus === ReviewStatus.RESOLVED || review.reviewStatus === ReviewStatus.SUPERSEDED) {
-    throw new ConflictError("review_already_resolved", "Manual review is already resolved.");
-  }
+  if (isClosedReview(review)) throw closedReviewError(review);
   const previousReviewerId = review.reviewerId;
   if (previousReviewerId && previousReviewerId !== reviewerId) {
     if (!isAdmin) {
@@ -93,6 +105,9 @@ export async function claimManualReview(reviewId: string, reviewerId: string, is
       isAdmin,
     );
     if (claimResult.count === 0) {
+      // Saken kan også være lukket imens (en avgjort anke, et nytt forsøk), ikke bare tatt av en annen.
+      const current = await repo.findManualReviewById(reviewId);
+      if (isClosedReview(current)) throw closedReviewError(current);
       throw new ConflictError("review_already_assigned", "This manual review was just claimed by another reviewer.");
     }
     const claimed = await repo.findManualReviewById(reviewId);
@@ -126,9 +141,7 @@ export async function finalizeManualReviewOverride(input: {
   if (!review) {
     throw new NotFoundError("Manual review");
   }
-  if (review.reviewStatus === ReviewStatus.RESOLVED || review.reviewStatus === ReviewStatus.SUPERSEDED) {
-    throw new ConflictError("review_already_resolved", "Manual review is already resolved.");
-  }
+  if (isClosedReview(review)) throw closedReviewError(review);
   if (review.reviewerId && review.reviewerId !== input.reviewerId) {
     if (!input.isAdmin) {
       throw new ConflictError("review_already_assigned", "Manual review is already assigned to another reviewer.");
@@ -218,10 +231,10 @@ async function finalizeManualReviewOverrideCommand(
       allowTakeover: input.isAdmin ?? false,
     });
     if (transition.count === 0) {
-      throw new ConflictError(
-        "review_already_resolved",
-        "This manual review was just resolved by another reviewer. Refresh the queue to view the latest status.",
-      );
+      // Lukket mens dette kallet ventet på låsen (en anke, #1218), eller tatt over av en annen.
+      const current = await repo.findManualReviewById(review.id);
+      if (isClosedReview(current)) throw closedReviewError(current);
+      throw new ConflictError("review_already_assigned", "This manual review was just claimed by another reviewer.");
     }
 
     const overrideDecision = await appendDecisionWithLineage(
@@ -271,6 +284,37 @@ async function finalizeManualReviewOverrideCommand(
 
     return { overrideDecision, resolvedReview };
   });
+}
+
+/**
+ * #1218: en avgjort anke lukker de åpne manuelle vurderingene av samme innlevering, også en sak en vurderer har tatt. Statusen er
+ * `SUPERSEDED` (saken fikk ikke et eget vedtak), og merket i `overrideReason` sier at det var anken. Innleveringens status røres ikke:
+ * ankevedtaket har satt den til `COMPLETED`. Kalles under deltakerlåsen, i transaksjonen som skriver ankevedtaket.
+ */
+export async function closeOpenReviewsForResolvedAppeal(
+  input: { submissionId: string; appealId: string; handlerId: string; closedAt: Date },
+  tx: LearnerTx,
+): Promise<number> {
+  const repo = createManualReviewRepository(tx);
+  const reviews = await repo.findOpenBySubmission(input.submissionId);
+  if (reviews.length === 0) return 0;
+
+  await repo.closeForAppeal(reviews.map((review) => review.id), input.appealId, input.closedAt);
+  for (const review of reviews) {
+    await recordAuditEvent({
+      entityType: auditEntityTypes.manualReview,
+      entityId: review.id,
+      action: auditActions.manualReview.closedByAppeal,
+      actorId: input.handlerId,
+      metadata: {
+        submissionId: input.submissionId,
+        appealId: input.appealId,
+        previousStatus: review.reviewStatus,
+        reviewerId: review.reviewerId,
+      },
+    }, tx);
+  }
+  return reviews.length;
 }
 
 type SupersedeTxClient = Pick<DbTransactionClient, "manualReview" | "assessmentDecision" | "submission" | "auditEvent">;

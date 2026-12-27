@@ -2,6 +2,50 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.231.0 - 2026-12-27
+
+Anken har siste ord, og påminnelsesjobben prøver igjen. Ingen migrering.
+
+- **#1218, en avgjort anke lukker den manuelle vurderingen:** når ankebehandleren avgjør, lukkes en åpen vurdering av samme innlevering i
+  samme lagring. Før sto den i køen, og vurdereren kunne avgjøre på nytt og endre utfallet av anken uten å se at den fantes.
+  - Vurderingen får status `SUPERSEDED` og merket `superseded_by_appeal:<ankens id>`, og revisjonssporet får hendelsen
+    `manual_review_closed_by_appeal`. Den går ut av køen. Den som har saken oppe, ser «Lukket fordi anken er avgjort».
+  - Har vurdereren saken åpen og lagrer etterpå, svarer tjeneren `409 review_closed_by_appeal`. Siden sier at ingenting ble lagret, og
+    henter køen på nytt.
+- **#1212, nytt forsøk mens en anke venter:** den gamle innleveringen settes til `SUPERSEDED` sammen med anken. Før sto den som «under
+  vurdering» for alltid, uten en sak i noen kø, og hindret at kurset ble slettet.
+- **Påminnelsesjobben for kursfrister** prøver igjen hvert femte minutt i opptil en time når den feiler. Før prøvde den ikke igjen før
+  neste døgn, og et forvarsel kunne falle bort (svakheten som ble funnet da 2.230.0 gikk til prod).
+- Feilmeldinger når noen andre har tatt eller avgjort en vurdering eller en anke, står nå på leserens språk. Før var de på engelsk.
+
+**Valgt underveis** (`doc/DECISIONS.md`): vurderingen lukkes også når en vurderer har tatt den, og også når anken ikke fører fram. Blir
+vurdereren ferdig først, avgjøres anken etterpå på grunnlag av vurdererens vedtak. Da finnes det to vedtak, og anken er det siste.
+
+**Kjente mangler:** En lukket vurdering vises ikke i noe filter i vurdererens liste, heller ikke under «Avgjort». Det gjaldt alt for
+saker erstattet av en ny innlevering. Feiler databasen akkurat etter at en påminnelse er sendt, kan den ene mottakeren få den to ganger.
+Taper en ankebehandler et kappløp mot et nytt forsøk, sier meldingen «noen andre har tatt den», ikke at anken er erstattet.
+
+**Gamle data:** i kopien av prod-databasen fra 26.12.2026 er det 0 innleveringer som henger etter et nytt forsøk, og 0 åpne vurderinger på
+en innlevering med avgjort anke. Derfor er det ingen retting av gamle rader.
+
+**Rotårsaker:** (1) Anken og den manuelle vurderingen skriver begge vedtak på samme innlevering, men kjente ikke til hverandre. #1002
+avgjorde at deltakeren kan anke mens saken venter, og ingen spurte hva som da skjer med saken. (2) Nytt forsøk lukket anken, men ikke det
+anken hadde gjort med innleveringen. (3) Jobben regnet «neste kjøring» som nytt forsøk, og den er et døgn unna.
+
+**QA-lesing: GO.** Forbruksgrensen til Codex er nådd, så en uavhengig Claude-agent leste endringen. Den fant at statusmerket øverst i
+saken sa «Erstattet av en ny innlevering» også når det var anken, og at «Ta saken» sto åpen på en lukket sak. Begge er rettet.
+**Hvorfor det slapp gjennom:** funksjonen fikk et nytt, valgfritt argument, og ett av tre kall ble ikke oppdatert. Testen så bare på
+ankebehandlerens visning. Nå åpner en test en lukket sak som vurderer.
+
+**Nye tester:** `test/m2-appeal-last-word-1212-1218.test.ts` (gjennom rutene, også samtidig avgjørelse),
+`test/e2e/review-closed-by-appeal-1218.spec.ts`, flere enhetstester og `test/stage/release-2-231-anke.spec.ts`. 18 mutasjoner gir alle
+rød test.
+
+**Tilbake:** koden til 2.230.0, 2.229.0, 2.228.0 eller 2.227.0. En vurdering lukket av en anke vises da som «Erstattet av en ny
+innlevering». **Utrulling:** ingen særskilte hensyn.
+
+**Kontroller:** enhet 3699 (og én hoppet over på Windows), DOM 115/115, integrasjon 1766/1766, nettleser 1529/1529.
+
 ## 2.230.0 - 2026-12-27
 
 Fire rettinger fra kompleksitetsskanningen 27.12.2026. Ingen migrering.

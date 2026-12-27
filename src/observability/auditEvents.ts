@@ -207,6 +207,8 @@ export const auditActions = {
     overrideDecisionCreated: "manual_override_decision_created",
     resolved: "manual_review_resolved",
     superseded: "review_superseded",
+    // #1218: saken ble lukket fordi anken på samme innlevering ble avgjort. Ikke `review_superseded`, som er et nytt forsøk.
+    closedByAppeal: "manual_review_closed_by_appeal",
   },
   // #1152 4c: slettejobben for arkivert innhold (content/archivedRetentionJob.ts). Slettingene selv skrives som `course_deleted`,
   // `module_deleted` og `section_deleted` med `source: "retention"`. «Beholdes» skrives én gang per element etter siste arkivering.
@@ -597,6 +599,13 @@ export type AuditMetadataByAction = {
   [auditActions.manualReview.superseded]: EventMetadata<{
     newSubmissionId: string;
     supersededAt: string;
+  }>;
+  [auditActions.manualReview.closedByAppeal]: EventMetadata<{
+    submissionId: string;
+    appealId: string;
+    previousStatus: string;
+    /** Vurdereren som hadde tatt saken, eller `null`. */
+    reviewerId: string | null;
   }>;
   // #1000: hvem leste hvilket spor, med hvilken rolle — og om noe FORHOLD i datamodellen faktisk
   // knyttet dem til innleveringen.

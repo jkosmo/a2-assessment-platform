@@ -16,6 +16,7 @@ import { localizeContentText } from "../../i18n/content.js";
 import { normalizeLocale } from "../../i18n/locale.js";
 import { toAppealWorkspaceView } from "./appealReadModels.js";
 import { publishedModuleTitle, submissionModuleTitle } from "../content/moduleTitle.js";
+import { closeOpenReviewsForResolvedAppeal } from "../review/index.js";
 
 /**
  * 2.170.0 (produkteier 21.11.2026, doc/DECISIONS.md): «Det skal ikke være mulig å anke et arkivert kurs … når kurset er arkivert har
@@ -310,9 +311,7 @@ export async function resolveAppeal(input: {
     );
   }
 
-  const finalisedAt = new Date();
-
-  const { resolutionDecision, resolvedAppeal } = await resolveAppealCommand(appeal, input, latestDecision, finalisedAt);
+  const { resolutionDecision, resolvedAppeal } = await resolveAppealCommand(appeal, input);
 
   const resolveLocale = normalizeLocale(appeal.submission.locale) ?? env.DEFAULT_LOCALE;
   const resolveModuleTitle = localizeContentText(resolveLocale, submissionModuleTitle(appeal.submission)) ?? latestDecision.submissionId;
@@ -340,17 +339,26 @@ export async function resolveAppeal(input: {
 }
 
 type ResolutionAppeal = NonNullable<Awaited<ReturnType<typeof appealRepository.findAppealForResolution>>>;
-type ResolutionDecision = NonNullable<ResolutionAppeal["submission"]["decisions"][number]>;
 
 async function resolveAppealCommand(
   appeal: ResolutionAppeal,
   input: { handlerId: string; passFailTotal: boolean; decisionReason: string; isAdmin?: boolean },
-  latestDecision: ResolutionDecision,
-  finalisedAt: Date,
 ) {
   // #934 skive 5a-1: deltakerlåsen, som første setning. Innleveringens eier endres aldri, så den kan leses før.
   return runLearnerWrite(appeal.submission.userId, async (tx) => {
     const repo = createAppealRepository(tx);
+
+    // #1218: klokkeslettet og det forrige vedtaket leses ETTER låsen. En vurderer kan ha avgjort innleveringen mens dette kallet
+    // ventet. Lest før låsen kunne ankevedtaket fått et eldre klokkeslett enn vurdererens, og da hadde vurdererens vært det
+    // gjeldende (det nyeste vedtaket gjelder).
+    const finalisedAt = new Date();
+    const latestDecision = await repo.findLatestDecision(appeal.submissionId);
+    if (!latestDecision) {
+      throw new ConflictError(
+        "missing_decision",
+        "This appeal cannot be resolved yet because the submission has no decision.",
+      );
+    }
 
     // #790: perform the guarded state transition FIRST. If a concurrent resolve already moved the appeal
     // to a terminal state, count===0 → ConflictError rolls the transaction back before we append a second
@@ -404,6 +412,13 @@ async function resolveAppealCommand(
       },
     }, tx);
 
+    // #1218 (produkteier 27.12.2026): ankebehandleren har siste ord. En manuell vurdering av samme innlevering som fortsatt er
+    // åpen, lukkes i samme transaksjon, også når en vurderer har tatt den. Ellers kunne den satt det motsatte resultatet etterpå.
+    await closeOpenReviewsForResolvedAppeal(
+      { submissionId: appeal.submissionId, appealId: appeal.id, handlerId: input.handlerId, closedAt: finalisedAt },
+      tx,
+    );
+
     // #946: samme dør som den automatiske stien (AssessmentDecisionApplicationService). Hendelsen
     // commiter sammen med vedtaket, så en krasj gir enten begge eller ingen av dem — aldri et
     // bestått vedtak uten at noen kommer til å sjekke kursfullføringen.
@@ -435,6 +450,9 @@ export async function supersedeEligibleAppealsForRetake(
 
   const now = new Date();
   await repo.supersedeMany(appeals.map((a) => a.id), newSubmissionId, now);
+  // #1212: uten dette sto den gamle innleveringen som «under vurdering» for alltid, uten en sak i noen kø, og hindret at kurset ble
+  // slettet.
+  await repo.abandonWaitingSubmissions([...new Set(appeals.map((a) => a.submissionId))]);
 
   for (const appeal of appeals) {
     await recordAuditEvent({

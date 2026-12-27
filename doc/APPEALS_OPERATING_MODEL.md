@@ -17,6 +17,13 @@ This document defines runtime operations after an appeal is submitted.
 3. `appeal_resolved`
    - Trigger: handler/admin resolves via `POST /api/appeals/{appealId}/resolve`.
    - System effect: new immutable `APPEAL_RESOLUTION` decision is created, appeal is `RESOLVED`, submission returns to `COMPLETED`.
+   - An open manual review of the same submission is closed in the same transaction (#1218, 2.231.0): status `SUPERSEDED`, marker
+     `superseded_by_appeal:<appealId>`, audit action `manual_review_closed_by_appeal`. This also applies when a reviewer has claimed it,
+     and when the appeal does not succeed. A reviewer who saves afterwards gets `409 review_closed_by_appeal`.
+   - If the reviewer decides first, the appeal can still be resolved. It builds on the reviewer's decision.
+4. `appeal_superseded`
+   - Trigger: the participant submits a new attempt on the module while the appeal is open.
+   - System effect: appeal is `SUPERSEDED`. The old submission also becomes `SUPERSEDED` if it was still `UNDER_REVIEW` (#1212, 2.231.0).
 
 ## Ownership and RACI
 - Participant:
@@ -75,7 +82,8 @@ Where available:
   - The handler writes one explanation to the participant, `decisionReason` (at least 5 characters). The participant sees it on
     the results page and in the email about the outcome (#1206).
   - `Appeal.resolutionNote` and `ManualReview.overrideReason` are no longer written when a case is resolved. They hold the notes
-    from cases resolved before the change, and the marker `superseded_by_submission:<id>` when a new submission replaced the case.
+    from cases resolved before the change, and the marker `superseded_by_submission:<id>` when a new submission replaced the case. `ManualReview.overrideReason` can also hold
+    `superseded_by_appeal:<appealId>`.
   - The appeal handler sees the reviewer's explanation from the `MANUAL_OVERRIDE` decision, also for older cases. The old internal
     override note is not shown on the page any more; it is still in the database and in `GET /api/appeals/{appealId}`.
   - Participant can verify final decision through result/submission endpoints.

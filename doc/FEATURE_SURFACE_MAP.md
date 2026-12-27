@@ -2326,5 +2326,7 @@ Vurdereren og ankebehandleren skriver ÉN tekst, `decisionReason` i vedtaket. Al
 | Dataeksporten til deltakeren | `me.ts` (vedtakene) | – |
 
 **Nye lesere skal ikke bruke `Appeal.resolutionNote` eller `ManualReview.overrideReason`.** De skrives bare når en sak erstattes av
-en ny innlevering (`superseded_by_submission:<id>`), og har ellers bare tekst fra saker avgjort før 2.227.0.
+en ny innlevering (`superseded_by_submission:<id>`) eller lukkes av en anke (`superseded_by_appeal:<id>`, bare vurderinger, #1218),
+og har ellers bare tekst fra saker avgjort før 2.227.0. Merket for anken leses to steder: `closedReviewError`
+(`manualReviewService.ts`, feilkoden) og `localizeReviewStatus` (`review.js`, statusen i en åpnet sak; send med saken).
 **Når noe skriver en avgjørelse:** saken og vedtaket må få SAMME klokkeslett, ellers finner ikke ankevisningen begrunnelsen.
