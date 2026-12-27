@@ -50,7 +50,10 @@ innlevering». **Utrulling:** ingen særskilte hensyn.
 ikke prøvd på stage; den er målt i integrasjonstesten.
 
 **Prod 27.12.2026 20:29:** web og worker friske. **Databasen gikk tom for tilkoblinger 20:22:16–20:27:59** (#1219): ti svar med 500, og
-workeren kom opp på tredje forsøk. Feilene begynte før utrullingen rørte Azure (20:24:03), mens 2.230.0 kjørte. Årsaken er ikke funnet.
+workeren kom opp på tredje forsøk. Feilene begynte før utrullingen rørte Azure (20:24:03), mens 2.230.0 kjørte. Fra 20:34 til 20:55 var web
+nede, og igjen 21:04–21:08 mens databasen ble stoppet og startet. **Årsaken lå i Azure, ikke i appen:** 37 av 39 tilkoblinger tilhørte
+`azuresu`, Azures egen driftsbruker, og hadde hopet seg opp siden 17:51. Omstart feilet tre ganger hos Azure; stopp og start virket.
+Etterpå: 13 tilkoblinger, ingen feil i loggen.
 
 **Codex leste endringen under utrullingen: GO**, med fire mindre funn som Claude-agenten ikke fant (#1220).
 
@@ -111,8 +114,8 @@ stå igjen, fordi oppryddingen ikke brukte den felles hjelperen for arkivering (
 
 **Prod 27.12.2026 19:10:** web og worker friske. **Under oppstarten gikk databasen tom for tilkoblinger i 11 sekunder** (19:09:48–19:09:59):
 én `/healthz` svarte 503, og kurspåminnelsene feilet én gang. Databasen tar 50 tilkoblinger og ligger på 27–28 i vanlig drift, så gamle og
-nye prosesser samtidig når taket. (Rettet samme kveld: 15 av de 50 er reservert, så taket er 35, og det skjedde igjen uten en
-utrulling. Overlappet er ikke hele årsaken, se #1219.) Koden i 2.230.0 rører ikke dette, og feilen sto ikke i loggen de ti dagene før. Ingen påminnelse gikk
+nye prosesser samtidig når taket. (Rettet samme kveld: 15 av de 50 er reservert, så taket er 35, og årsaken var tilkoblinger
+fra Azures egen driftsbruker, ikke overlapp mellom prosesser, se #1219.) Koden i 2.230.0 rører ikke dette, og feilen sto ikke i loggen de ti dagene før. Ingen påminnelse gikk
 tapt: jobben går etter dato og hadde kjørt uten feil to ganger tidligere samme dag. **Kjent svakhet:** jobben går én gang i døgnet og ved
 oppstart, og prøver ikke igjen når den feiler. Feiler den på en dag uten en annen kjøring, blir forvarselet for den dagen ikke sendt.
 
