@@ -49,6 +49,11 @@ innlevering». **Utrulling:** ingen særskilte hensyn.
 **Stage 27.12.2026 19:55:** web og worker friske, ingen feil i loggen, `release-2-231-anke` 3/3. En manuell vurdering lukket av en anke er
 ikke prøvd på stage; den er målt i integrasjonstesten.
 
+**Prod 27.12.2026 20:29:** web og worker friske. **Databasen gikk tom for tilkoblinger 20:22:16–20:27:59** (#1219): ti svar med 500, og
+workeren kom opp på tredje forsøk. Feilene begynte før utrullingen rørte Azure (20:24:03), mens 2.230.0 kjørte. Årsaken er ikke funnet.
+
+**Codex leste endringen under utrullingen: GO**, med fire mindre funn som Claude-agenten ikke fant (#1220).
+
 ## 2.230.0 - 2026-12-27
 
 Fire rettinger fra kompleksitetsskanningen 27.12.2026. Ingen migrering.
@@ -106,7 +111,8 @@ stå igjen, fordi oppryddingen ikke brukte den felles hjelperen for arkivering (
 
 **Prod 27.12.2026 19:10:** web og worker friske. **Under oppstarten gikk databasen tom for tilkoblinger i 11 sekunder** (19:09:48–19:09:59):
 én `/healthz` svarte 503, og kurspåminnelsene feilet én gang. Databasen tar 50 tilkoblinger og ligger på 27–28 i vanlig drift, så gamle og
-nye prosesser samtidig når taket. Koden i 2.230.0 rører ikke dette, og feilen sto ikke i loggen de ti dagene før. Ingen påminnelse gikk
+nye prosesser samtidig når taket. (Rettet samme kveld: 15 av de 50 er reservert, så taket er 35, og det skjedde igjen uten en
+utrulling. Overlappet er ikke hele årsaken, se #1219.) Koden i 2.230.0 rører ikke dette, og feilen sto ikke i loggen de ti dagene før. Ingen påminnelse gikk
 tapt: jobben går etter dato og hadde kjørt uten feil to ganger tidligere samme dag. **Kjent svakhet:** jobben går én gang i døgnet og ved
 oppstart, og prøver ikke igjen når den feiler. Feiler den på en dag uten en annen kjøring, blir forvarselet for den dagen ikke sendt.
 
