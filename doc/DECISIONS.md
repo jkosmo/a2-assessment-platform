@@ -2885,4 +2885,15 @@ Produkteier 27.12.2026:
 - **En avgjort anke lukker en åpen manuell vurdering av samme innlevering (#1218).** Ankebehandleren har siste ord. #1002 avgjorde bare
   at deltakeren kan anke mens saken venter, ikke hva som skjer med saken etterpå.
 
-**Dato:** 2026-12-27 · **Status:** avgjort av produkteier, ikke bygget
+**Dato:** 2026-12-27 · **Status:** avgjort av produkteier. #1215 er bygget i 2.230.0; #1216, #1217 og #1218 er ikke bygget.
+
+## Antallet spørsmål i planen er et forslag (#1211, 2026-12-27)
+
+Planen KI lager for en modul, foreslår et antall flervalgsspørsmål. Forfatteren velger antallet selv etterpå.
+
+- **Avvik stopper ikke publiseringen.** Bare en modul med flervalg som ikke har et eneste spørsmål, kan ikke publiseres. Før lå
+  grensen på halvparten av forslaget, og bare kursets «Publiser» håndhevet den.
+- **En ren fritekstmodul måles ikke mot antallet.** Planen har alltid et forslag, også da.
+- **Planen følger modulen** til neste versjon når lagringen ikke sender en ny.
+
+**Sak:** #1211 · **Dato:** 2026-12-27 · **Status:** valgt under byggingen, innenfor det saken ba om å vurdere

@@ -239,10 +239,8 @@ test.describe("#980: publiseringsdialogens blokkeringer", () => {
   });
 
   test("KONTROLL: en blokkeringskode klienten ikke kjenner beholder serverens årsak, i en lokalisert ramme", async ({ page }) => {
-    // ⚠️ Dette er #914, ikke #980: blokkeringene fra contentValidationService bærer ennå ingen
-    // `params`, så tallene og tersklene finnes bare inne i den engelske setningen. Å bytte den mot
-    // et kodenavn ville fjernet informasjonen forfatteren trenger for å rette feilen. Rammen er
-    // lokalisert, årsaken er serverens tekst — sømmen skal være synlig til #914 er gjort.
+    // Kodene fra porten har egne tekster med tall fra `params` (#914, #1211). Mangler tallene (en eldre tjener), kan setningen
+    // ikke bygges, og da skal serverens årsak stå i en lokalisert ramme i stedet for en setning med hull.
     await mockCommonApis(page, { courses: [{ ...DRAFT_COURSE }] });
     await mockPreview(page, [
       {

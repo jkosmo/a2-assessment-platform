@@ -568,13 +568,8 @@ function cascadeItemTypeLabel(type) {
 // ⚠️ `item_archived` sendes for BÅDE moduler og seksjoner med hver sin norske setning. Koden alene
 // kan ikke skille dem — men klienten vet hvilken rad den tegner, så typen sendes inn som variant.
 //
-// ⚠️ Det som fortsatt ikke er oversatt: blokkeringene fra contentValidationService
-// (MCQ_COUNT_FAR_BELOW_BLUEPRINT m.fl.). De bar ingen `params`, så tallene og tersklene fantes
-// bare inne i den engelske setningen, og å erstatte den med en kodenavn-setning ville fjernet
-// informasjonen forfatteren trenger.
-//
-// #914 er nå gjort: hver kode bærer `params`, og `describeGateIssue` bygger setningen på leserens
-// språk. Reservekjeden under står igjen for koder som ennå ikke har en nøkkel — den er sømmen som
+// Blokkeringene fra contentValidationService (MCQ_COUNT_FAR_BELOW_BLUEPRINT m.fl.) bærer `params` med tallene, også gjennom
+// kurset (#1211), så setningen bygges på leserens språk (#914). Reservekjeden under står igjen for koder som ennå ikke har en nøkkel — den er sømmen som
 // gjør et hull synlig i stedet for stille.
 function blockerText(blocker, itemType) {
   if (blocker?.code !== "translation_incomplete" || !blocker.field || !Array.isArray(blocker.missingLocales)) {
@@ -2169,7 +2164,7 @@ async function renderDetailView(courseId) {
       const itemsData = await apiFetch(`/api/admin/content/courses/${encodeURIComponent(courseId)}/items`, getHeaders);
       publishedItems = (itemsData.items ?? [])
         .sort((a, b) => a.sortOrder - b.sortOrder)
-        .map(it => ({ type: it.type, refId: it.type === "MODULE" ? it.moduleId : it.sectionId, title: localizedText(it.title) || it.moduleId || it.sectionId, discussionsEnabled: it.discussionsEnabled !== false, ...courseItemMajors(it) }));
+        .map(it => ({ type: it.type, refId: it.type === "MODULE" ? it.moduleId : it.sectionId, title: localizedText(it.title) || it.moduleId || it.sectionId, titleSource: it.title, discussionsEnabled: it.discussionsEnabled !== false, ...courseItemMajors(it) }));
     } catch {
       publishedItems = null;
     }
@@ -2275,6 +2270,48 @@ async function renderDetailView(courseId) {
     if (document.getElementById("publishCourseDraftBtn")) await publishCourseDraftFromForm();
     else showToast(t("courses.draft.publishNothing"), "info");
   }
+}
+
+/**
+ * #1214: bytte av menyspråk mens skjemaet har noe ulagret. Skjemaet tegnes på nytt med det forfatteren har skrevet, uten å hente
+ * kurset, og står fortsatt som ulagret — som for seksjon og klasse (#1155). Før ble kurset hentet på nytt, og alt ulagret var borte
+ * uten et spørsmål. `false`: det er ikke noe ulagret skjema her, så sida tegnes på vanlig måte.
+ */
+function redrawUnsavedCourseForm() {
+  if (!courseDetail || !courseFormPage?.state.dirty || !document.getElementById("title-nb")) return false;
+  // Midt i en lagring («Lagre», «Publiser» eller «Åpne» på en rad) står skjemaet: lagringen skriver i feltene og feilbanneret som står
+  // der, og tegner sida på nytt når den er ferdig.
+  if (courseFormPage.state.saving || courseFormPage.state.busy) return true;
+  const value = (id, fallback) => document.getElementById(id)?.value ?? fallback;
+  const checked = (id, fallback) => document.getElementById(id)?.checked ?? fallback;
+  const localeValues = {};
+  for (const loc of DETAIL_LOCALES) {
+    localeValues[loc] = {
+      title: value(`title-${loc}`, courseDetail.localeValues[loc].title),
+      description: value(`desc-${loc}`, courseDetail.localeValues[loc].description),
+    };
+  }
+  courseDetail = {
+    ...courseDetail,
+    localeValues,
+    certLevel: value("certLevel", courseDetail.certLevel),
+    enrollmentPolicy: value("enrollmentPolicy", courseDetail.enrollmentPolicy),
+    sortOrder: value("sortOrder", courseDetail.sortOrder),
+    discussionsEnabled: checked("discussionsEnabled", courseDetail.discussionsEnabled),
+    discussionOwnerNotifications: checked("discussionOwnerNotifications", courseDetail.discussionOwnerNotifications),
+    themeIds: collectCourseThemeIds() ?? courseDetail.themeIds,
+    availableThemes: Array.isArray(courseDetail.availableThemes) ? localizeAvailableThemes(courseDetail.availableThemes) : courseDetail.availableThemes,
+  };
+  courseModules = courseModules.map((item) => ({ ...item, title: localizedText(item.titleSource) || item.title }));
+  // Søkefeltet tegnes tomt, så det som var valgt der, må også bort.
+  comboboxQuery = "";
+  comboboxSelected = null;
+  comboboxOpen = false;
+  comboboxHighlightedIndex = -1;
+  courseFormPage.render();
+  // Titlene i «Legg til» kommer fra serveren på menyspråket.
+  void refreshPickerLibrary();
+  return true;
 }
 
 // Kroppen i skjemasida: kursdetaljer + innhold. Feltene beholder id-ene sine (title-nb, certLevel …).
@@ -2741,6 +2778,7 @@ function courseDraftItemToFormItem(item) {
     type: item.type,
     refId,
     title: localizedText(item.title) || refId,
+    titleSource: item.title,
     discussionsEnabled: item.discussionsEnabled !== false,
     problem: courseDraftItemProblem(item),
     note: courseDraftItemNote(item),
@@ -3251,8 +3289,14 @@ async function refreshPickerLibrary() {
   try {
     const [modules, sections] = await Promise.allSettled([loadPickerModules(), loadPickerSections()]);
     if (modules.status === "fulfilled") ({ live: allLibraryModules, unpublished: unpublishedLibraryModules } = modules.value);
-    if (sections.status === "fulfilled") {
-      allLibrarySections = sections.value;
+    if (sections.status === "fulfilled") allLibrarySections = sections.value;
+    if (modules.status === "fulfilled" || sections.status === "fulfilled") {
+      // #1214: en rad lagt til fra velgeren har bare tittelen på språket den ble lagt til på. Biblioteket har den på menyspråket.
+      courseModules = courseModules.map((item) => {
+        if (item.titleSource) return item;
+        const lib = (item.type === "SECTION" ? allLibrarySections : allLibraryModules).find((entry) => entry.id === item.refId);
+        return lib ? { ...item, title: localizedText(lib.title) || item.title } : item;
+      });
       // QA 2026-11-24: merknaden «Ikke publisert ennå» leses fra biblioteket; tegn lista på nytt så den følger en seksjon som er
       // publisert eller avpublisert i en annen fane. Lytteren bindes på nytt i `renderModuleList`.
       if (document.getElementById("moduleList")) renderModuleList();
@@ -3417,11 +3461,17 @@ function bindHeaderActions() {
 async function loadAvailableThemes() {
   try {
     const body = await apiFetch("/api/admin/content/themes", getHeaders);
-    const themes = (body.themes ?? []).map((theme) => ({ id: theme.id, name: localizedText(theme.name) || theme.name }));
-    return themes.sort((a, b) => a.name.localeCompare(b.name, intlLocale(currentLocale), { numeric: true, sensitivity: "base" }));
+    return localizeAvailableThemes((body.themes ?? []).map((theme) => ({ id: theme.id, nameSource: theme.name })));
   } catch {
     return null;
   }
+}
+
+/** Temanavnene på menyspråket, i alfabetisk rekkefølge. Kildeteksten beholdes, så lista kan vises på et annet språk (#1214). */
+function localizeAvailableThemes(themes) {
+  return themes
+    .map((theme) => ({ ...theme, name: localizedText(theme.nameSource) || theme.nameSource }))
+    .sort((a, b) => a.name.localeCompare(b.name, intlLocale(currentLocale), { numeric: true, sensitivity: "base" }));
 }
 
 function courseThemesSummary(names) {
@@ -3514,6 +3564,8 @@ function initDetailEventListeners(courseId) {
   });
   comboboxInput?.addEventListener("blur", () => {
     setTimeout(() => {
+      // Er forfatteren alt tilbake i feltet, står lista åpen. Uten dette lukket et raskt klikk ut og inn lista igjen.
+      if (document.activeElement?.id === "comboboxInput") return;
       comboboxOpen = false;
       updateComboboxDropdown();
     }, 150);
@@ -3866,7 +3918,7 @@ function buildLocaleSelector() {
     const route = detectRoute();
     if (route.view === "list") {
       renderListView();
-    } else {
+    } else if (!redrawUnsavedCourseForm()) {
       renderDetailView(route.courseId);
     }
   });

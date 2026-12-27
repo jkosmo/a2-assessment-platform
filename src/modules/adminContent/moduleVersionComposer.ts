@@ -242,6 +242,11 @@ export async function composeModuleVersion(input: ComposeModuleVersionInput, exi
         ? serialize(input.modelAnswer ?? undefined)
         : (await createAdminContentRepository(tx).findLatestModelAnswer(input.moduleId)) ?? undefined;
 
+    // #1211: det samme for planen. En lagring fra Innstillinger sender den ikke, og planen forsvant da fra modulen.
+    const assessmentBlueprint = input.assessmentBlueprint
+      ?? (await createAdminContentRepository(tx).findLatestAssessmentBlueprint(input.moduleId))
+      ?? undefined;
+
     const moduleVersion = await createModuleVersion({
       moduleId: input.moduleId,
       assessmentMode: input.assessmentMode,
@@ -249,7 +254,7 @@ export async function composeModuleVersion(input: ComposeModuleVersionInput, exi
       assessorExpectedContent: isMcqOnly ? undefined : serialize(input.assessorExpectedContent),
       modelAnswer,
       candidateTaskConstraints: isMcqOnly ? undefined : serialize(input.candidateTaskConstraints),
-      assessmentBlueprint: input.assessmentBlueprint,
+      assessmentBlueprint,
       // A freshly created component wins over an id the caller passed for the same slot.
       rubricVersionId: rubric?.id ?? input.rubricVersionId,
       promptTemplateVersionId: promptTemplate?.id ?? input.promptTemplateVersionId,

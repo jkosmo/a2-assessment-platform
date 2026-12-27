@@ -18,6 +18,7 @@ const createModuleVersion = vi.fn();
 const findModuleDetails = vi.fn();
 const updateModuleDetails = vi.fn();
 const findLatestModelAnswer = vi.fn();
+const findLatestAssessmentBlueprint = vi.fn();
 
 // The transaction client the composer must thread through every write.
 // #934 skive 4a: runContentWrite tar innholdslåsen med rå SQL først.
@@ -41,6 +42,7 @@ vi.mock("../../src/modules/adminContent/adminContentRepository.js", () => ({
   createAdminContentRepository: () => ({
     findModuleDetails: (...args: unknown[]) => findModuleDetails(...args),
     findLatestModelAnswer: (...args: unknown[]) => findLatestModelAnswer(...args),
+    findLatestAssessmentBlueprint: (...args: unknown[]) => findLatestAssessmentBlueprint(...args),
   }),
   // #934 skive 4a: skriverne står for seg og tar en låst transaksjon.
   createAdminContentWriter: () => ({

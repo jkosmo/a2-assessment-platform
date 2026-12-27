@@ -148,6 +148,9 @@ export async function getModuleContentBundle(moduleId: string) {
     candidateTaskConstraints: version.candidateTaskConstraints
       ? (decodeLocalizedText(version.candidateTaskConstraints) ?? version.candidateTaskConstraints)
       : undefined,
+    // #1211: planen, som den JSON-strengen den er lagret som. Uten den så ikke publiseringsporten planen, og modulsida lagret
+    // neste versjon uten den.
+    assessmentBlueprint: version.assessmentBlueprint,
     submissionSchema: version.submissionSchemaJson ? safeParseJson(version.submissionSchemaJson) : null,
     assessmentPolicy: version.assessmentPolicyJson ? safeParseJson(version.assessmentPolicyJson) : null,
     rubricVersionId: version.rubricVersionId,
@@ -593,7 +596,8 @@ export async function buildModuleExportEnvelope(
         assessorExpectedContent: (moduleVersion.assessorExpectedContent ?? null) as never,
         modelAnswer: (moduleVersion.modelAnswer ?? null) as never,
         candidateTaskConstraints: (moduleVersion.candidateTaskConstraints ?? null) as never,
-        assessmentBlueprint: null,
+        // #1211: planen følger med til kopien («Dupliser») og i fila. Før sto det alltid `null` her.
+        assessmentBlueprint: moduleVersion.assessmentBlueprint,
         submissionSchema: (moduleVersion.submissionSchema ?? null) as never,
         assessmentPolicy: (moduleVersion.assessmentPolicy ?? null) as never,
         rubric: rubricVersion

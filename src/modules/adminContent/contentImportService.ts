@@ -246,8 +246,11 @@ async function persistStagedSection(
  * beskrivelsen er med: mangler den i fila, er den ikke en endring.
  */
 function moduleUpdateComparable(payload: ModuleExportPayload, file: ModuleExportPayload) {
+  // #1211: en fil eksportert før 2.230.0 har aldri planen. Mangler den i fila, er den ikke en endring (og en ny versjon beholder
+  // modulens plan, se `keptBlueprint`). Uten dette ville hver modul med plan fått en ny, lik versjon ved «Oppdater dette kurset».
+  const { assessmentBlueprint, ...version } = payload.activeVersion;
   return {
-    activeVersion: payload.activeVersion,
+    activeVersion: file.activeVersion.assessmentBlueprint == null ? version : { ...version, assessmentBlueprint },
     title: payload.module.title,
     ...(file.module.description === undefined ? {} : { description: payload.module.description ?? null }),
   };
@@ -309,9 +312,9 @@ function moduleImportGate(payload: ModuleExportPayload) {
       modelAnswer: (payload.activeVersion.modelAnswer
         ? serializeLocalized(payload.activeVersion.modelAnswer)
         : null) ?? null,
-      assessmentBlueprint: payload.activeVersion.assessmentBlueprint
-        ? JSON.stringify(payload.activeVersion.assessmentBlueprint)
-        : null,
+      // #1211: planen er alt en JSON-streng i pakken. Pakket inn én gang til kunne porten ikke lese den.
+      assessmentBlueprint: payload.activeVersion.assessmentBlueprint ?? null,
+      assessmentMode: payload.activeVersion.assessmentMode ?? "FREETEXT_PLUS_MCQ",
     },
     mcqQuestions: (payload.activeVersion.mcqSet?.questions ?? []).map((question) => ({
       stem: serializeRequired(question.stem),
@@ -418,6 +421,10 @@ async function importModulePayload(
   const keptDescription = fileDescription === undefined && options.mode === "replaceExisting"
     ? (await createAdminContentRepository(tx).findNewestModuleText(moduleId))?.description ?? null
     : null;
+  // #1211: det samme for planen, som filer fra før 2.230.0 aldri har.
+  const keptBlueprint = payload.activeVersion.assessmentBlueprint == null && options.mode === "replaceExisting"
+    ? await createAdminContentRepository(tx).findLatestAssessmentBlueprint(moduleId)
+    : null;
   const moduleVersion = await createModuleVersion({
     moduleId,
     text: {
@@ -431,7 +438,7 @@ async function importModulePayload(
     assessorExpectedContent: serializeLocalized(payload.activeVersion.assessorExpectedContent),
     modelAnswer: isMcqOnly ? undefined : serializeLocalized(payload.activeVersion.modelAnswer),
     candidateTaskConstraints: serializeLocalized(payload.activeVersion.candidateTaskConstraints),
-    assessmentBlueprint: payload.activeVersion.assessmentBlueprint ?? undefined,
+    assessmentBlueprint: payload.activeVersion.assessmentBlueprint ?? keptBlueprint ?? undefined,
     rubricVersionId: rubric?.id,
     promptTemplateVersionId: promptTemplate?.id,
     mcqSetVersionId: mcqSet?.id,

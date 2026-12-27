@@ -2,7 +2,7 @@ import { test, expect, type Page, type Route } from "@playwright/test";
 import { mockCommonApis } from "./admin-content-helpers.js";
 
 // #1197 (produkteier 26.11.2026, doc/DECISIONS.md): «Åpent» på et kurs betyr tilgjengelig og frivillig; et kurs tildelt klassen
-// «Alle deltakere» er påkrevd for alle (frist, påminnelser, e-post, utestående). Begge beholdes; skjermen skal si forskjellen, i
+// «Alle deltakere» er påkrevd for alle (frist, påminnelser, utestående; ingen egen e-post om kurset, #1215). Begge beholdes; skjermen skal si forskjellen, i
 // kursets Innstillinger, i klassen «Alle deltakere» og i publiseringsdialogen (den siste i admin-content-course-publish-dialog-1164).
 
 const json = (body: unknown, status = 200) => ({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -80,6 +80,8 @@ test("klassen «Alle deltakere» sier at kursene der er påkrevd for alle; en va
   await expect(note).toBeVisible();
   await expect(note).toContainText("påkrevd for alle deltakere");
   await expect(note).toContainText("«Åpent for alle»");
+  // #1215: jobben for «du har fått et kurs» hopper over denne klassen (doc/DECISIONS.md), så teksten skal ikke love en e-post.
+  await expect(note).toContainText("ingen egen e-post om kurset");
 
   await page.locator("#formBackLink").click();
   await page.locator('[data-action="open"][data-id="cls-1"]').click();

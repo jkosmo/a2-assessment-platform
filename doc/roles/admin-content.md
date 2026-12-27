@@ -205,7 +205,7 @@ du importerer som nytt, og kurs som lages med skillen. Kurs som fantes fra før,
 | Hvem ser kurset | Alle deltakere | Alle deltakere |
 | Betyr | Tilgjengelig; deltakeren tar det når hen vil | Påkrevd for alle |
 | Frist og påminnelser | Nei | Ja, når du setter en frist |
-| E-post om nytt kurs | Nei | Ja |
+| Egen e-post om kurset | Nei | Nei (den går bare til medlemmer av vanlige klasser) |
 | Står som uferdig i Status, kursrapporten og mandagseposten | Nei | Ja |
 
 Skal alle *kunne* ta kurset, velger du «Åpent for alle». Skal alle *ta* det, tildeler du det klassen «Alle deltakere». Skjermen

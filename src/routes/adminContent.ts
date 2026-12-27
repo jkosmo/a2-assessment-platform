@@ -1101,7 +1101,6 @@ async function evaluateModuleVersionGate(moduleId: string, moduleVersionId: stri
   const mcqSetVersion = bundle.versions.mcqSetVersions.find(
     (v) => v.id === moduleVersionData.mcqSetVersionId,
   );
-  const rawBlueprint = (moduleVersionData as { assessmentBlueprint?: string | null }).assessmentBlueprint;
   // #896 S4 / #955 / #956: ÉN gate, felles med kaskaden og importen (`evaluateModulePublishGate`).
   // Denne døra har DEKODEDE verdier fra bundelen (LocalizedText-objekter, `options` ikke
   // `optionsJson`), så de serialiseres tilbake til lagringsformatet gaten leser. Å sende de dekodede
@@ -1120,7 +1119,8 @@ async function evaluateModuleVersionGate(moduleId: string, moduleVersionId: stri
       candidateTaskConstraints: serialize(moduleVersionData.candidateTaskConstraints),
       assessorExpectedContent: serialize(moduleVersionData.assessorExpectedContent),
       modelAnswer: serialize(moduleVersionData.modelAnswer),
-      assessmentBlueprint: typeof rawBlueprint === "string" ? rawBlueprint : null,
+      assessmentBlueprint: moduleVersionData.assessmentBlueprint,
+      assessmentMode: moduleVersionData.assessmentMode,
     },
     mcqQuestions: (mcqSetVersion?.questions ?? []).map((question) => ({
       stem: serialize(question.stem),

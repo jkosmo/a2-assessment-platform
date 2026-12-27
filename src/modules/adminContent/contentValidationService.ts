@@ -1,3 +1,4 @@
+import type { AssessmentMode } from "@prisma/client";
 import type { GeneratedMcqQuestion } from "./llmContentGenerationService.js";
 import { localizedTextCodec } from "../../codecs/localizedTextCodec.js";
 
@@ -186,21 +187,25 @@ export function validateBlueprintAgainstContent(
     taskText: string;
     assessorExpectedContent?: string | null;
     mcqQuestionCount: number;
+    assessmentMode?: AssessmentMode | null;
   },
 ): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
   if (!blueprint) return issues;
 
+  // #1211: planen foreslår alltid et antall spørsmål, også når modulen er ren fritekst. Antallet gjelder bare en modul som skal ha
+  // flervalg. Et avvik er en advarsel: forfatteren velger antallet selv etter at planen er laget. Bare en flervalgsmodul uten
+  // et eneste spørsmål stoppes.
   const suggestedCount = blueprint.mcqProfile?.suggestedCount;
-  if (typeof suggestedCount === "number" && suggestedCount > 0) {
+  if (content.assessmentMode !== "FREETEXT_ONLY" && typeof suggestedCount === "number" && suggestedCount > 0) {
     const actual = content.mcqQuestionCount;
     const ratio = actual / suggestedCount;
-    if (ratio < 0.5) {
+    if (actual === 0) {
       issues.push({
         severity: "blocking",
         code: "MCQ_COUNT_FAR_BELOW_BLUEPRINT",
-        params: { suggested: suggestedCount, actual, percent: Math.round(ratio * 100) },
-        message: `Blueprint suggested ${suggestedCount} MCQ questions but only ${actual} are present (${Math.round(ratio * 100)}%). This likely means the MCQ set was not regenerated after blueprint changes.`,
+        params: { suggested: suggestedCount },
+        message: `The module is set up with MCQ questions but has none (the blueprint suggested ${suggestedCount}).`,
       });
     } else if (ratio < 0.8 || ratio > 1.5) {
       issues.push({
@@ -216,7 +221,7 @@ export function validateBlueprintAgainstContent(
   // mentionable from the visible content. This is intentionally minimal — a
   // genuine semantic check needs an LLM. Catches "blueprint was completely
   // ignored" but not "blueprint was paraphrased."
-  const objectives = (blueprint.learningObjectives ?? []).filter((o) => typeof o === "string" && o.trim().length > 0);
+  const objectives = (Array.isArray(blueprint.learningObjectives) ? blueprint.learningObjectives : []).filter((o) => typeof o === "string" && o.trim().length > 0);
   if (objectives.length > 0) {
     const haystack = `${content.taskText} ${content.assessorExpectedContent ?? ""}`.toLowerCase();
     const matched = objectives.filter((o) => {
@@ -247,8 +252,9 @@ export type ModuleVersionPublishValidation = {
 // module version's content and returns a single roll-up.
 //
 // IMPORTANT: This gate is intentionally narrower than the generation-time
-// validator. It blocks publish ONLY on issues that imply the BLUEPRINT was
-// ignored (the actual #372 contract). Generation-time scenario/MCQ findings
+// validator. It blocks publish ONLY when the blueprint asks for MCQ questions and
+// an MCQ module has none (#1211; before: below half of the suggested count, which
+// is just a suggestion). Generation-time scenario/MCQ findings
 // (missing assessorExpectedContent, weak distractors, etc.) surface as
 // warnings only — those checks existed before this gate was wired in, and
 // retroactively blocking publish on them would invalidate published modules
@@ -366,6 +372,7 @@ export function validateModuleVersionForPublish(input: {
   assessorExpectedContent?: string | null;
   blueprint?: BlueprintLike | null;
   mcqQuestionCount: number;
+  assessmentMode?: AssessmentMode | null;
   mcqQuestions?: GeneratedMcqQuestion[];
 }): ModuleVersionPublishValidation {
   // Generation-time checks — included as warnings, never blocking at publish.
@@ -375,12 +382,12 @@ export function validateModuleVersionForPublish(input: {
     input.assessorExpectedContent,
   ).issues.map((issue) => ({ ...issue, severity: "warning" as const }));
 
-  // Blueprint checks — these CAN block at publish, since a blueprint mismatch
-  // means the author published content that doesn't honour their own contract.
+  // Blueprint checks — an MCQ module without a single question blocks; the rest are warnings (#1211).
   const blueprintIssues = validateBlueprintAgainstContent(input.blueprint, {
     taskText: input.taskText,
     assessorExpectedContent: input.assessorExpectedContent,
     mcqQuestionCount: input.mcqQuestionCount,
+    assessmentMode: input.assessmentMode,
   });
 
   // MCQ distractor checks — warnings only at publish.

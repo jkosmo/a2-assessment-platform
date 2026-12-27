@@ -110,7 +110,14 @@ export function createPublishFlow(ctx) {
     // Foerste utgave av #914 lagde en egen `describeGateIssue` med egne `adminContent.validation.*`
     // -noekler. Det var en ANDRE mekanisme for samme jobb, med sin egen ordlyd — «Restore it before
     // publishing» mot #980 sin «Restore it before you publish». Nettopp den driften saken skal fjerne.
-    const others = otherBlockers
+    return `<strong>${escapeHtml(t("shell.publish.translationGate.heading"))}</strong><ul>${
+      [...lines, ...blockerLines(otherBlockers)].map((line) => `<li>${escapeHtml(line)}</li>`).join("")
+    }</ul>`;
+  }
+
+  /** Sperrene fra porten som setninger på forfatterens språk. */
+  function blockerLines(blockers) {
+    return blockers
       .map((issue) => {
         // `item_archived` slaas opp som `errors.api.item_archived.module` / `.section`, fordi den
         // brukes for begge med ulik tekst (#980). Varianten staar i `params.itemType`.
@@ -123,9 +130,6 @@ export function createPublishFlow(ctx) {
         return apiErrorCodeText(issue?.code ?? null, t, variant, issue?.params ?? null) || issue?.message;
       })
       .filter(Boolean);
-    return `<strong>${escapeHtml(t("shell.publish.translationGate.heading"))}</strong><ul>${
-      [...lines, ...others].map((line) => `<li>${escapeHtml(line)}</li>`).join("")
-    }</ul>`;
   }
 
   // Blocking issues from the same publish response that are NOT translation gaps. "Translate what is
@@ -442,8 +446,13 @@ export function createPublishFlow(ctx) {
       ]);
       return;
     }
+    // #1211: andre sperrer enn oversetting. Før sto det bare «rett opp punktene under», uten punkter.
+    const blockers = otherBlockingIssuesFrom(err);
     const errMsg = apiErrorText(err);
-    logResolveSlot(slot, () => `${escapeHtml(t("shell.publish.errorPrefix"))}${escapeHtml(errMsg)}`, [
+    const describe = () => blockers.length > 0
+      ? `<strong>${escapeHtml(t("errors.api.publish_blocked_by_validation"))}</strong><ul>${blockerLines(blockers).map((line) => `<li>${escapeHtml(line)}</li>`).join("")}</ul>`
+      : `${escapeHtml(t("shell.publish.errorPrefix"))}${escapeHtml(errMsg)}`;
+    logResolveSlot(slot, describe, [
       // Uten argumenter: «prøv igjen» leser serveren på nytt, og kommer til riktig dialog.
       { labelKey: "shell.action.retry", action: () => publishLatestDraftInBackground() },
     ]);

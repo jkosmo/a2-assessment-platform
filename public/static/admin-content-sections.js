@@ -1706,6 +1706,9 @@ async function uploadImage(file) {
     if (!stillHere()) return;
     insertAtCursor(`![${alt}](${res.asset.ref})`);
     captureInputs();
+    // #1213: teksten er endret fra kode, og da kommer det ingen `input`-hendelse. Uten dette sto seksjonen som «Alt lagret», med
+    // «Lagre» slått av og uten spørsmål før man gikk videre, og bildet i teksten gikk tapt.
+    getFormPage().markDirty();
     schedulePreview();
     showToast(L("imageInserted"));
   } catch (err) {

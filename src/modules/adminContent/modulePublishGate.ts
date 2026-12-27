@@ -1,3 +1,4 @@
+import type { AssessmentMode } from "@prisma/client";
 import { parseInlineLocalizedMap } from "../../i18n/content.js";
 import {
   validateModuleVersionForPublish,
@@ -41,6 +42,8 @@ export type StoredVersionForGate = {
   /** #1124 del 2: valgfritt; finnes det, skal det være oversatt som de andre feltene. */
   modelAnswer?: string | null;
   assessmentBlueprint: string | null;
+  /** #1211: antall spørsmål i planen gjelder ikke en ren fritekstmodul. Påkrevd, så ingen dør kan utelate den. */
+  assessmentMode: AssessmentMode;
 };
 
 export type StoredMcqQuestionForGate = {
@@ -89,6 +92,7 @@ export function evaluateModulePublishGate(input: {
     assessorExpectedContent: flattenStoredLocalized(version.assessorExpectedContent),
     blueprint: parseBlueprint(version.assessmentBlueprint) as never,
     mcqQuestionCount: mcqQuestions.length,
+    assessmentMode: version.assessmentMode,
   });
 
   // Valgfrie felt gates bare når de finnes: et fraværende felt er ikke et uoversatt. `taskText`

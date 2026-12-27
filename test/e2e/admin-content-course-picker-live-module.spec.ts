@@ -75,6 +75,35 @@ test.describe("kursbyggerens søk tilbyr alle moduler som er live", () => {
     await expect(page.locator("#formSaveBtn")).toBeEnabled();
   });
 
+  // Feltet lukker lista 150 ms etter at det mistet fokus. Kom forfatteren tilbake innen da («Legg til», så rett i feltet igjen),
+  // lukket den gamle nedtellingen lista som nettopp var åpnet.
+  test("raskt ut av søkefeltet og inn igjen: lista står åpen; ut uten å komme tilbake: den lukkes", async ({ page }) => {
+    await mockCommonApis(page, { courses: [kurs], libraryModules: [{ id: "m-live", title: "Test: Bare publisert", status: "published" }] });
+    await page.route("**/api/admin/content/courses/*/items", async (route: Route) => {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [] }) });
+    });
+    await page.route("**/api/admin/content/sections", async (route: Route) => {
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ sections: [] }) });
+    });
+    await page.goto("/admin-content/courses/course-1");
+    const input = page.locator("#comboboxInput");
+    const liste = page.locator("#comboboxDropdown");
+    await input.click();
+    await expect(liste.locator(".combobox-option")).toHaveCount(1);
+
+    // Ut og inn i samme vending, og så forbi de 150 ms.
+    await input.evaluate(async (el: HTMLInputElement) => {
+      el.blur();
+      el.focus();
+      await new Promise((ferdig) => setTimeout(ferdig, 300));
+    });
+    await expect(liste).toBeVisible();
+
+    // Kontroll: forlater forfatteren feltet, lukkes lista fortsatt.
+    await input.evaluate((el: HTMLInputElement) => el.blur());
+    await expect(liste).toBeHidden();
+  });
+
   // Forfatteren publiserer modulen i en annen fane. Kurset har ulagret arbeid, så å laste sida på nytt er ingen utvei.
   for (const hendelse of ["visibilitychange", "focus"] as const) {
     test(`lista hentes på nytt når forfatteren kommer tilbake (${hendelse}); feiler hentingen, står den forrige`, async ({ page }) => {
@@ -184,6 +213,10 @@ test.describe("kursbyggerens søk tilbyr alle moduler som er live", () => {
       // testen sender hendelsen.) Søket får det nye valget i samme vending som lista tegnes om, så når valget står der,
       // er omtegningen gjort.
       moduler = moduler.map((m) => (m.id === "m-ny" ? { ...m, status: "published", lifecycle: "published" } : m));
+      // Klikket på «Eksporter» tok fokus fra søkefeltet, og da lukkes lista etter 150 ms. En lukket lista får ingen nye valg, så
+      // testen går tilbake til feltet først. (Uten dette gikk den bare når hendelsen kom innen de 150 ms.)
+      await input.click();
+      await expect(input).toHaveAttribute("aria-expanded", "true");
       await page.evaluate((navn) => {
         if (navn === "focus") window.dispatchEvent(new Event("focus"));
         else document.dispatchEvent(new Event("visibilitychange"));

@@ -697,7 +697,8 @@ som står der?». Tre ting spør i dag:
 
 **Når skjemasida spør før ulagret arbeid går tapt (#1155, 2.158.1):** lenker ut av sida (ett spørsmål: sidas eget, ikke
 nettleserens etterpå), «← Tilbake» (også «← Tilbake til kurset», som forlater sida fra kode), handlingene i hodet, lukking av fanen, og nettleserens tilbake- og fram-knapp
-(`onPopState`; ved Avbryt settes adressen tilbake). Bytte av menyspråk spør ikke, men beholder det ulagrede. Klasser: å
+(`onPopState`; ved Avbryt settes adressen tilbake). Bytte av menyspråk spør ikke, men beholder det ulagrede; for kurs fra 2.230.0
+(#1214, `redrawUnsavedCourseForm`: et nytt felt i kursskjemaet må fanges der også). Klasser: å
 legge til eller fjerne en deltaker eller et kurs henter klassen på nytt og beholder ulagret navn og beskrivelse
 (`reloadOpenClass`).
 
@@ -829,6 +830,10 @@ the same PR — the participant sees the same module regardless of which door it
 | Course cascade | `evaluateModule` in `src/modules/course/coursePublishService.ts` | Module reported `publishable: false` in `publish-preview`; cascade returns 422 and publishes **nothing** (not the module, not the course) |
 | Import auto-publish | `importModulePayload` in `src/modules/adminContent/contentImportService.ts` | Import **succeeds**, auto-publish is skipped — the module lands as a draft. Failing the transaction would lose the import; leaving it a draft matches the agreed import model. It returns `heldBackByTranslationGate` so `importCourseFromEnvelope` can keep the COURSE a draft too — `publishCourse` only checks that a module item exists, so publishing around a held-back module produces a live course whose module is not available |
 | Calibration thresholds | `publishModuleVersionWithThresholds` in `src/modules/adminContent/adminContentCommands.ts` | **Deliberately exempt.** It clones the already-live version and changes only pass thresholds; no new participant-facing text, and gating would block calibration on modules published before the gate existed |
+
+**#1211 (2.230.0): the plan (`assessmentBlueprint`) and the module type go through every door too.** `assessmentMode` is required in
+`StoredVersionForGate`. A free-text module is not measured against the plan's question count, and an MCQ module is stopped only when it
+has no questions. Guard: `test/m2-blueprint-publish-doors-1211.test.ts`.
 
 The shared check is `validateTranslationCompleteness` + `validateMcqTranslationCompleteness` /
 `missingLocalesFor` in `src/modules/adminContent/contentValidationService.ts`. It reads the

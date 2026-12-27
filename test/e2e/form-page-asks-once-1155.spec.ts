@@ -1,5 +1,5 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
-import { revealRowAction } from "./admin-content-helpers.js";
+import { mockCommonApis, revealRowAction } from "./admin-content-helpers.js";
 
 // #1155 (QA-porten 2.157.2): når spør skjemasida før ulagret arbeid går tapt?
 //
@@ -417,6 +417,162 @@ test.describe("#1155 — klasser", () => {
     await page.waitForTimeout(800);
     await expect(page.locator("#className")).toHaveValue("Ulagret navn");
     await expect(page.locator("#formPageDirty")).toHaveText("Ulagrede endringer");
+  });
+});
+
+// ───────────────────────────── Kurs (#1214) ─────────────────────────────
+
+const KURS = {
+  id: "course-1", title: { nb: "Lagret navn", nn: "Lagra namn", "en-GB": "Saved name" }, description: null, certificationLevel: "basic",
+  enrollmentPolicy: "RESTRICTED", moduleCount: 1, updatedAt: "2026-12-01T12:00:00.000Z", publishedAt: null, archivedAt: null,
+  modules: [], contentRevision: 1, themeIds: [], canManage: true,
+};
+
+async function mockKurs(page: Page) {
+  await mockCommonApis(page, { courses: [KURS as never] });
+  await page.route("**/api/admin/content/courses/course-1/items", (route: Route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ items: [
+      { type: "MODULE", moduleId: "mod-a", sortOrder: 0, title: { nb: "Modul norsk", nn: "Modul nynorsk", "en-GB": "Module English" } },
+      { type: "SECTION", sectionId: "sec-a", sortOrder: 1, title: { nb: "Seksjon norsk", nn: "Seksjon nynorsk", "en-GB": "Section English" } },
+    ] }) }),
+  );
+  await page.route("**/api/admin/content/themes", (route: Route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ themes: [
+      { id: "t-1", name: JSON.stringify({ nb: "Ledelse", nn: "Leiing", "en-GB": "Management" }) },
+      { id: "t-2", name: JSON.stringify({ nb: "Avtaler", nn: "Avtalar", "en-GB": "Contracts" }) },
+    ] }) }),
+  );
+  await page.addInitScript(() => { try { localStorage.setItem("participant.locale", "nb"); } catch { /* standardspråk */ } });
+}
+
+test.describe("#1214 — kurs", () => {
+  test("bytte av menyspråk i et nytt kurs beholder navn, beskrivelse, nivå og «ulagret», uten et spørsmål", async ({ page }) => {
+    await mockKurs(page);
+    const dialoger = samleDialoger(page, () => "ok");
+    await page.goto("/admin-content/courses/new");
+    await page.locator("#title-nb").fill("Mitt nye kurs");
+    await page.locator("#desc-nb").fill("Beskrivelsen");
+    await page.locator("#certLevel").selectOption("advanced");
+
+    await page.locator("#localeSelect").selectOption("en-GB");
+    await expect(page.locator("#formPageDirty")).toHaveText("Unsaved changes");
+    await expect(page.locator("#title-nb")).toHaveValue("Mitt nye kurs");
+    await expect(page.locator("#title-nb")).toBeVisible();
+    await expect(page.locator("#desc-nb")).toHaveValue("Beskrivelsen");
+    await expect(page.locator("#certLevel")).toHaveValue("advanced");
+    await expect(page.locator("#formPageTitle")).toHaveText("Mitt nye kurs");
+    await expect(page.locator("#formSaveBtn")).toBeEnabled();
+    expect(dialoger).toEqual([]);
+  });
+
+  test("i et lagret kurs følger alle ulagrede felt med, også innstillinger, tema og rekkefølgen, og titlene kommer på det nye språket", async ({ page }) => {
+    await mockKurs(page);
+    let hentinger = 0;
+    await page.route("**/api/admin/content/courses/course-1", (route: Route) => { if (route.request().method() === "GET") hentinger += 1; return route.fallback(); });
+    let lagret: Record<string, unknown> | null = null;
+    await page.route("**/api/admin/content/courses/course-1/content", (route: Route) => {
+      lagret = route.request().postDataJSON() as Record<string, unknown>;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ course: KURS }) });
+    });
+    await page.goto("/admin-content/courses/course-1");
+    await expect(page.locator("#title-nb")).toHaveValue("Lagret navn");
+    await expect(page.locator("#moduleList .form-row-title")).toHaveText(["Modul norsk", "Seksjon norsk"]);
+    await page.locator("#desc-nb").fill("Ny beskrivelse");
+    await page.locator('input[name="courseTheme"][value="t-1"]').check();
+    await page.locator("#moduleList .form-row").nth(1).locator('[data-move="up"]').click();
+    await expect(page.locator("#moduleList .form-row-title")).toHaveText(["Seksjon norsk", "Modul norsk"]);
+    await page.locator("#formTab-innstillinger").click();
+    await page.locator("#enrollmentPolicy").selectOption("OPEN");
+    await page.locator("#sortOrder").fill("7");
+    await page.locator("#discussionsEnabled").uncheck();
+    await page.locator("#discussionOwnerNotifications").uncheck();
+    const foer = hentinger;
+
+    await page.locator("#localeSelect").selectOption("en-GB");
+    await expect(page.locator("#formPageDirty")).toHaveText("Unsaved changes");
+    // Samme fane, med det som var valgt.
+    await expect(page.locator("#formTab-innstillinger")).toHaveAttribute("aria-selected", "true");
+    await expect(page.locator("#enrollmentPolicy")).toHaveValue("OPEN");
+    await expect(page.locator("#sortOrder")).toHaveValue("7");
+    await expect(page.locator("#discussionsEnabled")).not.toBeChecked();
+    await expect(page.locator("#discussionOwnerNotifications")).not.toBeChecked();
+    await page.locator("#formTab-rediger").click();
+    await expect(page.locator("#desc-nb")).toHaveValue("Ny beskrivelse");
+    await expect(page.locator('input[name="courseTheme"][value="t-1"]')).toBeChecked();
+    await expect(page.locator(".course-theme-option")).toHaveText([/Contracts/, /Management/]);
+    await expect(page.locator("#moduleList .form-row-title")).toHaveText(["Section English", "Module English"]);
+    expect(hentinger).toBe(foer);
+
+    await page.locator("#formSaveBtn").click();
+    await expect.poll(() => lagret).not.toBeNull();
+    expect(lagret!).toMatchObject({ enrollmentPolicy: "OPEN", sortOrder: 7, discussionsEnabled: false, discussionOwnerNotifications: false, themeIds: ["t-1"] });
+    expect((lagret!.items as Array<Record<string, unknown>>).map((item) => item.sectionId ?? item.moduleId)).toEqual(["sec-a", "mod-a"]);
+  });
+
+  test("en modul lagt til før lagring får også tittelen på det nye språket", async ({ page }) => {
+    await mockKurs(page);
+    await page.route("**/api/admin/content/modules/library**", (route: Route) => {
+      const paaEngelsk = new URL(route.request().url()).searchParams.get("locale") === "en-GB";
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ modules: [{ id: "mod-ny", title: paaEngelsk ? "Added module" : "Lagt til modul", status: "published", lifecycle: "published" }] }) });
+    });
+    await page.goto("/admin-content/courses/course-1");
+    await page.locator("#comboboxInput").fill("lagt til");
+    await page.locator("#comboboxDropdown .combobox-option").click();
+    await page.locator("#addItemBtn").click();
+    await expect(page.locator("#moduleList .form-row-title")).toHaveText(["Modul norsk", "Seksjon norsk", "Lagt til modul"]);
+    await page.locator("#localeSelect").selectOption("en-GB");
+    await expect(page.locator("#moduleList .form-row-title")).toHaveText(["Module English", "Section English", "Added module"]);
+    await expect(page.locator("#formPageDirty")).toHaveText("Unsaved changes");
+  });
+
+  test("språkbytte mens en lagring går: feilen fra lagringen vises, og det forfatteren skrev, står", async ({ page }) => {
+    await mockKurs(page);
+    const svar = tilbakeholdt();
+    await page.route("**/api/admin/content/courses/course-1/content", async (route: Route) => {
+      svar.kall += 1;
+      await svar.port;
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "internal_error" }) });
+    });
+    await page.goto("/admin-content/courses/course-1");
+    await expect(page.locator("#title-nb")).toHaveValue("Lagret navn");
+    await page.locator("#certLevel").selectOption("advanced");
+    await page.locator("#formSaveBtn").click();
+    await expect.poll(() => svar.kall).toBe(1);
+    await page.locator("#localeSelect").selectOption("en-GB");
+    svar.slipp();
+    await expect(page.locator("#formErrorBanner")).toBeVisible();
+    await expect(page.locator("#certLevel")).toHaveValue("advanced");
+    await expect(page.locator("#formSaveBtn")).toBeEnabled();
+  });
+
+  test("det samme når lagringen kom av «Åpne» på en rad", async ({ page }) => {
+    await mockKurs(page);
+    const svar = tilbakeholdt();
+    await page.route("**/api/admin/content/courses/course-1/content", async (route: Route) => {
+      svar.kall += 1;
+      await svar.port;
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "internal_error" }) });
+    });
+    await page.goto("/admin-content/courses/course-1");
+    await page.locator("#certLevel").selectOption("advanced");
+    await page.locator("#moduleList a[data-form-saves-first]").first().click();
+    await expect.poll(() => svar.kall).toBe(1);
+    await page.locator("#localeSelect").selectOption("en-GB");
+    svar.slipp();
+    await expect(page.locator("#formErrorBanner")).toBeVisible();
+    await expect(page.locator("#certLevel")).toHaveValue("advanced");
+  });
+
+  test("kontroll: uten ulagrede endringer hentes kurset på det nye språket og står som «alt lagret»", async ({ page }) => {
+    await mockKurs(page);
+    await page.goto("/admin-content/courses/course-1");
+    await expect(page.locator("#title-nb")).toHaveValue("Lagret navn");
+    await page.locator("#localeSelect").selectOption("en-GB");
+    await expect(page.locator("#formPageDirty")).toHaveText("All saved");
+    await expect(page.locator("#title-en-GB")).toHaveValue("Saved name");
+    // Innholdsspråket følger menyspråket når kurset hentes på nytt; med noe ulagret blir forfatteren stående på sitt.
+    await expect(page.locator("#title-en-GB")).toBeVisible();
+    await expect(page.locator("#moduleList .form-row-title")).toHaveText(["Module English", "Section English"]);
   });
 });
 

@@ -67,6 +67,34 @@ async function mockSeksjoner(page: Page) {
   }
 }
 
+// #1213: bildet settes inn fra kode, så det kommer ingen `input`-hendelse. Seksjonen sto som «Alt lagret», «Lagre» var slått av,
+// og bildet i teksten gikk tapt uten et spørsmål når forfatteren gikk videre.
+test("#1213: et opplastet bilde merker seksjonen som ulagret, og bildet lagres", async ({ page }) => {
+  await mockSeksjoner(page);
+  await page.route("**/api/admin/content/sections/sec-a/assets", (route: Route) =>
+    route.fulfill({ status: 201, contentType: "application/json", body: JSON.stringify({ asset: { id: "asset-1", ref: "asset:asset-1" } }) }),
+  );
+  const dialoger: string[] = [];
+  // Spørsmålet om alt-teksten besvares; spørsmålet om å forlate sida avvises.
+  page.on("dialog", (dialog) => {
+    dialoger.push(dialog.type());
+    return dialog.type() === "prompt" ? dialog.accept("Et diagram") : dialog.dismiss();
+  });
+  await page.goto("/admin-content/sections");
+  await page.locator('[data-action="edit"][data-id="sec-a"]').click();
+  await expect(page.locator("#titleInput")).toHaveValue(SEKSJONER["sec-a"].title.nb);
+  await expect(page.locator("#formSaveBtn")).toBeDisabled();
+
+  await page.locator("#imageFileInput").setInputFiles({ name: "bilde.png", mimeType: "image/png", buffer: Buffer.from([137, 80, 78, 71]) });
+  await expect(page.locator("#markdownInput")).toHaveValue(/!\[Et diagram\]\(asset:asset-1\)/);
+  await expect(page.locator("#formPageDirty")).toHaveText("Ulagrede endringer");
+  await expect(page.locator("#formSaveBtn")).toBeEnabled();
+
+  await page.locator("#navKurs").click();
+  expect(dialoger).toEqual(["prompt", "confirm"]);
+  await expect(page.locator("#markdownInput")).toHaveValue(/asset:asset-1/);
+});
+
 /** Et svar testen holder tilbake til den slipper det. `kall` teller hvor mange forespørsler som har kommet. */
 function tilbakeholdt() {
   let slipp!: () => void;

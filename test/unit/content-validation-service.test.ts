@@ -45,18 +45,18 @@ describe("validateBlueprintAgainstContent", () => {
     ).toEqual([]);
   });
 
-  it("blocks when MCQ count is below 50% of suggested", () => {
+  it("blocks when an MCQ module has a plan but no questions (#1211)", () => {
     const issues = validateBlueprintAgainstContent(
       { mcqProfile: { suggestedCount: 10 } },
-      { taskText: "x", mcqQuestionCount: 3 },
+      { taskText: "x", mcqQuestionCount: 0, assessmentMode: "MCQ_ONLY" },
     );
     expect(issues.some((i) => i.severity === "blocking" && i.code === "MCQ_COUNT_FAR_BELOW_BLUEPRINT")).toBe(true);
   });
 
-  it("warns when MCQ count is between 50% and 80% of suggested", () => {
+  it.each([1, 3, 6])("warns, and does not block, when %i of 10 suggested questions are present (#1211)", (count) => {
     const issues = validateBlueprintAgainstContent(
       { mcqProfile: { suggestedCount: 10 } },
-      { taskText: "x", mcqQuestionCount: 6 },
+      { taskText: "x", mcqQuestionCount: count },
     );
     const codes = issues.map((i) => i.code);
     expect(codes).toContain("MCQ_COUNT_DEVIATES_FROM_BLUEPRINT");
@@ -103,6 +103,18 @@ describe("validateBlueprintAgainstContent", () => {
   });
 });
 
+describe("#1211 — a stored plan with the wrong shape does not stop a save", () => {
+  it("is treated as no plan; a readable plan is kept", async () => {
+    const { rubricEnsureBodySchema } = await import("../../src/modules/adminContent/adminContentSchemas.js");
+    const body = { taskText: "Oppgave", assessorExpectedContent: "Svar", certificationLevel: "basic", locale: "nb" };
+    const unreadable = rubricEnsureBodySchema.safeParse({ ...body, blueprint: { mcqProfile: { suggestedCount: 99, topicDistribution: { a: 40 } } } });
+    expect(unreadable.success, JSON.stringify(unreadable.error?.issues)).toBe(true);
+    expect(unreadable.data?.blueprint).toBeUndefined();
+    const readable = rubricEnsureBodySchema.safeParse({ ...body, blueprint: { learningObjectives: ["Forklare"] } });
+    expect(readable.data?.blueprint?.learningObjectives).toEqual(["Forklare"]);
+  });
+});
+
 describe("validateModuleVersionForPublish", () => {
   const validBaseInput = {
     taskText: "Write a 300-word reflection on how photosynthesis converts light to chemical energy.",
@@ -132,11 +144,11 @@ describe("validateModuleVersionForPublish", () => {
     expect(missing?.severity).toBe("warning");
   });
 
-  it("invalid when blueprint MCQ count is far below actual", () => {
+  it("invalid when the blueprint suggests MCQ questions and there are none", () => {
     const result = validateModuleVersionForPublish({
       ...validBaseInput,
       blueprint: { mcqProfile: { suggestedCount: 20 } },
-      mcqQuestionCount: 2,
+      mcqQuestionCount: 0,
     });
     expect(result.valid).toBe(false);
     expect(result.issues.some((i) => i.code === "MCQ_COUNT_FAR_BELOW_BLUEPRINT")).toBe(true);

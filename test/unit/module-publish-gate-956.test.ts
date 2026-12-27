@@ -41,7 +41,7 @@ describe("#956 — flattenStoredLocalized er den ene normaliseringen", () => {
 describe("#956 — evaluateModulePublishGate", () => {
   const komplett = {
     module: { title: nb3("Modul"), description: nb3("Beskrivelse"), archivedAt: null },
-    version: { taskText: nb3(langTekst), candidateTaskConstraints: null, assessorExpectedContent: nb3(langTekst), assessmentBlueprint: blueprint(4) },
+    version: { taskText: nb3(langTekst), candidateTaskConstraints: null, assessorExpectedContent: nb3(langTekst), assessmentBlueprint: blueprint(4), assessmentMode: "FREETEXT_PLUS_MCQ" as const },
     mcqQuestions: [q(1), q(2), q(3), q(4)],
   };
 
@@ -56,11 +56,28 @@ describe("#956 — evaluateModulePublishGate", () => {
     expect(r.issues.some((i) => i.code === "TRANSLATION_MISSING" && (i as { field?: string }).field === "taskText" || String(i.code).toLowerCase().includes("translation"))).toBe(true);
   });
 
-  it("⚠️ blueprint-sjekken blokkerer — den fantes ikke på import-døra", () => {
-    // Blueprint sier 10 spørsmål, settet har 4 → ratio 0,4 < 0,5 → blokkerende.
-    const r = evaluateModulePublishGate({ ...komplett, version: { ...komplett.version, assessmentBlueprint: blueprint(10) } });
+  it("⚠️ en modul med flervalg, en plan og ingen spørsmål stoppes", () => {
+    const r = evaluateModulePublishGate({ ...komplett, mcqQuestions: [] });
     expect(r.valid).toBe(false);
     expect(r.issues.map((i) => i.code)).toContain("MCQ_COUNT_FAR_BELOW_BLUEPRINT");
+  });
+
+  // #1211: planen er et forslag. Før stoppet 4 av 10 spørsmål kurset, mens modulens egen knapp slapp den gjennom.
+  it("#1211: færre spørsmål enn planen foreslo er en advarsel, ikke en sperre", () => {
+    const r = evaluateModulePublishGate({ ...komplett, version: { ...komplett.version, assessmentBlueprint: blueprint(10) } });
+    expect(r.valid, JSON.stringify(r.issues)).toBe(true);
+    expect(r.issues.find((i) => i.code === "MCQ_COUNT_DEVIATES_FROM_BLUEPRINT")?.severity).toBe("warning");
+  });
+
+  it("#1211: en ren fritekstmodul måles ikke mot antallet spørsmål i planen", () => {
+    const r = evaluateModulePublishGate({ ...komplett, version: { ...komplett.version, assessmentBlueprint: blueprint(8), assessmentMode: "FREETEXT_ONLY" }, mcqQuestions: [] });
+    expect(r.valid, JSON.stringify(r.issues)).toBe(true);
+    expect(r.issues.filter((i) => String(i.code).startsWith("MCQ_COUNT"))).toEqual([]);
+  });
+
+  it("#1211: en plan med uventet form velter ikke porten", () => {
+    const r = evaluateModulePublishGate({ ...komplett, version: { ...komplett.version, assessmentBlueprint: JSON.stringify({ learningObjectives: "ikke en liste" }) } });
+    expect(r.valid, JSON.stringify(r.issues)).toBe(true);
   });
 
   it("⚠️ lengdesjekken måler tekst, ikke JSON — kaskaden fikk TASK_TEXT_TOO_SHORT på lang tekst", () => {
@@ -80,7 +97,7 @@ describe("#956 — evaluateModulePublishGate", () => {
   it("fraværende valgfrie felt er ikke uoversatte", () => {
     const r = evaluateModulePublishGate({
       module: { title: nb3("MCQ-modul"), description: null, archivedAt: null },
-      version: { taskText: null, candidateTaskConstraints: null, assessorExpectedContent: null, assessmentBlueprint: blueprint(4) },
+      version: { taskText: null, candidateTaskConstraints: null, assessorExpectedContent: null, assessmentBlueprint: blueprint(4), assessmentMode: "MCQ_ONLY" },
       mcqQuestions: [q(1), q(2), q(3), q(4)],
     });
     expect(r.valid, JSON.stringify(r.issues)).toBe(true);

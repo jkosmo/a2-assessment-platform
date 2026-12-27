@@ -2,6 +2,58 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.230.0 - 2026-12-27
+
+Fire rettinger fra kompleksitetsskanningen 27.12.2026. Ingen migrering.
+
+- **#1213, bilder i seksjoner:** et opplastet bilde merker seksjonen som ulagret. Før sto den som «Alt lagret» med «Lagre» slått av, og
+  bildet i teksten gikk tapt uten et spørsmål når forfatteren gikk videre.
+- **#1214, kurs og menyspråk:** bytter forfatteren menyspråk med noe ulagret i kurset, står det hen har skrevet, i begge fanene, og
+  kurset er fortsatt merket som ulagret. Før ble alt borte uten et spørsmål. Samme oppførsel som for seksjon og klasse (#1155).
+- **#1211, planen og publiseringen:** modulens og kursets «Publiser» gir samme svar for samme modul.
+  - En ren fritekstmodul måles ikke mot antallet flervalgsspørsmål i planen. Før stoppet den kurset, men ikke modulens egen knapp.
+  - Færre spørsmål enn planen foreslo stopper ikke lenger. Bare en modul med flervalg som ikke har et eneste spørsmål, stoppes. Uten denne
+    endringen ville modulens egen knapp begynt å stoppe moduler den før slapp gjennom, siden den nå ser planen.
+  - Planen følger modulen videre når den åpnes og lagres. Før forsvant den ved første lagring etter en omlasting. Følgen er at KI får
+    planen med når kriteriene lages på nytt. Nye spørsmål bruker bare planen fra det samme utkastet, som før, siden kildematerialet kan
+    være et annet. En lagret plan med feil form regnes som ingen plan og stopper ikke lagringen.
+  - Planen er også med i eksporten, så en kopi («Dupliser») og en importert modul får den. En kursfil fra før 2.230.0 mangler planen;
+    «Oppdater dette kurset» regner ikke det som en endring.
+  - Stoppes modulens «Publiser» av noe annet enn oversetting, vises årsaken. Før sto det bare «Rett opp punktene under», uten punkter.
+  - Kurset sender tallene til meldingen, så den står på forfatterens språk.
+- **#1215, «Alle deltakere»:** skjermen og rolleguiden lover ikke lenger e-post om kurset. Hva som sendes, er ikke endret.
+
+**Valgt i #1214:** saken foreslo et spørsmål før språkbyttet. Seksjon og klasse beholder det ulagrede uten å spørre, og kurset følger dem.
+
+**Kjente mangler:** Serveren sender avviket i antall spørsmål som en advarsel, men ingen skjerm viser den. Moduler som har mistet planen før 2.230.0, får den ikke tilbake; følgen er bare at KI ikke får den med. Bytter
+forfatteren menyspråk mens kurset fortsatt laster, kan et sent svar tegne skjemaet på nytt over det som er skrevet imens (fantes før).
+
+**Rotårsaker:** (1) Porten var felles for alle dørene (#956), men en av dem leste planen gjennom en typetvang (`as`) fra en pakke som
+ikke hadde feltet, så kompilatoren tidde. Typetvangen er borte, og modultypen er påkrevd i porten. (2) #1155 rettet språkbyttet i
+seksjon og klasse, men ikke i kurs, og testen dekket bare de to.
+
+**Nye tester:** `test/m2-blueprint-publish-doors-1211.test.ts` (samme modul gjennom begge dørene),
+`test/unit/all-participants-email-text-1215.test.ts` (tekstene følger e-postregelen), nettlesertester for #1213 og #1214, og
+`test/stage/release-2-230-planen.spec.ts`. Tjuesju mutasjoner gir alle rød test.
+
+**QA-porten (Codex), runde 1: NO-GO.** Planen forsvant ved eksport og «Dupliser». Rettet, sammen med tre mindre funn: årsaken på
+modulsida, tittelen på en rad som nettopp er lagt til, og språkbytte midt i en lagring. **Hvorfor det slapp gjennom:** jeg hadde sett
+linja som satte planen til `null` i eksporten, og regnet den som utenfor saken. Saken sa at planen skal overleve, og en kopi er også et
+sted den skal overleve.
+
+**Runde 2 ble ikke tatt av Codex:** forbruksgrensen på arbeidsområdet var nådd. En uavhengig Claude-agent leste rettingene i stedet og
+ga GO med fire mindre funn, alle rettet: planen forsvant når en endret modul ble oppdatert fra en eldre fil, språkbytte mens «Publiser»
+eller «Åpne» lagret, en plan med feil form, og en gammel plan som ville styrt nye spørsmål.
+
+**Søket i «Legg til» lukket seg (fantes før):** lista lukkes 150 ms etter at feltet mister fokus, også når forfatteren alt var tilbake i
+feltet. Rettet. Feilen viste seg som to nettlesertester som feilet en sjelden gang (2 av 50 med denne endringen, 1 av 120 uten). Den ene
+av dem var i tillegg avhengig av at en hendelse kom innen de 150 ms. **Først gjettet jeg på en annen årsak og rettet testen etter den;
+den feilet igjen i neste fulle kjøring.** Feilmeldingen («1 valg, ventet 2» i ti sekunder) sa at lista sto stille, ikke at den var sen.
+
+**Tilbake:** koden til 2.229.0, 2.228.0 eller 2.227.0. **Utrulling:** ingen særskilte hensyn.
+
+**Kontroller:** enhet 3696 (og én hoppet over på Windows), DOM 115/115, integrasjon 1759/1759, nettleser 1522/1522.
+
 ## 2.229.0 - 2026-12-27
 
 **#1209, del 1: pakkene som er med i drift, er oppdatert.** Bare `package-lock.json` er endret, ingen kode og ingen migrering.

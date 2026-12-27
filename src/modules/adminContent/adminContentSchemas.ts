@@ -545,6 +545,10 @@ const assessmentBlueprintSchema = z.object({
   notes: z.string().default(""),
 });
 
+// #1211: planen er en hjelp til KI, og den lagrede planen er en fri streng (agenten og en importert fil kan skrive hva som helst).
+// Modulsida sender den med ved lagring, så en plan med feil form ville stoppet lagringen. Den regnes som ingen plan.
+const optionalBlueprintSchema = assessmentBlueprintSchema.optional().catch(undefined);
+
 // v1.2.8: scenarioMode lets the author choose whether the generated task uses a scenario.
 // "auto" preserves the legacy LLM-decides behaviour; "include" forces a scenario; "exclude"
 // suppresses scenario framing. See buildModuleDraftPrompts for the prompt-level effect.
@@ -558,7 +562,7 @@ export const moduleDraftGenerationBodySchema = z.object({
   scope: z.object({ minWords: scopeWordsSchema, maxWords: scopeWordsSchema }).optional(),
   locale: generationLocaleSchema,
   generationMode: generationModeSchema.default("ordinary"),
-  blueprint: assessmentBlueprintSchema.optional(),
+  blueprint: optionalBlueprintSchema,
   scenarioMode: scenarioModeSchema.default("auto"),
 });
 
@@ -568,7 +572,7 @@ export const rubricGenerationBodySchema = z.object({
   assessorExpectedContent: z.string().trim().min(1),
   certificationLevel: certificationLevelSchema,
   locale: generationLocaleSchema,
-  blueprint: assessmentBlueprintSchema.optional(),
+  blueprint: optionalBlueprintSchema,
 });
 
 // B3 (#450): /rubric-versions/ensure also accepts `force: true` to bypass the "existing
@@ -592,7 +596,7 @@ export const mcqGenerationBodySchema = z.object({
   generationMode: generationModeSchema.default("ordinary"),
   questionCount: z.number().int().min(1).max(20).default(10),
   optionCount: z.number().int().min(2).max(6).default(4),
-  blueprint: assessmentBlueprintSchema.optional(),
+  blueprint: optionalBlueprintSchema,
   // #1062: påfylling av en bank — stammene som alt finnes, så de nye ikke gjentar dem.
   avoidStems: z.array(z.string().trim().min(1).max(1000)).max(500).optional(),
 });
@@ -994,7 +998,7 @@ export const publishModuleVersionedBodySchema = z
   })
   .strict();
 
-export function parseRequest<T>(schema: z.ZodType<T>, body: unknown): { data: T; error?: never } | { data?: never; error: z.ZodIssue[] } {
+export function parseRequest<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, body: unknown): { data: T; error?: never } | { data?: never; error: z.ZodIssue[] } {
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
     return { error: parsed.error.issues };

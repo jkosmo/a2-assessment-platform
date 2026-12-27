@@ -146,6 +146,16 @@ export function createAdminContentRepository(client: AdminContentRepositoryClien
       return latest?.modelAnswer ?? null;
     },
 
+    /** #1211: planen i modulens nyeste versjon — det en lagring uten feltet skal beholde. */
+    async findLatestAssessmentBlueprint(moduleId: string) {
+      const latest = await client.moduleVersion.findFirst({
+        where: { moduleId },
+        orderBy: { versionNo: "desc" },
+        select: { assessmentBlueprint: true },
+      });
+      return latest?.assessmentBlueprint ?? null;
+    },
+
     // v1.2.11: list purge candidates — moduler som aldri har vært publisert nå (activeVersionId
     // null), ikke arkivert, ingen submissions, ikke i noe kurs. Returnerer både id og title
     // pluss avhengighet-tellinger så caller kan vise en preview-liste til brukeren før purge.

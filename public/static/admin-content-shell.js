@@ -1997,8 +1997,9 @@ async function generateMcqInBackground(sourceMaterial, certLevel, locale, genera
   // Pull blueprint from sessionDraft if present so MCQ is generated against the same contract
   // as the scenario task. Stored as JSON string — parse back to object for the API. See #372.
   let blueprintObject = null;
-  const sessionBlueprint = sessionDraft?.assessmentBlueprint
-    ?? bundle?.selectedConfiguration?.moduleVersion?.assessmentBlueprint;
+  // #1211: bare planen fra dette utkastet, som er laget av det samme kildematerialet. Den lagrede planen kan gjelde et annet
+  // materiale enn det forfatteren gir nå, og modellen får beskjed om å følge planen strengt.
+  const sessionBlueprint = sessionDraft?.assessmentBlueprint;
   if (sessionBlueprint) {
     if (typeof sessionBlueprint === "string") {
       try { blueprintObject = JSON.parse(sessionBlueprint); } catch { blueprintObject = null; }

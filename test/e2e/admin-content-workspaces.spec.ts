@@ -3439,6 +3439,33 @@ test.describe("admin content browser coverage", () => {
     await expect(page.getByText(/blueprint asks for 10/).first()).toBeVisible();
   });
 
+  // #1211: er antallet spørsmål den ENESTE sperren, sto det bare «Rett opp punktene under», uten punkter.
+  test("shell publish names the blocker when it is the only one, in the author's language", async ({ page }) => {
+    await mockCommonApis(page, {
+      modules: [{ id: "module-1", title: "Trade unions" }],
+      moduleExports: { "module-1": buildMockModuleExport({ id: "module-1", title: "Trade unions", moduleVersionId: "module-1-version-1" }) },
+    });
+    await page.addInitScript(() => { try { localStorage.setItem("participant.locale", "nb"); } catch { /* standardspråk */ } });
+    await page.route("**/api/admin/content/modules/*/module-versions/*/publish", (route) =>
+      route.fulfill({
+        status: 422,
+        contentType: "application/json",
+        body: JSON.stringify({
+          error: "publish_blocked_by_validation",
+          issues: [
+            { severity: "blocking", code: "MCQ_COUNT_FAR_BELOW_BLUEPRINT", message: "The module is set up with MCQ questions but has none.", params: { suggested: 8 } },
+            { severity: "warning", code: "TASK_TEXT_TOO_SHORT", message: "Short." },
+          ],
+        }),
+      }),
+    );
+    await page.goto("/admin-content/module/module-1/conversation");
+    await clickEnabledButton(page, /Publiser/);
+    await expect(page.getByText("Modulen er satt opp med flervalg, men har ingen spørsmål (planen foreslo 8).").first()).toBeVisible();
+    await expect(page.getByText("The module is set up with MCQ")).toHaveCount(0);
+    await expect(page.getByText("Short.")).toHaveCount(0);
+  });
+
   test("shell publish keeps the module loaded and shows module actions", async ({ page }) => {
     await mockCommonApis(page, {
       modules: [{ id: "module-1", title: "Trade unions" }],

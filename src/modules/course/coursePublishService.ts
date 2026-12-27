@@ -199,6 +199,7 @@ async function evaluateModule(moduleId: string, reader: PublishReader, locale?: 
           modelAnswer: true,
           candidateTaskConstraints: true,
           assessmentBlueprint: true,
+          assessmentMode: true,
           mcqSetVersionId: true,
         },
       },
@@ -282,6 +283,7 @@ async function evaluateModule(moduleId: string, reader: PublishReader, locale?: 
       assessorExpectedContent: latest.assessorExpectedContent,
       modelAnswer: latest.modelAnswer,
       assessmentBlueprint: latest.assessmentBlueprint,
+      assessmentMode: latest.assessmentMode,
     },
     mcqQuestions,
   });
@@ -300,7 +302,8 @@ async function evaluateModule(moduleId: string, reader: PublishReader, locale?: 
               field: issue.field,
               missingLocales: issue.missingLocales,
             }
-          : { code: issue.code, message: issue.message },
+          // #1211: `params` bærer tallene, så dialogen kan skrive setningen på forfatterens språk (#914).
+          : { code: issue.code, message: issue.message, ...(issue.params ? { params: issue.params } : {}) },
       );
     return { unpublished, pending, publishable: false, blockers, title, latestVersionId: latest.id };
   }
