@@ -30,7 +30,10 @@ en ekte nettside og leser Word, PDF og PowerPoint på stage; den var grønn mot 
 `/admin-platform`, som ikke har en stage-test.
 
 **Stage 27.12.2026 kl. 09:33:** grønn. Opplastingen fikk en stage-test (D i `release-2-229-pakker.spec.ts`): fila leses, og feil filtype og
-feil feltnavn avvises. En vellykket lagring av en ny bakgrunn er ikke prøvd, fordi den ville byttet bakgrunnen på stage.
+feil feltnavn avvises. En vellykket lagring av en ny bakgrunn er ikke prøvd, fordi den ville byttet bakgrunnen på stage. Vurdering av et
+fritekstsvar med KI er prøvd (`release-2-115-kriterier-deltaker`, 3/3).
+
+**Prod 27.12.2026 kl. 10:32:** web og worker friske, ingen feil i loggene.
 
 **Foreldet stage-test rettet:** `release-2-78-x.spec.ts` lette etter «Døp om» som en synlig knapp i raden. Den har ligget i «Mer» siden
 #1169, så én test ble rød, og én ble stille hoppet over. **Årsak:** de lokale nettlesertestene ble rettet da knappen ble flyttet, men

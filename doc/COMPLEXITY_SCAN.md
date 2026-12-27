@@ -2,7 +2,7 @@
 
 Månedlig måling av om kodebasen samler opp slitasje. Mekanisme 4 i kompleksitetsbremsen.
 
-> **Sist kjørt: 2026-11-23** · neste forfaller **2026-12-23**
+> **Sist kjørt: 2026-12-27** · neste forfaller **2027-01-27**
 
 ⚠️ Datoen over er den eneste kilden. `AGENTS.md` og `CLAUDE.md` peker hit — de gjentar den ikke.
 To kopier av samme faktum som må oppdateres i takt er nøyaktig feilklassen skanningen leter etter.
@@ -21,18 +21,19 @@ En enkeltstående skanning forteller bare at kodebasen har slitasje. Det har all
 | 2026-08-21 | 48 | 6 av 6 | Kursimport uten eierskapssjekk (#942) | Første kjøring. Utløst av #938, ikke av rutinen. 45 saker under #941 |
 | 2026-10-21 | 40 | 6 av 6 | Org-synken angrer pseudonymiseringen og kobler identitet på e-post | Andre kjøring (én måned forsinket). Fire tyngste verifisert for hånd. 4 trenger produkteiers avgjørelse. Første kjøring med steder per spørsmål (under) |
 | 2026-11-23 | 41 | 6 av 6 | Modulsida publiserer uten å spørre om ulagrede endringer; rettelsen forsvinner | Tredje kjøring (to dager forsinket). 17 fra oktober står, 7 rettet, 4 avklart som beslutning; 24 nye. Fire verifisert for hånd. 4 nye trenger produkteiers avgjørelse. Funnene holder seg flate, men **«kursinnhold» og «fullført» vokste igjen**: de nye stedene kom med kursversjoner, kursutkast, arkivering og ukentlig e-post |
+| 2026-12-27 | 50 | 6 av 6 | Kursets «Publiser» kan stoppes av en regel som modulens egen «Publiser» aldri ser | Fjerde kjøring (fire dager forsinket), på 2.229.0. Av de 41 fra november er 15 rettet eller avklart, og 26 står (16 av dem lave); 24 nye, ingen høye. **Ingen av tellingene gikk opp, likt talt**, selv om #1140, #1177 og #1201 kom inn i mellomtiden. Ett nytt sted for «synlig» (`moduleCredit.ts`) står utenfor tallet. De tyngste er kontrollert i koden, to av dem i nettleser |
 
 **Trenden** — steder som SELV avgjør svaret (et kall til den kanoniske funksjonen teller ikke):
 
-| Spørsmål | 2026-08-21 | 2026-10-21 | 2026-11-23 | Kanonisk funksjon |
-|---|---|---|---|---|
-| Hva inneholder dette kurset? | 25 | 9 | **14** ↑ | `findCourseItemsForParticipant` / `findAllCourseItems` + `sectionAvailability.ts`; klient `participant-console-state.js` |
-| Er brukeren privilegert nok? | 12 | 14 (tjener 5, klient 9) | **16** ↑ (tjener 5, klient 11) | `roleSets.ts` `hasAnyRole`, `capabilities.ts` `rolesFor` |
-| Er dette forsøket bestått? | 8 | 3 | **2** ↓ | `submissionOutcome.ts` `isSettledSubmission` + siste vedtak; klient `outcome.js` |
-| Er kurset synlig for deltakeren? | 8 | 7 | **7** (9 med to steder oktober ikke talte) | `enrollmentService` `filterVisibleCourseIds` / `isCourseVisibleToUser` |
-| Er skjemaet endret? | 5 | 7 | **7** (12 med alle steder) | `form-page.js` `state.dirty` / `markDirty` |
-| Er kurset fullført? | 5 | 3 | **8** ↑ | `CourseCompletion`-raden (`enrollmentService.deriveStatus`) |
-| Hvilken lokale gjelder nå? | 4 svar | 4 svar (19 steder) | **4 svar (22 steder)** ↑; utvidet telling 5 svar / 51 | `requestLocale.ts`, `recipientLocale.ts`; klient `i18n-locale.js` |
+| Spørsmål | 2026-08-21 | 2026-10-21 | 2026-11-23 | 2026-12-27 | Kanonisk funksjon |
+|---|---|---|---|---|---|
+| Hva inneholder dette kurset? | 25 | 9 | **14** ↑ | **14** | `findCourseItemsForParticipant` / `findAllCourseItems` + `sectionAvailability.ts`; klient `participant-console-state.js` |
+| Er brukeren privilegert nok? | 12 | 14 (tjener 5, klient 9) | **16** ↑ (tjener 5, klient 11) | **16** (tjener 5, klient 11) | `roleSets.ts` `hasAnyRole`, `capabilities.ts` `rolesFor` |
+| Er dette forsøket bestått? | 8 | 3 | **2** ↓ | **2** | `submissionOutcome.ts` `isSettledSubmission` + siste vedtak; klient `outcome.js` |
+| Er kurset synlig for deltakeren? | 8 | 7 | **7** (9 med to steder oktober ikke talte) | **7** (12 med alle steder) | `enrollmentService` `filterVisibleCourseIds` / `isCourseVisibleToUser` |
+| Er skjemaet endret? | 5 | 7 | **7** (12 med alle steder) | **7** (12 med alle steder) | `form-page.js` `state.dirty` / `markDirty` |
+| Er kurset fullført? | 5 | 3 | **8** ↑ | **8** | `CourseCompletion`-raden (`enrollmentService.deriveStatus`) |
+| Hvilken lokale gjelder nå? | 4 svar | 4 svar (19 steder) | **4 svar (22 steder)** ↑; utvidet telling 5 svar / 51 | **4 svar (12 steder)** ↓; utvidet telling 43 (53 med samme liste i november) | `requestLocale.ts`, `recipientLocale.ts`; klient `i18n-locale.js` |
 
 Nytt spørsmål fra 2026-11-23, ikke talt før: **«Har deltakeren bestått modulen?» — 4 regler** (kurs/kursbevis: en bestått står til
 modulen revideres, svar f; modulrapportene: siste forsøk; `CertificationStatus`: siste vedtak med vakt; profilen: ethvert bestått).
@@ -40,6 +41,95 @@ modulen revideres, svar f; modulrapportene: siste forsøk; `CertificationStatus`
 ⚠️ Nullpunktet listet ikke stedene, så august-tallene er talt på en ukjent måte. «Privilegert» er trolig
 talt bare på tjeneren i august (da: 12 → 5). «Lokale» i august var antall ulike *svar* (reserver), ikke
 steder. Fra 2026-10-21 står hvert sted under, så neste måned kan telle likt.
+
+**2026-12-27:** «Har deltakeren bestått modulen?» gikk fra 4 til **2 regler** (#1192). Begge leser `ModulePass`, og forskjellen mellom
+dem er vedtatt. To nye spørsmål er talt for første gang: «Hvilken frist gjelder for denne deltakeren?» **4** (ett av dem død kode), og «Hvilken
+tilstand har dette innholdet?» i klienten **30**. Det siste kommer av at seksjonsdetaljen og modulpakken ikke sender `lifecycle`,
+slik listene og kursdetaljen gjør.
+
+### Steder 2026-12-27
+
+- **Kursinnhold (14):** alle fra november står: `myCoursesProgress.ts:88`, `routes/courses.ts:213`, `courseCompletionService.ts:71`,
+  `courseReport.ts:197`, `:296-298`, `courseRepository.ts:126-132`, `:135-141`, `:241-248`, `courseCommands.ts:67-112`,
+  `adminCourses.ts:713-775`, `courseDeleteGuard.ts:81-117`, `admin-content-courses.js:304-307` (død), `:1051`, `:2545`/`:2566`.
+  Utenfor tallet: telleskriptet `countModuleCreditVisibility.ts:54`.
+- **Privilegert (16):**
+  - Tjener (5): `appeals.ts:72`, `:94`, `reviews.ts:71`, `:93`, `reporting/scope.ts:33`.
+  - Klient (11): `deltakere-subnav.js:10`, `results.js:313`, `review.js:358`, `:362`, `profile.js:503`, `admin-content-courses.js:96-97`,
+    `admin-content-classes.js:802-805`, `admin-content-library.js:810`, `admin-content-shell.js:5355`, `admin-content-themes.js:39`,
+    `api-client.js:175`.
+- **Bestått forsøk (2):** `calibrationWorkspaceService.ts:276`, `result-summary.js:59`.
+- **Bestått modul (2 regler):** `moduleCredit.ts:30` (i kurset) og `:311` (for modulen). Utenfor tallet: `certificationStatusService.ts:49-71`
+  (leses bare av innsynseksporten, `me.ts:175`), `moduleCredit.ts:78`, `courseDeleteGuard.ts:137`, `participant.js:1312`,
+  `participant-console-state.js:184`.
+- **Synlig (7 likt talt, 12 i alt):**
+  - Står: `discussionService.ts:114-129`, `enrollmentService.ts:496-502`, `:580-586`, `courseReminderService.ts:226-240`,
+    `routes/courses.ts:521`, `learnerVisibility.ts:120-194`, `courseAssignmentNotice.ts:163`.
+  - Utenfor tallet: `myCoursesProgress.ts:47-50`, `routes/courses.ts:85-91`, `moduleCredit.ts:248`/`:268` (ny, 2.192.0),
+    `enrollmentService.ts:422-429`, `sectionReadCredit.ts:209`/`:236`.
+- **Skjema endret (7 / 12):** `admin-content-shell.js:3679`, `:2972`, `:4247`, `:4465`, `:3221`, `admin-content-settings-tab.js:1136`, `:1080`.
+  Med alle steder også `shell.js:4382`, `:874`, `:5432`, `:4063`, `:4922`.
+- **Fullført (8):** `courseQueries.ts:3-9`, `courseReport.ts:164-174`, `:479-483`, `participant.js:4795`, `weeklyDigestContent.ts:97`/`:100`,
+  `contentLifecycle.ts:635-660`, `courseDeleteGuard.ts:205-214`, `courseAssignmentNotice.ts:188-207`.
+- **Frist (4, nullpunkt):** `enrollmentService.ts:369-382`, `:295-305` (død), `courseAssignmentNotice.ts:205-207`, `:628-656`. Den felles
+  regelen er `effectiveDeadline.ts:45-65`.
+- **Innholdets tilstand i klienten (30, nullpunkt):** modul 11, kurs 4, elementer i kursbyggeren 3, seksjon 9, klasse 3. Telleregel: én per
+  funksjon som selv leser `activeVersionId`, `publishedAt`, `archivedAt` eller `hasUnpublishedChanges`.
+- **Lokale (4 svar / 12 steder):** `appealReadModels.ts:54`, `manualReviewReadModels.ts:76`, `submissionReadModels.ts:126`,
+  `appealService.ts:152`, `calibrationWorkspaceService.ts:384`, `manualReviewService.ts:42`, `contentBlocks.ts:389-396`,
+  `courseArchive.ts:104`, `:168`, `toast.js:29`, `workspace-help.js:66`, `api-error.js:123`. De åtte på tjeneren utenom
+  `contentBlocks.ts` er døde reserver.
+
+### Funn 2026-12-27
+
+✔ = kontrollert i koden for hånd. ✔✔ = også målt i nettleser. ❓ = trenger produkteiers avgjørelse.
+
+**Nye (24), ingen høye:**
+
+| Risiko | Område | Funn |
+|---|---|---|
+| middels ✔ | 2 | Kursets «Publiser» sammenligner antall flervalgsspørsmål med vurderingsplanen (`coursePublishService.ts:201`, `:284`, `contentValidationService.ts:187-204`). Modulens egen «Publiser» får aldri planen, fordi modulpakken utelater den (`adminContentQueries.ts:134-162`, `adminContent.ts:1104`). Porten ser heller ikke på modultypen, så en ren fritekstmodul med plan (0 spørsmål) stopper kurset. Planen slettes dessuten når modulen lagres etter en omlasting. |
+| middels ✔ | 1 | En anke som erstattes av et nytt forsøk, lar innleveringen stå som `UNDER_REVIEW` (`appealService.ts:426-450`; søsteren `manualReviewService.ts:304` setter `SUPERSEDED`). Kurset kan da ikke slettes, fordi en besvarelse «venter på vurdering» uten at noen kø har den. Eksisterende rader må rettes én gang. |
+| middels ✔✔ | 5 | Et bilde lastet opp i en seksjon merkes ikke som ulagret (`admin-content-sections.js:1673-1710`). «Lagre» er grå, og sida spør ikke når den forlates. |
+| middels ✔✔ | 5 | Bytte av menyspråk i et åpent kurs forkaster det ulagrede uten spørsmål (`admin-content-courses.js:3859-3872`). Seksjon, klasse og modul er rettet før. |
+| middels ✔❓ | 4 | Skjermen og DECISIONS 2026-11-26 sier at deltakerne får e-post når et kurs tildeles «Alle deltakere» (`admin-content-translations.js:793`, `:939`), men `courseAssignmentNotice.ts:111`, `:182` utelater klassen med vilje. |
+| middels ✔❓ | 3 | Eieren får e-post om spørsmål i et begrenset kurs, men lenka åpner ikke tråden når eieren ikke selv er tildelt kurset (`discussionNotificationService.ts:35-60`, `enrollmentService.ts:620-637`). Godtatt som kjent mangel 2026-11-06, før begrenset ble standard for nye kurs (#1164). |
+| middels ✔❓ | 6 | Publiseringsporten sjekker ikke om vurderingskriteriene finnes på alle tre språk (`modulePublishGate.ts:96-110`). Genererte kriterier lagres på ett språk, og deltakeren ser dem i «Slik vurderes svaret ditt». |
+| lav–middels ✔❓ | 1 | En åpen manuell vurdering overlever en avgjort anke og kan overstyre den (`appealService.ts:345-420`, `manualReviewService.ts:118`). |
+| lav–middels ❓ | 2 | «Importer som nytt kurs» publiserer en seksjon som aldri har vært publisert (`contentImportService.ts:1352`). Kjent mangel fra 2.166.0, eldre enn #1192 punkt 4. |
+| lav–middels ✔ | 6 | Et endret eksempelsvar oversettes ikke, og den gamle teksten står på de andre språkene (`admin-content-settings-tab.js:1291-1304`). |
+| lav–middels ✔ | 6 | Tidspunktet i e-posten om resultatet formateres uten tidssone (`notificationMessages.ts:80`), trolig UTC. Se på en ekte e-post før den rettes. |
+| lav–middels ✔ | 4 | Kursrapportens detalj og sammendrag er uenige når en ny hovedversjon ikke krever noe deltakeren mangler (`courseReport.ts:479-483` mot `:164-174`). |
+| lav–middels | 5 | «Fyll inn det som mangler» tegner skjemaet på nytt over tekst skrevet etterpå (`admin-content-sections.js:1436-1449`, `admin-content-courses.js:537-543`). |
+| lav–middels | 3 | Varsel om svar i en tråd går til den som har mistet kurset, og kan da ikke slås av (`discussionNotificationService.ts:110-126`, `discussionService.ts:607`). |
+| lav–middels ❓ | 4 | Påminnelsen til den som må ta en ny hovedversjon, sier ikke hvorfor (`notificationMessages.ts:308-337`). |
+| lav ✔ | 1 | Kontrollspørringen i `PRODUCTION_RESTORE_RUNBOOK.md:299` leser en kolonne som er fjernet, og feiler under en gjenoppretting. |
+| lav | 1–6 | 8 til: innsynseksporten kan si noe annet enn skjermen om bestått; ingenting sier at bestått fortsatt gjelder etter et mislykket nytt forsøk ❓; «hvilken versjon viser kurset» skrevet flere steder med samme svar; utdaterte kommentarer om versjoner; e-posten om ny hovedversjon ser ikke etter bevis tatt i ventetimen; «Eksporter» med ulagrede endringer er ulik for modul, seksjon og kurs ❓; fast norsk tekst tre steder; språk vist som kode noen steder og navn andre steder |
+
+**Rettet eller avklart siden november (15):**
+- **Rettet:** modulsidas spørsmål om ulagret (#1189), «Deltakere» i menyen (#1190), klientens startspråk (#1191), bestått modul med fire regler,
+  ny frist etter ny hovedversjon og frist fra arkivert klasse (#1192), kriterier som ikke vistes som ulagret (#1193), `nb-NO` og vakta fra #984
+  (#1194), oversettelsestabellene (#1195), e-post om ny hovedversjon uten synlighet (#1196), modulredigereren og reservespråket (#1177).
+- **Avklart:** upublisert seksjon i et publisert kurs (#1192 punkt 4).
+
+**Fortsatt åpne (26):**
+- **Middels eller ❓ (10):**
+  - klienten skjuler «Publiser» for kurs uten moduler (`admin-content-courses.js:1051`, `:2566`), i strid med DECISIONS;
+  - «Rydd upubliserte» på tvers av eiere;
+  - terskelkalibreringen over et ulagret utkast;
+  - importerte brukere uten lagret rolle;
+  - «forfalt» på selve fristdagen (tre regler);
+  - datofilteret som viser sertifiserte som «Ikke startet»;
+  - rå servertekst i deltakerflaten (ett sted igjen, `participant.js:2306`);
+  - ren tekst uten språkmerke lagt under feil språk (`admin-content-sections.js:143`, `admin-content-settings-tab.js:1300`);
+  - ❓ Status mot Resultater;
+  - ❓ forfalt-e-posten én gang for alltid, nå også når kurset er åpnet igjen med ny frist (`courseReminderDedup.ts:24`).
+- **Lave (16):** de tolv lave fra november, vurderingsvinduet tre steder, agent-token ved rolleendring, Resultater leser rolle fra et felt, og
+  den døde «utilgjengelig»-grenen (ikke avgjort hvilken).
+
+**Kan forenkles (søkt, ikke fjernet):** den gamle publiseringsdialogen fra #997 (ca. 150 linjer), `module-status-logic.js` (163),
+`PUT /courses/:courseId/modules` (ca. 100), oversettelser ingen leser i `calibration-translations.js` (ca. 200), `completedSubmissionStatuses`
+(ca. 55), `findCreditedModules` (ca. 48), døde språkreserver, og enkeltfunksjoner uten kallere i kursdelen (ca. 160).
 
 ### Steder 2026-11-23
 
