@@ -1538,7 +1538,7 @@ Compliance godkjente lenker i e-post 2026-11-06. Lenken er en knapp med adressen
 Adresser i tekst fra forfattere og deltakere blir ufarlige (`github[.]com`) i stedet for å stoppe e-posten. Den eneste lenken i en e-post skal være vår egen, så en mottaker kan stole på den. En e-post som ikke kom fram fordi en kurstittel nevnte en adresse, var verre enn en adresse med klammer.
 
 Kjente mangler, godtatt fordi plattformen er intern:
-- En eier av et begrenset kurs som ikke har kurset i «Mine kurs», får en beskjed i stedet for tråden når lenken i en diskusjons-e-post åpnes.
+- En eier av et begrenset kurs som ikke har kurset i «Mine kurs», får en beskjed i stedet for tråden når lenken i en diskusjons-e-post åpnes. (Ikke lenger godtatt fra 27.12.2026: rettes i #1216.)
 - Ligger en modul i flere kurs, velger lenken det som krever nytt forsøk, ellers det første. E-posten vet ikke hvilket kurs svaret kom fra.
 - De siste «modulen er revidert»-radene i køen går som ren tekst, uten bilde og lenke.
 - Lenken til en modul henter kursene etter tur for å finne modulen. En deltaker med svært mange kurs kan nå grensen på 120 kall i minuttet og få beskjeden om at modulen ikke finnes, selv om den gjør det.
@@ -2763,8 +2763,8 @@ Produkteier 26.11.2026, etter at en SME så flere kurs i «Mine kurs» enn klass
 
 - **Begge måtene å gi alle et kurs beholdes**, fordi de betyr ulike ting. «Åpen» (kursets Innstillinger) gjør kurset
   **tilgjengelig og frivillig**: ingen frist, ingen påminnelser eller e-post, ikke utestående. Tildeling til systemklassen «Alle
-  deltakere» gjør det **påkrevd for alle**: frist, påminnelser, e-post om nytt kurs, og utestående i Status, kursrapporten og
-  mandagseposten. Samme regel som #1175: et begrep med to betydninger får to navn. Skjermen skal si forskjellen (#1197).
+  deltakere» gjør det **påkrevd for alle**: frist, påminnelser og utestående i Status, kursrapporten og mandagseposten. (Rettet
+  27.12.2026: her sto også «e-post om nytt kurs». Den sendes ikke for denne klassen, se #1215.) Samme regel som #1175: et begrep med to betydninger får to navn. Skjermen skal si forskjellen (#1197).
 - **Alle produsenter kan lese alle klasser** (kursene med frister og deltakerne); bare eierne og administrator endrer. Samme regel
   som for innhold (#1165, #1180). Deltakerlistene har navn og e-post til kolleger; det er godtatt fordi produsentene alt ser
   deltakerne i kursrapporten, og plattformen er intern (#1198).
@@ -2870,3 +2870,19 @@ Produkteier 21.12.2026: ett felt er nok ved manuell vurdering. Ankeskjemaet hadd
 - `ManualReview.overrideReason` og `Appeal.resolutionNote` står i databasen til anke og manuell vurdering eventuelt slås sammen.
 
 **Sak:** #1206 · **Dato:** 2026-12-21 · **Status:** avgjort av produkteier
+
+## Fire avgjørelser etter kompleksitetsskanningen (#1215–#1218, 2026-12-27)
+
+Produkteier 27.12.2026:
+
+- **Et kurs tildelt «Alle deltakere» gir ingen e-post om kurset (#1215).** Teksten på skjermen rettes. Hvorfor: en e-post til alle
+  møter kvoten på rundt 10 e-poster i timen. Frist og påminnelser virker som før. Retter avgjørelsen fra 2026-11-26.
+- **Eieren av et kurs kan åpne og svare på spørsmål fra deltakerne uten å være tildelt kurset (#1216).** Eieren blir ikke deltaker av
+  det: ingen tildeling, ingen rad i rapportene. Erstatter den godtatte mangelen fra 2026-11-06, som er eldre enn at nye kurs er
+  begrenset som standard (#1164).
+- **Publiseringen krever vurderingskriteriene på alle tre språk (#1217),** som resten av det deltakeren ser. «Fyll inn det som mangler»
+  oversetter dem, og det må være på plass før eller samtidig med kravet. Kriterier som er skjult for deltakeren, kreves ikke.
+- **En avgjort anke lukker en åpen manuell vurdering av samme innlevering (#1218).** Ankebehandleren har siste ord. #1002 avgjorde bare
+  at deltakeren kan anke mens saken venter, ikke hva som skjer med saken etterpå.
+
+**Dato:** 2026-12-27 · **Status:** avgjort av produkteier, ikke bygget
