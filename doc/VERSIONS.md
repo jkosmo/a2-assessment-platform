@@ -57,6 +57,12 @@ den feilet igjen i neste fulle kjøring.** Feilmeldingen («1 valg, ventet 2» i
 **Stage 27.12.2026 12:40:** web og worker friske, ingen feil i loggen, `release-2-230-planen` 3/3. Første kjøring lot testens eget kurs
 stå igjen, fordi oppryddingen ikke brukte den felles hjelperen for arkivering (`test/stage/arkiver.ts`). Rettet, og restene er slettet.
 
+**Prod 27.12.2026 19:10:** web og worker friske. **Under oppstarten gikk databasen tom for tilkoblinger i 11 sekunder** (19:09:48–19:09:59):
+én `/healthz` svarte 503, og kurspåminnelsene feilet én gang. Databasen tar 50 tilkoblinger og ligger på 27–28 i vanlig drift, så gamle og
+nye prosesser samtidig når taket. Koden i 2.230.0 rører ikke dette, og feilen sto ikke i loggen de ti dagene før. Ingen påminnelse gikk
+tapt: jobben går etter dato og hadde kjørt uten feil to ganger tidligere samme dag. **Kjent svakhet:** jobben går én gang i døgnet og ved
+oppstart, og prøver ikke igjen når den feiler. Feiler den på en dag uten en annen kjøring, blir forvarselet for den dagen ikke sendt.
+
 ## 2.229.0 - 2026-12-27
 
 **#1209, del 1: pakkene som er med i drift, er oppdatert.** Bare `package-lock.json` er endret, ingen kode og ingen migrering.
