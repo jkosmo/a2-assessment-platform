@@ -21,6 +21,8 @@ describe("manual review repository", () => {
         reviewerId: true,
         // #1218: merket sier om saken ble lukket av en anke.
         overrideReason: true,
+        // #1220: den som leverte, så saken kan tas under deltakerlåsen.
+        submission: { select: { userId: true } },
       },
     });
   });

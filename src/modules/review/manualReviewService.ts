@@ -2,7 +2,7 @@ import { DecisionType, ReviewStatus, SubmissionStatus } from "../../db/prismaRun
 import { allLocaleValues } from "../../i18n/allLocaleValues.js";
 import { ConflictError, NotFoundError } from "../../errors/AppError.js";
 import { CLOSED_BY_APPEAL_PREFIX, manualReviewRepository, createManualReviewRepository } from "./manualReviewRepository.js";
-import { runInTransaction, type DbTransactionClient } from "../../db/transaction.js";
+import type { DbTransactionClient } from "../../db/transaction.js";
 import { runLearnerWrite, type LearnerTx } from "../../db/contentLock.js";
 import { recordAuditEvent } from "../../services/auditService.js";
 import { appendDecisionWithLineage } from "../assessment/decisionLineageService.js";
@@ -96,7 +96,9 @@ export async function claimManualReview(reviewId: string, reviewerId: string, is
 
   // #791: atomic guarded claim. count===0 → a concurrent reviewer claimed first → we lost the race.
   // #803: the guarded claim + its audit commit atomically.
-  return runInTransaction(async (tx) => {
+  // #1220: under deltakerlåsen, som alt annet som endrer saken. Uten den kunne saken bli tatt mellom at anken leste den og lukket den, og
+  // revisjonssporet sa da at ingen hadde den.
+  return runLearnerWrite(review.submission.userId, async (tx) => {
     const repo = createManualReviewRepository(tx);
     const claimResult = await repo.markManualReviewClaimedGuarded(
       reviewId,

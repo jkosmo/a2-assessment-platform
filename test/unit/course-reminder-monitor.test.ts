@@ -14,7 +14,7 @@ vi.mock("../../src/modules/course/courseReminderService.js", () => ({
   runCourseReminderSchedule: vi.fn().mockResolvedValue({ sent: 0 }),
 }));
 
-const { CourseReminderMonitor, REMINDER_MAX_RETRIES } = await import("../../src/modules/course/CourseReminderMonitor.js");
+const { CourseReminderMonitor, REMINDER_MAX_DELIVERY_RETRIES, REMINDER_MAX_RETRIES } = await import("../../src/modules/course/CourseReminderMonitor.js");
 
 afterEach(() => {
   mockEnv.PARTICIPANT_NOTIFICATION_CHANNEL = "log";
@@ -110,6 +110,86 @@ describe("CourseReminderMonitor (#497)", () => {
       await vi.advanceTimersByTimeAsync(1);
       waiting.stop();
       expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  // #1220: kjøringen gikk bra, men e-posttjenesten avviste noen av e-postene. Før ble de ikke prøvd igjen før neste døgn, og da er
+  // forvarselet for dagen borte.
+  describe("e-poster som ikke ble levert, prøves igjen (#1220)", () => {
+    const DAY = 86_400_000;
+    const HOUR = 3_600_000;
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date("2026-12-27T22:30:00.000Z"));
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it("etter en time, og ikke mer når alle er levert", async () => {
+      const run = vi.fn().mockResolvedValueOnce({ failed: 2, failedRetryable: 2 }).mockResolvedValue({ failed: 0, failedRetryable: 0 });
+      const monitor = new CourseReminderMonitor(DAY, run);
+      monitor.start();
+      await vi.advanceTimersByTimeAsync(HOUR - 1);
+      expect(run).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(run).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(DAY - HOUR - 1);
+      expect(run).toHaveBeenCalledTimes(2);
+      expect(monitor.getStatus().lastError).toBeNull();
+      monitor.stop();
+    });
+
+    it("gir seg etter tre forsøk, og neste ordinære kjøring har sine egne", async () => {
+      const run = vi.fn().mockResolvedValue({ failed: 1, failedRetryable: 1 });
+      const monitor = new CourseReminderMonitor(DAY, run);
+      monitor.start();
+      await vi.advanceTimersByTimeAsync(DAY - 1);
+      expect(run).toHaveBeenCalledTimes(1 + REMINDER_MAX_DELIVERY_RETRIES);
+      await vi.advanceTimersByTimeAsync(1 + HOUR);
+      expect(run).toHaveBeenCalledTimes(1 + REMINDER_MAX_DELIVERY_RETRIES + 2);
+      monitor.stop();
+    });
+
+    it("KONTROLL: ikke når de som feilet kan ha gått fram, og ikke etter stop()", async () => {
+      const uncertainOnly = vi.fn().mockResolvedValue({ failed: 1, failedRetryable: 0 });
+      const monitor = new CourseReminderMonitor(DAY, uncertainOnly);
+      monitor.start();
+      await vi.advanceTimersByTimeAsync(DAY - 1);
+      expect(uncertainOnly).toHaveBeenCalledTimes(1);
+      monitor.stop();
+
+      const stopped = new CourseReminderMonitor(DAY, vi.fn().mockResolvedValue({ failed: 1, failedRetryable: 1 }));
+      stopped.start();
+      await vi.advanceTimersByTimeAsync(1);
+      stopped.stop();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("forsøk etter midnatt (UTC) gjelder dagen kjøringen startet, og husker hvilke som kan ha gått; neste døgn er en ny dag", async () => {
+      const seen: Array<{ asOf: string; uncertain: Set<string> }> = [];
+      const run = vi.fn().mockImplementation(async (cycle: { asOf: Date; uncertain: Set<string> }) => {
+        seen.push({ asOf: cycle.asOf.toISOString(), uncertain: cycle.uncertain });
+        if (seen.length === 1) return { failed: 1, failedRetryable: 1 };
+        if (seen.length === 2) throw new Error("databasen er nede");
+        return { failed: 0, failedRetryable: 0 };
+      });
+      vi.setSystemTime(new Date("2026-12-27T23:30:00.000Z"));
+      const monitor = new CourseReminderMonitor(DAY, run);
+      monitor.start();
+      // Forsøkene går 00:30 og 00:35 den 28.
+      await vi.advanceTimersByTimeAsync(HOUR + 300_000);
+      expect(new Date().toISOString()).toBe("2026-12-28T00:35:00.000Z");
+      expect(seen.map((s) => s.asOf)).toEqual(Array(3).fill("2026-12-27T23:30:00.000Z"));
+      expect(seen[1].uncertain).toBe(seen[0].uncertain);
+      expect(seen[2].uncertain).toBe(seen[0].uncertain);
+      await vi.advanceTimersByTimeAsync(DAY - HOUR - 300_000);
+      expect(seen).toHaveLength(4);
+      expect(seen[3].asOf).toBe("2026-12-28T23:30:00.000Z");
+      expect(seen[3].uncertain).not.toBe(seen[0].uncertain);
+      monitor.stop();
     });
   });
 

@@ -245,6 +245,38 @@ describe("Course due-date reminders (#497)", () => {
     expect(auditRows).toHaveLength(3);
   });
 
+  // #1220: et nytt forsøk i samme kjøring. Den som ble avvist, får e-posten; den som kan ha fått den, og den som har fått den, får den ikke igjen.
+  it("nytt forsøk: bare den som ble avvist, får e-posten på nytt, og neste døgn prøves den usikre igjen", async () => {
+    const courseId = await makeCourse();
+    const delivered = await makeUser("levert");
+    const rejected = await makeUser("avvist");
+    const cutOff = await makeUser("avbrutt");
+    for (const user of [delivered, rejected, cutOff]) await enrol(user, courseId, daysFromT(-3));
+    const owned = [delivered, rejected, cutOff];
+
+    const uncertain = new Set<string>();
+    const attempts: string[] = [];
+    const flaky = async (input: CourseReminderSendInput): Promise<CourseReminderSendResult> => {
+      if (owned.includes(input.userId)) attempts.push(input.userId);
+      if (input.userId === rejected) return { delivered: false, channel: "acs_email", failureReason: "429" };
+      if (input.userId === cutOff) return { delivered: false, channel: "acs_email", failureReason: "timeout", ambiguous: true };
+      return { delivered: true, channel: "acs_email" };
+    };
+    const first = await runCourseReminderSchedule({ asOf: T, sendImpl: flaky, uncertain });
+    expect(new Set(attempts)).toEqual(new Set(owned));
+    expect(first).toMatchObject({ failed: 2, failedRetryable: 1 });
+
+    const second = makeCapture();
+    const retry = await runCourseReminderSchedule({ asOf: T, sendImpl: second.sendImpl, uncertain });
+    expect([...ownedSends(second.sent, owned).keys()]).toEqual([rejected]);
+    expect(retry).toMatchObject({ failed: 0, failedRetryable: 0 });
+
+    // En ny ordinær kjøring har et tomt sett: forfalt-varselet er for viktig til å gis opp for alltid.
+    const nextDay = makeCapture();
+    await runCourseReminderSchedule({ asOf: new Date(T.getTime() + 86_400_000), sendImpl: nextDay.sendImpl });
+    expect([...ownedSends(nextDay.sent, owned).keys()]).toEqual([cutOff]);
+  });
+
   it("class: expands MANUAL membership, applies precedence (individual > class, earliest class wins), skips ENTRA", async () => {
     const courseId = await makeCourse();
 

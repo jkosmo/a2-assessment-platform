@@ -56,7 +56,15 @@ export type CourseReminderSendResult = {
   delivered: boolean;
   channel: ReminderChannel;
   failureReason?: string;
+  /** Sendingen ble avbrutt underveis og kan ha gått fram (samme felt som i `NotificationResult`). */
+  ambiguous?: boolean;
 };
+
+/**
+ * #1220: én ordinær kjøring og forsøkene dens. Forsøkene deler datoen, så et forsøk etter midnatt (UTC) fortsatt sender forvarselet
+ * for dagen kjøringen gjaldt. `uncertain` er påminnelsene som kan ha gått fram; et nytt forsøk hopper over dem.
+ */
+export type CourseReminderCycle = { asOf: Date; uncertain: Set<string> };
 
 export type CourseReminderSendImpl = (input: CourseReminderSendInput) => Promise<CourseReminderSendResult>;
 
@@ -65,6 +73,8 @@ export type CourseReminderScheduleSummary = {
   processed: number;
   sent: number;
   failed: number;
+  /** #1220: de av `failed` som trygt kan sendes på nytt, altså ikke dem som kan ha gått fram. */
+  failedRetryable: number;
   skippedAlreadySent: number;
   skippedNoTrigger: number;
   skippedCompleted: number;
@@ -117,7 +127,7 @@ export async function defaultSendCourseReminder(input: CourseReminderSendInput):
       daysBefore: input.daysBefore ?? null,
     },
   });
-  return { delivered: result.delivered, channel: result.channel, failureReason: result.failureReason };
+  return { delivered: result.delivered, channel: result.channel, failureReason: result.failureReason, ambiguous: result.ambiguous };
 }
 
 // Audit-basert dedup: en påminnelse er allerede sendt hvis det finnes en `course_reminder_sent`-rad
@@ -299,9 +309,11 @@ async function gatherCandidates(summary: CourseReminderScheduleSummary, upperBou
 export async function runCourseReminderSchedule(input?: {
   asOf?: Date;
   sendImpl?: CourseReminderSendImpl;
+  uncertain?: Set<string>;
 }): Promise<CourseReminderScheduleSummary> {
   const asOf = input?.asOf ?? new Date();
   const send = input?.sendImpl ?? defaultSendCourseReminder;
+  const uncertain = input?.uncertain ?? new Set<string>();
   const asOfDate = asOf.toISOString().slice(0, 10);
   // #971: settet av alt sendt gjelder for DENNE kjøringen. En syklus skal lese databasen på nytt.
   sentKeysByCourse.clear();
@@ -315,6 +327,7 @@ export async function runCourseReminderSchedule(input?: {
     processed: 0,
     sent: 0,
     failed: 0,
+    failedRetryable: 0,
     skippedAlreadySent: 0,
     skippedNoTrigger: 0,
     skippedCompleted: 0,
@@ -369,7 +382,8 @@ export async function runCourseReminderSchedule(input?: {
     const userId = candidate.userId;
     const dedupKey = reminderDedupKey({ userId, kind, daysBefore, asOfDate });
     const sentKeys = await sentReminderKeys(candidate.courseId);
-    if (sentKeys.has(dedupKey)) {
+    const uncertainKey = `${candidate.courseId}|${dedupKey}`;
+    if (sentKeys.has(dedupKey) || uncertain.has(uncertainKey)) {
       summary.skippedAlreadySent += 1;
       continue;
     }
@@ -387,6 +401,8 @@ export async function runCourseReminderSchedule(input?: {
       dueAt: candidate.dueAt,
       daysBefore,
     });
+    // Før føringen: feiler databasen der, skal et nytt forsøk fortsatt vite at e-posten kan ha gått.
+    if (!result.delivered && result.ambiguous) uncertain.add(uncertainKey);
 
     await recordAuditEvent({
       entityType: auditEntityTypes.course,
@@ -411,6 +427,7 @@ export async function runCourseReminderSchedule(input?: {
       summary.sent += 1;
     } else {
       summary.failed += 1;
+      if (!result.ambiguous) summary.failedRetryable += 1;
     }
   }
 

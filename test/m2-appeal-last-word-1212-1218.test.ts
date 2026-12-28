@@ -239,6 +239,29 @@ describe("#1218: en avgjort anke lukker den manuelle vurderingen", () => {
     expect((await decisionsOf(c.submissionId)).map((d) => d.decisionType)).toEqual(["APPEAL_RESOLUTION", "AUTOMATIC"]);
   });
 
+  it("#1220 samtidig, en vurderer tar saken rett før anken avgjøres: revisjonssporet sier hvem som hadde den", async () => {
+    const module = await publishedModule();
+    const c = await failed(module, { withReview: true });
+    const appealId = await appealFor(c);
+    const reviewer = person("vurderer", "REVIEWER");
+    let claiming!: Promise<request.Response>;
+    let resolving!: Promise<request.Response>;
+    await whileLearnerLocked(c.userId, async () => {
+      claiming = post(`/api/reviews/${c.reviewId}/claim`, reviewer).then((r) => r);
+      await waitingForLearnerLock(c.userId, 1);
+      resolving = resolveAppeal(appealId, person("ankebehandler", "APPEAL_HANDLER"), true).then((r) => r);
+      await waitingForLearnerLock(c.userId, 2);
+    });
+    const [claimed, resolved] = await Promise.all([claiming, resolving]);
+    expect(claimed.status, show(claimed)).toBe(200);
+    expect(resolved.status, show(resolved)).toBe(200);
+    const review = await prisma.manualReview.findUniqueOrThrow({ where: { id: c.reviewId } });
+    expect(review).toMatchObject({ reviewStatus: "SUPERSEDED", overrideReason: `superseded_by_appeal:${appealId}` });
+    expect(review.reviewerId).toBeTruthy();
+    const event = await prisma.auditEvent.findFirstOrThrow({ where: { entityId: c.reviewId, action: "manual_review_closed_by_appeal" } });
+    expect(JSON.parse(event.metadataJson)).toMatchObject({ previousStatus: "IN_REVIEW", reviewerId: review.reviewerId });
+  });
+
   it("samtidig, vurdereren først: anken gjelder, og bygger på vurdererens vedtak", async () => {
     const module = await publishedModule();
     const c = await failed(module, { withReview: true });

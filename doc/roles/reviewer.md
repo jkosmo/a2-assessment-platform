@@ -52,6 +52,10 @@ Vurder på grunnlag av innholdet uavhengig av språk. AI-en er trent på flerspr
 **Kan jeg angre en avgjørelse?**
 Nei. En manuell avgjørelse er endelig med mindre deltakeren sender inn en klage.
 
+**Hvorfor er knappene grå et øyeblikk når jeg bytter sak?**
+Saken hentes. Knappene åpnes når besvarelsen vises, så avgjørelsen alltid gjelder den du ser på. Blir de stående grå, feilet hentingen:
+klikk på saken i lista igjen. Skjuler et søk saken du har oppe, åpnes den første saken i trefflista. Det gjelder også klager.
+
 **Hvorfor forsvant saken fra køen min?**
 Deltakeren kan klage mens saken venter på deg. Når klagebehandleren avgjør klagen, lukkes saken din, også om du har tatt den.
 Klagebehandleren har siste ord. Lagrer du etterpå, får du beskjed om at ingenting ble lagret. Lukkede saker

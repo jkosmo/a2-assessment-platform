@@ -2,6 +2,44 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.232.0 - 2026-12-28
+
+En avgjørelse går alltid til deltakeren som vises, og avviste påminnelser prøves igjen (#1220). Ingen migrering.
+
+- **Vurdering og anke, feil deltaker:** siden kunne velge en ny sak og fortsatt vise den forrige deltakerens besvarelse. Da gikk
+  avgjørelsen til en annen enn den som sto på skjermen. Det skjedde på tre måter, i begge køene:
+  - **Et søk skjulte den valgte saken.** Køen valgte den første som var igjen, men hentet den aldri. Dette skjedde hver gang.
+  - To raske klikk, der svaret for den første saken kom sist.
+  - Et klikk på en avgjørelse før den nye saken var hentet. Det var dette Codex fant.
+
+  Nå tømmes visningen når en ny sak velges, og knappene er stengt til den er hentet. Et søk henter saken det velger.
+- **Påminnelser som blir avvist** av e-posttjenesten, prøves igjen hver time, inntil tre ganger. Før gikk det et døgn, og da var
+  forvarselet borte. En e-post som ble avbrutt underveis, kan ha gått fram og sendes ikke på nytt før neste døgn.
+- **Nytt forsøk etter midnatt (UTC)** gjelder dagen kjøringen startet. Før hoppet det over gårsdagens forvarsel.
+- **Revisjonssporet** sier riktig hvem som hadde vurderingen når den ble tatt akkurat idet anken ble avgjort. «Ta saken» går nå under
+  deltakerlåsen, som alt annet som endrer saken.
+
+**Beholdt:** tjeneren godtar en avgjørelse på en sak ingen har tatt. Det er skrevet slik med vilje (#791), og siden krever at saken er tatt.
+
+**Kjente mangler:** starter workeren på nytt mens den venter på et nytt forsøk, glemmer den hvilke e-poster som kan ha gått fram, og
+bruker dagens dato. En adresse som aldri virker, gir inntil fire feilrader i døgnet i stedet for én.
+Tar en administrator over en sak akkurat idet anken avgjøres, kan revisjonssporet vise en overtakelse som ikke ble noe av (gjaldt også før).
+
+**Rotårsaker:** (1) «Valgt sak» og «vist sak» var to variabler som hvert sted selv måtte holde like. Søket gjorde det ikke. Nå tømmer
+funksjonen som bytter valget, også visningen. (2) Ingen test hadde to deltakere med ulikt svar, så ingen kunne se at feil svar sto der.
+Codex så det trege svaret; søket ble funnet da feilen skulle gjenskapes, ikke bare rettes.
+
+**Nye tester:** `test/e2e/review-shown-case-is-decided-case-1220.spec.ts` (seks av åtte røde før rettingen), fire enhetstester av
+påminnelsesjobben, to integrasjonstester og `test/stage/release-2-232-riktig-sak.spec.ts`. 23 mutasjoner gir alle rød test.
+
+**QA-lesing (Codex): GO.** Første del fant at en enhetstest låste feltene «Ta saken» leser. **Hvorfor det slapp gjennom:** jeg kjørte bare
+enhetstestene jeg selv valgte ut. Den fulle runden fant det samme.
+
+**Tilbake:** koden til 2.231.0, 2.230.0, 2.229.0, 2.228.0 eller 2.227.0. **Utrulling:** ingen særskilte hensyn.
+
+**Kontroller:** enhet 3703 (og én hoppet over på Windows), DOM 115/115, integrasjon 1768/1768, nettleser 1537/1537. Fem nettlesertester feilet da to halvdeler
+gikk samtidig (`ERR_INSUFFICIENT_RESOURCES`); de er grønne tre ganger alene.
+
 ## 2.231.0 - 2026-12-27
 
 Anken har siste ord, og påminnelsesjobben prøver igjen. Ingen migrering.

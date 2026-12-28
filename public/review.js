@@ -99,13 +99,18 @@ let activeReviewTab = "manualReview";
 
 // MR state
 let latestReviewQueue = [];
+// #1220: detaljene gjelder ALLTID den valgte saken, eller de er `null` (ikke hentet ennå). `setSelectedReview` tømmer dem når valget
+// byttes, og nummeret gjør at et sent svar for en tidligere sak forkastes. Uten det sto den forrige deltakerens besvarelse på
+// skjermen mens avgjørelsen gikk til den nye. Det samme gjelder ankene under.
 let selectedReviewId = "";
 let selectedReviewDetails = null;
+let reviewDetailsRequest = 0;
 
 // Appeal state
 let latestAppealQueue = [];
 let selectedAppealId = "";
 let selectedAppealDetails = null;
+let appealDetailsRequest = 0;
 
 let participantRuntimeConfig = {
   authMode: "mock",
@@ -763,6 +768,9 @@ function formatMrPassFail(value) {
 function renderManualReviewDetails(details) {
   if (!details) {
     manualReviewDetails.textContent = t("manualReview.noDetails");
+    paintCaseChips(reviewCaseHeaderChips, []);
+    paintCaseSubmission(reviewSubmissionView, []);
+    paintCaseHistory(reviewDecisionHistory, []);
     renderReviewActionState();
     return;
   }
@@ -951,7 +959,13 @@ function renderReviewActionState() {
   overrideReviewButton.disabled =
     overrideReviewButton.dataset.busy === "true" || !claimedByCurrentUser || resolved;
 
-  if (!hasSelection) {
+  // #1220: saken hentes fortsatt (eller hentingen feilet). Ingen skal ta eller avgjøre en sak som ikke vises.
+  if (hasSelection && !selectedReviewDetails) {
+    claimReviewButton.disabled = true;
+    overrideReviewButton.disabled = true;
+  }
+
+  if (!hasSelection || !selectedReviewDetails) {
     reviewActionSequenceHint.textContent = t("manualReview.actionSequence");
     claimReviewButton.removeAttribute("title");
     overrideReviewButton.title = t("manualReview.overrideNeedsClaimFirst");
@@ -986,6 +1000,11 @@ function setSelectedReview(reviewId, resetInputs = false) {
   selectedReviewId = nextId;
   selectedReviewIdInput.value = selectedReviewId || "-";
   if (changed && resetInputs) resetOverrideInputs();
+  if (changed) {
+    reviewDetailsRequest += 1;
+    selectedReviewDetails = null;
+    renderManualReviewDetails(null);
+  }
   renderReviewActionState();
 }
 
@@ -1025,12 +1044,15 @@ async function loadReviewDetails(reviewId) {
     renderManualReviewDetails(null);
     return;
   }
+  const request = ++reviewDetailsRequest;
   try {
     const body = await apiFetch(`/api/reviews/${reviewId}`, headers);
+    if (request !== reviewDetailsRequest) return;
     selectedReviewDetails = body;
     renderManualReviewDetails(body);
     logDebug(body);
   } catch (error) {
+    if (request !== reviewDetailsRequest) return;
     showToast(toActionableErrorMessage(error), "error");
     selectedReviewDetails = null;
     renderManualReviewDetails(null);
@@ -1257,6 +1279,10 @@ function parseResponseJsonFields(submission) {
 function renderAppealHandlerDetails(details) {
   if (!details) {
     appealHandlerDetails.textContent = t("appealHandler.noDetails");
+    paintCaseChips(appealCaseHeaderChips, []);
+    paintCaseSubmission(appealSubmissionView, []);
+    paintCaseHistory(appealDecisionHistory, []);
+    renderAppealActionState();
     return;
   }
 
@@ -1408,9 +1434,16 @@ function renderAppealHandlerDetails(details) {
     });
   }
   paintCaseHistory(appealDecisionHistory, history);
+  renderAppealActionState();
 }
 
 // ── Appeal: action state ───────────────────────────────────────────────────────
+
+/** #1220: knappene er stengt mens den valgte anken hentes. Ingen skal ta eller avgjøre en sak som ikke vises. */
+function renderAppealActionState() {
+  const notShown = Boolean(selectedAppealId) && !selectedAppealDetails;
+  for (const button of [claimAppealButton, resolveAppealButton]) button.disabled = notShown || button.dataset.busy === "true";
+}
 
 function setSelectedAppeal(appealId, resetInputs = false) {
   const nextId = typeof appealId === "string" ? appealId : "";
@@ -1418,6 +1451,11 @@ function setSelectedAppeal(appealId, resetInputs = false) {
   selectedAppealId = nextId;
   handlerSelectedAppealIdInput.value = selectedAppealId || "-";
   if (changed && resetInputs) resetResolutionInputs();
+  if (changed) {
+    appealDetailsRequest += 1;
+    selectedAppealDetails = null;
+    renderAppealHandlerDetails(null);
+  }
 }
 
 function resetResolutionInputs() {
@@ -1456,12 +1494,15 @@ async function loadAppealDetails(appealId, options = {}) {
     renderAppealHandlerDetails(null);
     return;
   }
+  const request = ++appealDetailsRequest;
   try {
     const body = await apiFetch(`/api/appeals/${appealId}`, headers);
+    if (request !== appealDetailsRequest) return;
     selectedAppealDetails = body;
     renderAppealHandlerDetails(body);
     logDebug(body);
   } catch (error) {
+    if (request !== appealDetailsRequest) return;
     showToast(toActionableErrorMessage(error), "error");
     logDebug(toActionableErrorMessage(error));
   }
@@ -1625,7 +1666,12 @@ loadMeButton.addEventListener("click", async () => {
 
 // MR events
 mrStatusFilter.addEventListener("change", async () => { await loadReviewQueue(); });
-mrQueueSearchInput.addEventListener("input", () => { renderReviewQueue(); });
+mrQueueSearchInput.addEventListener("input", () => {
+  // #1220: skjuler søket den valgte saken, velger køen den første som er igjen. Den må hentes, ikke bare velges.
+  const before = selectedReviewId;
+  renderReviewQueue();
+  if (selectedReviewId !== before) void loadReviewDetails(selectedReviewId);
+});
 
 claimReviewButton.addEventListener("click", async () => {
   if (!selectedReviewId) { setOverrideValidationError(t("manualReview.noSelection")); return; }
@@ -1693,7 +1739,11 @@ reviewDecisionReasonInput.addEventListener("input", () => {
 
 // Appeal events
 appealStatusFilter.addEventListener("change", async () => { await loadAppealQueue(); });
-appealQueueSearchInput.addEventListener("input", () => { renderAppealQueue(); });
+appealQueueSearchInput.addEventListener("input", () => {
+  const before = selectedAppealId;
+  renderAppealQueue();
+  if (selectedAppealId !== before) void loadAppealDetails(selectedAppealId);
+});
 
 claimAppealButton.addEventListener("click", async () => {
   if (!selectedAppealId) { showToast(t("appealHandler.noSelection"), "info"); return; }
@@ -1713,6 +1763,7 @@ claimAppealButton.addEventListener("click", async () => {
       logDebug(toActionableErrorMessage(error));
     }
   });
+  renderAppealActionState();
 });
 
 resolveAppealButton.addEventListener("click", async () => {
@@ -1749,6 +1800,7 @@ resolveAppealButton.addEventListener("click", async () => {
       logDebug(toActionableErrorMessage(error));
     }
   });
+  renderAppealActionState();
 });
 
 handlerDecisionReasonInput.addEventListener("input", () => {

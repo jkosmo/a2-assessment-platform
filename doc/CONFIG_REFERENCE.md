@@ -112,7 +112,9 @@ background job). Per (user, course) one effective due date is used — individua
 class wins among classes. Driven by the daily `CourseReminderMonitor` (env `COURSE_REMINDER_INTERVAL_MS`,
 default 86_400_000 ms), which only runs in the worker role when `PARTICIPANT_NOTIFICATION_CHANNEL !=
 disabled`. If a run fails (for example because the database is unavailable), it is tried again every 5 minutes for up to one hour
-(2.231.0). Emits audit actions `course_reminder_sent` / `course_reminder_failed`.
+(2.231.0). If the run succeeds but the e-mail service rejects some of the e-mails, those are tried again every hour, up to 3 times
+(2.232.0). An e-mail that was cut off while sending may have been delivered, so it is not sent again until the next daily run. Every
+retry uses the date of the daily run it belongs to, also after midnight UTC. Emits audit actions `course_reminder_sent` / `course_reminder_failed`.
 
 | Field | Default | Description |
 |---|---|---|

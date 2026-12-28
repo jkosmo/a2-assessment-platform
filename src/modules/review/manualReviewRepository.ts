@@ -173,6 +173,7 @@ export function createManualReviewRepository(client: ManualReviewRepositoryClien
           reviewStatus: true,
           reviewerId: true,
           overrideReason: true,
+          submission: { select: { userId: true } },
         },
       });
     },

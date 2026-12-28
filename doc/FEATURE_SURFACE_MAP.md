@@ -2330,3 +2330,16 @@ en ny innlevering (`superseded_by_submission:<id>`) eller lukkes av en anke (`su
 og har ellers bare tekst fra saker avgjort før 2.227.0. Merket for anken leses to steder: `closedReviewError`
 (`manualReviewService.ts`, feilkoden) og `localizeReviewStatus` (`review.js`, statusen i en åpnet sak; send med saken).
 **Når noe skriver en avgjørelse:** saken og vedtaket må få SAMME klokkeslett, ellers finner ikke ankevisningen begrunnelsen.
+
+## 45. Saken på skjermen er saken som avgjøres (#1220, 2.232.0)
+
+`review.js` har to køer med samme mønster: en liste, en valgt sak, og detaljer som hentes for seg. Detaljene gjelder den valgte saken,
+eller de er `null`. Er de `null`, er panelet tomt og knappene stengt.
+
+| Vei til en ny valgt sak | Manuell vurdering | Anke |
+|---|---|---|
+| Klikk i lista, og «køen er hentet på nytt» | `setSelectedReview` + `loadReviewDetails` | `setSelectedAppeal` + `loadAppealDetails` |
+| Søket skjuler den valgte saken | lytteren på `mrQueueSearch` | lytteren på `appealQueueSearch` |
+
+**Ny vei til en valgt sak:** gå gjennom `setSelected…`, og hent detaljene etterpå. Uten hentingen blir knappene stående stengt.
+Test: `e2e/review-shown-case-is-decided-case-1220`, som går gjennom begge køene.
