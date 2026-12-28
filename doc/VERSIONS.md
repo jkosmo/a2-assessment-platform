@@ -42,6 +42,8 @@ fagansvarlig en lagret rolle, og var grønn av den grunn.
 **Tilbake:** koden til 2.232.0 eller 2.231.0. **Utrulling:** ingen særskilte hensyn.
 
 **Kontroller:** enhet 3704 (og én hoppet over på Windows), DOM 115/115, integrasjon 1776/1776, nettleser 1550/1550.
+Stage 2026-12-28 23:26: `release-2-233-eier-svarer` 3/3 og `release-2-232-riktig-sak` 2/2. Første kjøring stoppet i ryddingen: testen
+arkiverte kurset uten å bekrefte at seksjonen ble med. Den bruker nå hjelperen `arkiverKurs`, som de andre stage-testene.
 
 ## 2.232.0 - 2026-12-28
 

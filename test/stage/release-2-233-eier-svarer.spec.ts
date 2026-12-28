@@ -1,4 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import { arkiverKurs } from "./arkiver.js";
 import { vent } from "./pace.js";
 import { readServiceAuth, stageBaseUrl } from "./stageAuth.js";
 import { forventMinstVersjon } from "./versjon.js";
@@ -7,7 +8,7 @@ import { forventMinstVersjon } from "./versjon.js";
 // tildelt. Først uten å eie kurset (kontrollen: beskjeden, og 404), så som eier: tråden vises, og svaret kommer fram. Etterpå er
 // kontoen fortsatt ikke deltaker.
 //
-// Testen lager ett kurs og én seksjon med «Stage-test 2.233.0» i navnet. Kurset arkiveres etterpå.
+// Testen lager ett kurs og én seksjon med «Stage-test 2.233.0» i navnet. Begge arkiveres etterpå.
 // ⚠️ Tokenet leses fra den gitignorerte `.stage-service-auth.json` og skal ALDRI logges.
 
 const { auth, reason } = readServiceAuth();
@@ -29,7 +30,7 @@ async function api(rolle: Rolle, metode: string, sti: string, kropp?: unknown) {
   const tekst = await svar.text();
   let json: any = {};
   try { json = JSON.parse(tekst); } catch { /* tomt svar */ }
-  return { status: svar.status, json, vis: `${svar.status} ${tekst.slice(0, 300)}` };
+  return { status: svar.status, json, tekst, vis: `${svar.status} ${tekst.slice(0, 300)}` };
 }
 
 const L = (nb: string) => ({ "en-GB": nb, nb, nn: nb });
@@ -40,8 +41,8 @@ let traadId = "";
 
 test.afterAll(async () => {
   if (!auth || !kursId) return;
-  const arkivert = await api("ADMINISTRATOR", "POST", `/api/admin/content/courses/${kursId}/archive`, {});
-  expect(arkivert.status, arkivert.vis).toBeLessThan(400);
+  const arkivert = await arkiverKurs((metode, sti, kropp) => api("ADMINISTRATOR", metode, sti, kropp), kursId);
+  expect(arkivert.status, arkivert.tekst.slice(0, 300)).toBe(200);
 });
 
 test("versjonen er minst 2.233.0", async () => {
