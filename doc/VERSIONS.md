@@ -40,6 +40,13 @@ enhetstestene jeg selv valgte ut. Den fulle runden fant det samme.
 **Kontroller:** enhet 3703 (og én hoppet over på Windows), DOM 115/115, integrasjon 1768/1768, nettleser 1537/1537. Fem nettlesertester feilet da to halvdeler
 gikk samtidig (`ERR_INSUFFICIENT_RESOURCES`); de er grønne tre ganger alene.
 
+**Stage 28.12.2026 07:52:** web og worker friske. `release-2-232-riktig-sak` 2/2 og `release-2-231-anke` 3/3. Køen for manuell vurdering er ikke prøvd
+på stage.
+
+**Prod 28.12.2026 08:34:** web og worker friske, og web svarte hele tiden. Tilkoblingene til databasen var oppe i 30 av 35 mens begge versjonene
+kjørte, og 18–21 etterpå. Workeren fikk ikke en tilkobling innen 20 sekunder to ganger, 52 sekunder etter start. Det har skjedd ved flere
+utrullinger siden 08.12, og jobbene prøver igjen selv.
+
 ## 2.231.0 - 2026-12-27
 
 Anken har siste ord, og påminnelsesjobben prøver igjen. Ingen migrering.
