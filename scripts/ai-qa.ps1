@@ -49,7 +49,7 @@ param(
 
     [string]$Focus,
 
-    [string]$Model = 'gpt-5.6-sol',
+    [string]$Model = 'gpt-6-sol',
 
     [ValidateSet('low', 'medium', 'high', 'xhigh')]
     [string]$Effort = 'high',

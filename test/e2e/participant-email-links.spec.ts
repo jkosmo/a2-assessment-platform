@@ -133,6 +133,7 @@ test.describe("lenke til modulen", () => {
       return route.fulfill(json({ submission: { id: "s-2" } }, 201));
     });
     await page.goto("/participant?moduleId=m-1");
+    await expect(page.locator("#courseLinkNotice")).toBeVisible();
     await expect(page.locator("#courseLinkNotice")).toContainText(NOTICE);
     await expect(page.locator('.course-accordion-item[data-course-id="c1"]')).toBeVisible();
     await expect(page.locator(".course-accordion-item.is-focused")).toHaveCount(0);
@@ -142,6 +143,7 @@ test.describe("lenke til modulen", () => {
   test("deltaker uten kurs får meldingen", async ({ page }) => {
     await mock(page, []);
     await page.goto("/participant?moduleId=m-1");
+    await expect(page.locator("#courseLinkNotice")).toBeVisible();
     await expect(page.locator("#courseLinkNotice")).toContainText(NOTICE);
   });
 });

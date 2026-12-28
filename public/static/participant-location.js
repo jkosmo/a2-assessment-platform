@@ -40,12 +40,14 @@ export function readParticipantLocation(search) {
 
 /**
  * Adressen for kurset, med eller uten et åpent element. Andre parametere (språk, `debug`, `preview`) står urørt.
+ * Tråden (`threadId`) hører til lenka personen kom fra, så den følger ikke med videre (#1216).
  * @param {string} href  `window.location.href`
  * @param {{ courseId?: string|null, item?: { type: string, id: string } | null }} target
  * @returns {string} sti + søk + fragment, klar for pushState/replaceState
  */
 export function buildParticipantUrl(href, { courseId = null, item = null } = {}) {
   const url = new URL(href);
+  url.searchParams.delete("threadId");
   for (const param of Object.values(ITEM_PARAM_BY_TYPE)) url.searchParams.delete(param);
   if (courseId) {
     url.searchParams.set("courseId", courseId);

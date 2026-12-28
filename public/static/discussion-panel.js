@@ -21,6 +21,9 @@ import { describeApiError } from "/static/api-error.js";
  * @param {Function} opts.t              (key) => lokalisert streng
  * @param {Function} opts.escapeHtml     (text) => trygg HTML-streng
  * @param {Function} [opts.showToast]    (message, kind?) => void
+ * @param {string} [opts.initialThreadId]  tråden som åpnes først
+ * @param {object} [opts.initialThread]    tråden som åpnes først, når den alt er hentet
+ * @param {boolean} [opts.writingOff]      diskusjonen er slått av i kurset: les, men ikke skriv (tjeneren avviser det)
  */
 export function mountDiscussionPanel(opts) {
   const { container, courseId, courseItemId, apiFetch, headers, t, escapeHtml } = opts;
@@ -75,7 +78,7 @@ export function mountDiscussionPanel(opts) {
 
   // ---- Liste-visning -------------------------------------------------------
   async function showList() {
-    newBtn.style.display = "";
+    newBtn.style.display = opts.writingOff ? "none" : "";
     bodyEl.innerHTML = `<p class="disc-meta">${escapeHtml(t("discussion.loading"))}</p>`;
     try {
       const { threads } = await apiFetch(`${base}${itemQuery}`, headers);
@@ -191,7 +194,9 @@ export function mountDiscussionPanel(opts) {
         </div>`;
     }).join("");
 
-    const composeHtml = thread.status === "LOCKED"
+    const composeHtml = opts.writingOff
+      ? `<p class="disc-meta" data-disc-off>${escapeHtml(t("errors.api.discussions_disabled"))}</p>`
+      : thread.status === "LOCKED"
       ? `<p class="disc-meta" data-disc-locked>🔒 ${escapeHtml(t("discussion.lockedNotice"))}</p>`
       : `<form data-disc-reply-form class="disc-compose">
            <textarea data-disc-reply-text rows="3" maxlength="5000" placeholder="${escapeHtml(t("discussion.reply.placeholder"))}"></textarea>
@@ -286,6 +291,8 @@ export function mountDiscussionPanel(opts) {
 
   newBtn.addEventListener("click", showNewThreadForm);
   // Lenka i e-post om en diskusjon. Finnes ikke tråden, viser `showThread` lista.
-  if (opts.initialThreadId) showThread(opts.initialThreadId);
+  // `initialThread` (#1216): tråden er alt hentet av siden, så den tegnes uten et nytt oppslag.
+  if (opts.initialThread) renderThread(opts.initialThread);
+  else if (opts.initialThreadId) showThread(opts.initialThreadId);
   else showList();
 }

@@ -1538,7 +1538,7 @@ Compliance godkjente lenker i e-post 2026-11-06. Lenken er en knapp med adressen
 Adresser i tekst fra forfattere og deltakere blir ufarlige (`github[.]com`) i stedet for å stoppe e-posten. Den eneste lenken i en e-post skal være vår egen, så en mottaker kan stole på den. En e-post som ikke kom fram fordi en kurstittel nevnte en adresse, var verre enn en adresse med klammer.
 
 Kjente mangler, godtatt fordi plattformen er intern:
-- En eier av et begrenset kurs som ikke har kurset i «Mine kurs», får en beskjed i stedet for tråden når lenken i en diskusjons-e-post åpnes. (Ikke lenger godtatt fra 27.12.2026: rettes i #1216.)
+- En eier av et begrenset kurs som ikke har kurset i «Mine kurs», får en beskjed i stedet for tråden når lenken i en diskusjons-e-post åpnes. (Ikke lenger godtatt fra 27.12.2026: rettet i 2.233.0, #1216.)
 - Ligger en modul i flere kurs, velger lenken det som krever nytt forsøk, ellers det første. E-posten vet ikke hvilket kurs svaret kom fra.
 - De siste «modulen er revidert»-radene i køen går som ren tekst, uten bilde og lenke.
 - Lenken til en modul henter kursene etter tur for å finne modulen. En deltaker med svært mange kurs kan nå grensen på 120 kall i minuttet og få beskjeden om at modulen ikke finnes, selv om den gjør det.
@@ -2885,7 +2885,15 @@ Produkteier 27.12.2026:
 - **En avgjort anke lukker en åpen manuell vurdering av samme innlevering (#1218).** Ankebehandleren har siste ord. #1002 avgjorde bare
   at deltakeren kan anke mens saken venter, ikke hva som skjer med saken etterpå.
 
-**Dato:** 2026-12-27 · **Status:** avgjort av produkteier. #1215 er bygget i 2.230.0 og #1218 i 2.231.0; #1216 og #1217 er ikke bygget.
+**Dato:** 2026-12-27 · **Status:** avgjort av produkteier. #1215 er bygget i 2.230.0, #1218 i 2.231.0 og #1216 i 2.233.0; #1217 er ikke
+bygget.
+
+**Valg i #1216 (2.233.0),** godtatt av produkteier 28.12.2026 (`doc/design/PLAN_1216_EIER_AAPNER_SPORSMAL.md`):
+
+- Tråden åpnes på deltakersiden, med den samme lenka for alle, ikke i innholdsforvaltningen.
+- Eieren slipper inn i diskusjonen også uten rollen fagansvarlig, men kan ikke feste, låse eller slette andres innlegg.
+- En fagansvarlig som ikke eier kurset, kan også åpne lenka. Tjeneren tillot det alt.
+- Å svare regnes fortsatt som å ha påbegynt kurset (2026-11-08). Det merkes bare av en eier som også er i en klasse med kurset.
 
 **Tolkninger i #1218 (2.231.0),** gjort under byggingen:
 

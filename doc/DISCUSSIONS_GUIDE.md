@@ -56,14 +56,19 @@ Som SMO/admin ser du modererings­knapper inne i hver tråd:
 - **Marker som svar** — du kan akseptere svar på spørsmål.
 
 ### Varsler
-- Nytt **spørsmål** varsler kursets SMO-er.
+- Nytt **spørsmål** varsler kursets eiere, når «Send e-post til kursets eiere …» er på i kurset. Har kurset ingen eier som kan nås, går
+  e-posten til administratorene.
 - Nytt **svar** varsler trådens abonnenter (de som har postet i tråden).
 
 Varsling er bevisst minimal i denne versjonen; finkornet preferanse-/sammendrags­styring kommer
 senere (#497). E-posten har en lenke som åpner kurset og tråden. Du må være logget inn for å se dem.
 
+**Du trenger ikke være tildelt kurset for å svare (#1216, 2.233.0).** Er du eier av kurset, eller fagansvarlig eller administrator, og har
+det ikke i «Mine kurs», åpner lenka bare diskusjonen, med kursets navn over. Du blir ikke deltaker av å svare: du får ingen tildeling og
+ingen frist, og står ikke i rapportene eller Status.
+
 ## Personvern og sikkerhet
 - Brukergenerert innhold rendres med en streng sanitering (ingen `iframe`/rå-HTML/bilder) — strengere
   enn lærings­seksjoner.
 - Anonymiserte brukere vises som «Slettet bruker».
-- Skriving krever tilgang til det publiserte kurset; moderering krever SMO/admin.
+- Skriving krever tilgang til det publiserte kurset, eller at du eier det; moderering krever SMO/admin.

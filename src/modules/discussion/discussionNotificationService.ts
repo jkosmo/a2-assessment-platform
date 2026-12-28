@@ -117,6 +117,9 @@ export async function notifyNewReply(input: {
     where: { threadId: input.threadId, userId: { not: input.replyAuthorId } },
     select: { user: { select: { id: true, email: true, name: true, isAnonymized: true, activeStatus: true, preferredLocale: true } } },
   });
+  // ⚠️ #1216: ikke filtrer på tilgang med LAGREDE roller. I prod står rollene fagansvarlig og administrator bare i innloggingstokenet
+  // (doc/AZURE_ENVIRONMENTS.md, «Role model»), så et slikt filter ville stille tatt e-posten fra dem. En som følger tråden og har mistet
+  // kurset, får derfor fortsatt e-post (kjent mangel, doc/VERSIONS.md 2.233.0).
   const recipients = subscriptions
     .map((s) => s.user)
     .filter((u) => isReachableParticipant(u)); // #968: samme regel som publikum og påminnelser

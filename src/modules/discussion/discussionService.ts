@@ -11,6 +11,7 @@ import {
   getUserClassIds,
   filterVisibleCourseIds,
 } from "../course/index.js";
+import { listContentOwnerUserIds } from "../content/contentOwnershipService.js";
 import {
   toThreadDetailDto,
   toThreadSummaryDto,
@@ -25,7 +26,7 @@ import { notifyNewQuestion, notifyNewReply } from "./discussionNotificationServi
  *
  * Authz-prinsipper (doc/DISCUSSIONS_DESIGN.md):
  *  - Les/skriv krever publisert-kurs-tilgang (samme synlighet som /api/courses: OPEN for alle,
- *    RESTRICTED for enrolled/klasse-tildelt). SMO/ADMIN har alltid tilgang.
+ *    RESTRICTED for enrolled/klasse-tildelt). SMO/ADMIN og kursets eiere har alltid tilgang (#1216).
  *  - Moderering (pin/lås/slett andres) krever SMO/ADMIN. Akseptert svar: spørrer eller moderator.
  *  - Skriving blokkeres hvis diskusjon er avskrudd på scope, eller tråden er LOCKED.
  *  - Soft-delete, aldri hard-delete.
@@ -92,16 +93,21 @@ const threadDetailSelect = {
 
 /**
  * Verifiserer at brukeren har tilgang til kurset (publisert + synlig), og returnerer kursets
- * id + discussionsEnabled. Kaster 404 (ikke 403) for utilgjengelige kurs så eksistens ikke lekkes.
+ * id, tittel + discussionsEnabled. Kaster 404 (ikke 403) for utilgjengelige kurs så eksistens ikke lekkes.
+ *
+ * #1216: kursets eiere slipper også inn, uten å være tildelt kurset. De får e-post om nye spørsmål, og hvem som helst kan
+ * legges til som eier, også uten rollen fagansvarlig. Tilgangen gjelder bare diskusjonen: kurset selv
+ * (`findCourseForParticipant`) krever fortsatt tildeling, og moderering krever fortsatt SMO/ADMIN.
  */
 async function loadAccessibleCourse(
   courseId: string,
   access: AccessContext,
-): Promise<{ id: string; discussionsEnabled: boolean }> {
+): Promise<{ id: string; title: string; discussionsEnabled: boolean }> {
   const course = await prisma.course.findUnique({
     where: { id: courseId },
     select: {
       id: true,
+      title: true,
       publishedAt: true,
       archivedAt: true,
       discussionsEnabled: true,
@@ -123,11 +129,11 @@ async function loadAccessibleCourse(
       [{ id: course.id, enrollmentPolicy: course.enrollmentPolicy }],
       new Set(classCourseDue.keys()),
     );
-    if (!visible.has(course.id)) {
+    if (!visible.has(course.id) && !(await listContentOwnerUserIds("COURSE", course.id)).includes(access.userId)) {
       throw new NotFoundError("Course", "course_not_found", "Course not found.");
     }
   }
-  return { id: course.id, discussionsEnabled: course.discussionsEnabled };
+  return { id: course.id, title: course.title, discussionsEnabled: course.discussionsEnabled };
 }
 
 /** Prisma P2003 (brudd på fremmednøkkel) for trådens kobling til elementet: elementet finnes ikke lenger. */
@@ -281,14 +287,21 @@ async function loadThreadInCourse(courseId: string, threadId: string) {
   return thread;
 }
 
+/**
+ * Tråden, og kurset den står i. #1216: den som ikke har kurset i «Mine kurs», får kursets navn herfra (`title` er alle språkene), og om
+ * diskusjonen fortsatt er på.
+ */
 export async function getThread(params: {
   courseId: string;
   threadId: string;
   access: AccessContext;
-}): Promise<DiscussionThreadDetailDto> {
+}): Promise<{ thread: DiscussionThreadDetailDto; course: { id: string; title: string; discussionsEnabled: boolean } }> {
   const course = await loadAccessibleCourse(params.courseId, params.access);
   const thread = await loadThreadInCourse(course.id, params.threadId);
-  return await detailDtoWithSubscription(thread, viewerOf(params.access));
+  return {
+    thread: await detailDtoWithSubscription(thread, viewerOf(params.access)),
+    course,
+  };
 }
 
 export type ThreadPatch = {

@@ -2343,3 +2343,19 @@ eller de er `null`. Er de `null`, er panelet tomt og knappene stengt.
 
 **Ny vei til en valgt sak:** gå gjennom `setSelected…`, og hent detaljene etterpå. Uten hentingen blir knappene stående stengt.
 Test: `e2e/review-shown-case-is-decided-case-1220`, som går gjennom begge køene.
+
+## 46. «Hvem slipper inn i diskusjonen i et kurs?» — lenka i e-posten må virke for alle som får den (#1216, 2.233.0)
+
+| Spørsmål | Hvor | Test |
+|---|---|---|
+| Hvem får e-posten | `findQuestionRecipients` (eiere, ellers administratorer) og `notifyNewReply` (de som følger tråden) i `discussionNotificationService.ts` | `discussion-owner-notifications`, `m2-discussion-owner-access-1216` |
+| Hvem får lese og svare | `loadAccessibleCourse` i `discussionService.ts`: de som ser kurset, SMO/ADMIN og kursets eiere | `m2-discussion-owner-access-1216` |
+| Hvem får moderere | `DISCUSSION_MODERATORS` (§27). Eierskap gir det ikke | samme |
+| Lenka, kurset står i «Mine kurs» | `resolveCourseLink` → tråden åpnes i kurset | `e2e/participant-email-links` |
+| Lenka, kurset står ikke der | `openSharedDiscussion` (`participant.js`): tjeneren avgjør, og diskusjonen vises alene | `e2e/shared-discussion-1216` |
+
+**Når flere skal få e-post om en diskusjon:** de må slippe inn i `loadAccessibleCourse`, ellers viser lenka «du har ikke tilgang».
+**Når noe skal avgjøre tilgang uten innlogging:** i prod står rollene fagansvarlig og administrator bare i innloggingstokenet. Databasen kan ikke
+svare på hvem som har dem.
+**Når siden får en ny visning ved siden av lista og kurset:** `applyCourseFocusState` eier hva som vises. `focusCourse` lukker diskusjonen, og
+`popstate` må kjenne visningen.

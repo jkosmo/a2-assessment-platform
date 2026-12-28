@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { discussionWriteLimiter } from "../middleware/rateLimiting.js";
+import { localizeContentText } from "../i18n/content.js";
+import { requestLocale } from "../i18n/requestLocale.js";
 import {
   createReply,
   createThread,
@@ -104,7 +106,7 @@ discussionsRouter.post("/", discussionWriteLimiter, async (request, response, ne
   }
 });
 
-// GET /api/courses/:courseId/discussions/:threadId  — tråd + svar
+// GET /api/courses/:courseId/discussions/:threadId  — tråd + svar, og kursets navn (#1216)
 discussionsRouter.get("/:threadId", async (request, response, next) => {
   const access = accessFrom(request);
   if (!access) {
@@ -112,12 +114,19 @@ discussionsRouter.get("/:threadId", async (request, response, next) => {
     return;
   }
   try {
-    const thread = await getThread({
+    const { thread, course } = await getThread({
       courseId: (request.params as Record<string, string>).courseId,
       threadId: (request.params as Record<string, string>).threadId,
       access,
     });
-    response.json({ thread });
+    response.json({
+      thread,
+      course: {
+        id: course.id,
+        title: localizeContentText(requestLocale(request), course.title) ?? course.title,
+        discussionsEnabled: course.discussionsEnabled,
+      },
+    });
   } catch (error) {
     next(error);
   }

@@ -118,7 +118,8 @@ Forankret under kurs-stien så autorisasjon kan gjenbruke «har tilgang til publ
 | PATCH | `/api/courses/.../replies/:replyId` | forfatter/SMO | Rediger egen / soft-delete |
 | DELETE | `/api/courses/.../:threadId` / `/replies/:replyId` | forfatter/SMO | Soft-delete |
 
-- **Authz:** les/skriv krever publisert-kurs-tilgang (samme rollesett som `/api/courses`).
+- **Authz:** les/skriv krever publisert-kurs-tilgang (samme rollesett som `/api/courses`). SMO/ADMIN og kursets eiere slipper inn i
+  diskusjonen uten å være tildelt kurset (#1216, 2.233.0).
   Moderering (pin/lock/resolve/slett andres) krever ADMIN/SMO. Skriving blokkeres hvis diskusjon er
   avskrudd på scope, eller tråden er `LOCKED`.
 - **Validering:** zod-skjema; `bodyMarkdown`/`title` lengdegrenser; `kind`/`courseItemId` konsistens
@@ -136,7 +137,7 @@ Forankret under kurs-stien så autorisasjon kan gjenbruke «har tilgang til publ
 
 ## Varsling (MVP, koordineres med #497)
 
-- Nytt **spørsmål** på et kurs → kursets SMO(er) (ACS-epost via `participantNotificationService`).
+- Nytt **spørsmål** på et kurs → kursets eiere, ellers administratorene (2.119.0) (ACS-epost via `participantNotificationService`).
 - Nytt **svar** → alle med `DiscussionSubscription` på tråden (du abonnerer automatisk når du
   oppretter/svarer). Abonnement kan slås av per tråd.
 - Nye notification-typer + locale-keyed templates i `notificationMessages.ts`. Audit via

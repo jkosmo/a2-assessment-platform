@@ -2,6 +2,47 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.233.0 - 2026-12-28
+
+Eieren av et kurs kan åpne og besvare spørsmål fra deltakerne uten å være tildelt kurset (#1216). Ingen migrering.
+
+- **Lenka i e-posten virker for alle som får den.** Har mottakeren ikke kurset i «Mine kurs», viser siden bare diskusjonen, med kursets navn.
+  Før sto det at kurset ikke fantes. Det gjelder eiere, og administratorene som får e-posten når kurset mangler eier. Lenker i e-poster som
+  alt er sendt, virker også.
+- **Eiere uten rollen fagansvarlig** slipper også inn i diskusjonen. Hvem som helst kan legges til som eier og får da e-posten, men tjeneren
+  stengte dem ute. De kan lese og svare, ikke låse, feste eller slette andres innlegg.
+- **Eieren blir ikke deltaker:** ingen tildeling, frist, rad i kursrapporten eller Status, og ikke noe nytt i «Mine kurs».
+- Er tråden borte, eller svarer ikke tjeneren, sier siden det i stedet for at tilgangen mangler. Er diskusjonen slått av i kurset, kan tråden
+  leses, men ikke besvares.
+
+**Kjente mangler:** å svare regnes som å ha påbegynt kurset. Er eieren også i en klasse, får hen derfor ikke e-post om nytt kurs hvis klassen
+får kurset etterpå, og kurset blir stående i «Mine kurs» om klassen arkiveres. Bytter eieren språk med et uferdig svar i feltet, forsvinner
+teksten, som i diskusjonen i et kurs. Åpner eieren en annen tråd fra lista og oppdaterer siden, åpnes tråden fra e-posten igjen.
+Den som følger en tråd og siden har mistet kurset, får fortsatt e-post om nye svar, med en lenke som ikke virker (gjaldt også før). Har en
+deltaker kurset, og diskusjonen er slått av, åpner lenka kurset uten tråden (gjaldt også før).
+Har kurset ingen eier som kan nås, slås administratorene opp i databasen. I prod står rollen bare i innloggingen, så e-posten går trolig til
+ingen (gjaldt også før, sett under arbeidet). En eier helt uten rolle på plattformen kommer ikke inn på siden.
+Gjelder lenka en gammel tråd fra en seksjon eller modul (før 2.20.0), viser «Tilbake til innleggene» kursets tråder.
+
+**Nye tester:** `test/m2-discussion-owner-access-1216.test.ts` (8), `test/e2e/shared-discussion-1216.spec.ts` (13) og
+`test/stage/release-2-233-eier-svarer.spec.ts`. 29 mutasjoner gir alle rød test. Én slapp først gjennom: testen
+leste beskjeden mens den var skjult, og ble ferdig før oppslaget. Nå kreves det at den er synlig, også i `participant-email-links`.
+
+**QA-lesing (Codex): GO** i tredje runde, etter to med NO-GO.
+
+- Runde én fant at e-posten om nye svar også går til den som har mistet kurset. Jeg rettet det med et filter på rollene i databasen.
+- Runde to fant at filteret ikke ser roller som bare står i innloggingen. I prod gjelder det alle fagansvarlige og administratorer: de ville
+  stille mistet e-posten. Filteret er tatt ut, og funnet fra runde én står som kjent mangel. En test holder på dette.
+
+**Rotårsak:** jeg slo ikke opp hvordan rollene settes i prod (`doc/AZURE_ENVIRONMENTS.md`, «Role model») før jeg skrev regelen. Testen min ga
+fagansvarlig en lagret rolle, og var grønn av den grunn.
+
+**Kvalitetskontrollen** bruker nå `gpt-6-sol` (`scripts/ai-qa.ps1`). `gpt-5.6-sol` er ikke lenger tilgjengelig for kontoen.
+
+**Tilbake:** koden til 2.232.0 eller 2.231.0. **Utrulling:** ingen særskilte hensyn.
+
+**Kontroller:** enhet 3704 (og én hoppet over på Windows), DOM 115/115, integrasjon 1776/1776, nettleser 1550/1550.
+
 ## 2.232.0 - 2026-12-28
 
 En avgjørelse går alltid til deltakeren som vises, og avviste påminnelser prøves igjen (#1220). Ingen migrering.

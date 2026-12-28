@@ -66,6 +66,11 @@ describe("#1158 buildParticipantUrl", () => {
       .toBe("/participant?debug=1&courseId=c2&sectionId=s9#x");
   });
 
+  it("#1216: tråden fra e-postlenka følger ikke med, verken til et kurs eller lista", () => {
+    expect(buildParticipantUrl(`${BASE}?courseId=c9&threadId=t1`, { courseId: "c1" })).toBe("/participant?courseId=c1");
+    expect(buildParticipantUrl(`${BASE}?courseId=c9&threadId=t1`)).toBe("/participant");
+  });
+
   it("et element uten kurs skrives ikke", () => {
     expect(buildParticipantUrl(`${BASE}?moduleId=m1`, { courseId: null, item: { type: "MODULE", id: "m1" } })).toBe("/participant");
   });

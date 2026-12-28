@@ -107,13 +107,13 @@ All routes use the `courses` capability: PARTICIPANT, SUBJECT_MATTER_OWNER, ADMI
 
 ## Discussions / Q&A (#495)
 
-Threads hang on the course (course-level board, `courseItemId` absent) or on a specific `CourseItem` (per section/module). Mounted under the course path so access reuses "has access to the published course": read/write require published-course access (OPEN to all, RESTRICTED to enrolled/class-assigned); SMO/ADMIN always. Moderation (pin/lock/delete others') requires SMO/ADMIN; accepting an answer requires the asker or a moderator. Writing is blocked when `discussionsEnabled` is off for the course/item or the thread is `LOCKED`. Posts are **soft-deleted** (never hard-deleted). UGC is single-language plain text, returned as server-sanitised `bodyHtml` rendered with a **strict** allowlist (no iframe/raw HTML/images). All write routes use `discussionWriteLimiter` (30/min).
+Threads hang on the course (course-level board, `courseItemId` absent) or on a specific `CourseItem` (per section/module). Mounted under the course path so access reuses "has access to the published course": read/write require published-course access (OPEN to all, RESTRICTED to enrolled/class-assigned); SMO/ADMIN always, and the course's owners (`ContentOwner`) whatever their role (#1216, 2.233.0). That access covers the discussion only: `GET /api/courses/:courseId` still answers 404 without an assignment. Moderation (pin/lock/delete others') requires SMO/ADMIN; accepting an answer requires the asker or a moderator. Writing is blocked when `discussionsEnabled` is off for the course/item or the thread is `LOCKED`. Posts are **soft-deleted** (never hard-deleted). UGC is single-language plain text, returned as server-sanitised `bodyHtml` rendered with a **strict** allowlist (no iframe/raw HTML/images). All write routes use `discussionWriteLimiter` (30/min).
 
 | Method | Route | Role | Description |
 |---|---|---|---|
 | `GET` | `/api/courses/:courseId/discussions?itemId=` | participant+ | List threads (course-level when `itemId` absent), pinned first then latest activity |
 | `POST` | `/api/courses/:courseId/discussions` | participant+ | Create thread (`kind`, `title`, `bodyMarkdown`, optional `courseItemId`) |
-| `GET` | `/api/courses/:courseId/discussions/:threadId` | participant+ | Thread + flat reply list |
+| `GET` | `/api/courses/:courseId/discussions/:threadId` | participant+ | Thread + flat reply list: `{ thread, course: { id, title, discussionsEnabled } }`, `title` in the request locale (`course` since 2.233.0) |
 | `PATCH` | `/api/courses/:courseId/discussions/:threadId` | author / SMO | Edit own (`title`/`bodyMarkdown`); moderate (`pinned`, `lock`); accept answer (`acceptedReplyId`, asker/SMO) |
 | `DELETE` | `/api/courses/:courseId/discussions/:threadId` | author / SMO | Soft-delete thread. `204` |
 | `POST` | `/api/courses/:courseId/discussions/:threadId/replies` | participant+ | Reply (auto-subscribes the author) |

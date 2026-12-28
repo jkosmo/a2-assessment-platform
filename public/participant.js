@@ -5,7 +5,7 @@ import { renderRolePresetControl as delRenderRolePresetControl } from "/static/r
 import { runWithBusyButton } from "/static/busy-button.js";
 import { pickLocalizedText, resolveInitialLocale } from "/static/i18n-locale.js";
 import { localizeDecisionReason } from "/static/decision-reason.js";
-import { apiErrorStatus, describeApiError } from "/static/api-error.js";
+import { apiErrorCode, apiErrorStatus, describeApiError } from "/static/api-error.js";
 import {
   buildHeadline,
   planRows,
@@ -173,6 +173,9 @@ let courseDetailCache = {};        // courseId -> CourseDetail (resolved under t
 let courseAccordionInitialized = false;
 // #1158: elementet adressen ber om å åpne når kurset er tegnet (lenke, oppfriskning, fram/tilbake). Se openPendingItem.
 let pendingItemOpen = null;
+// #1216: diskusjonen som vises alene, uten kurset (`{ courseId, threadId }`). Se openSharedDiscussion.
+let sharedDiscussion = null;
+let sharedDiscussionRequest = 0;
 // #1158: «Lukk» gikk ett steg tilbake i historikken. Popstate-en som kommer etterpå, er vår egen.
 let awaitingCloseBack = false;
 let latestResult = null;
@@ -4243,6 +4246,8 @@ async function loadParticipantCourses() {
 // renderCourseDetailModules already calls restoreModuleWorkspaceHomeIfInside + reopenInlineAfterRender
 // around that wipe (see doc/FEATURE_SURFACE_MAP.md § 6b), so going through it keeps an open item open.
 function refreshOpenCourseDetailsForLocale() {
+  // #1216: før vakta under, for den som får lenka, har ofte ingen kurs selv.
+  if (sharedDiscussion) openSharedDiscussion(sharedDiscussion.courseId, sharedDiscussion.threadId);
   if (!courseAccordionInitialized) return;
 
   // The accordion HEADER is server-localized too — the course title comes from /api/courses, and
@@ -4288,7 +4293,10 @@ function applyCourseFocusState() {
       item.classList.toggle("is-focused", focused && item.dataset.courseId === focusedCourseId && !item.dataset.courseCopy);
     }
   }
-  setHidden(document.getElementById("courseBackBar"), !focused);
+  // #1216: diskusjonen alene tar plassen til lista, med samme vei tilbake.
+  setHidden(container, sharedDiscussion !== null);
+  setHidden(document.getElementById("sharedDiscussion"), sharedDiscussion === null);
+  setHidden(document.getElementById("courseBackBar"), !focused && sharedDiscussion === null);
   // 2.121.0: «Kopier lenke» når kurset har en delingslenke. Et åpent kurs fjerner meldingen om en lenke
   // som ikke førte noe sted — deltakeren har gått videre.
   const focusedCourse = focused ? participantCourses.find((c) => c.id === focusedCourseId) : null;
@@ -4299,7 +4307,64 @@ function applyCourseFocusState() {
     copyLinkBtn.title = t("courses.link.copy");
   }
   setHidden(copyLinkBtn, !focusedCourse?.slug);
-  if (focused) setHidden(document.getElementById("courseLinkNotice"), true);
+  if (focused || sharedDiscussion) setHidden(document.getElementById("courseLinkNotice"), true);
+}
+
+// ───────────────────────────────────────────────────────────────────────────────
+// #1216: lenka i e-post om en diskusjon, åpnet av en som ikke har kurset i «Mine kurs»: kursets eier, eller en administrator når
+// eieren mangler. Tjeneren avgjør om de får se tråden. Da vises diskusjonen alene, med kursets navn. Kurset selv vises ikke, og
+// ingenting ved oppslaget gjør personen til deltaker. Tråden blir stående i adressen, så en oppfriskning åpner den igjen.
+// ───────────────────────────────────────────────────────────────────────────────
+async function openSharedDiscussion(courseId, threadId) {
+  const request = ++sharedDiscussionRequest;
+  const locale = currentLocale;
+  let found;
+  try {
+    found = await apiFetch(`/api/courses/${encodeURIComponent(courseId)}/discussions/${encodeURIComponent(threadId)}`, headers);
+  } catch (error) {
+    // Vises den alt (språkbytte), blir den stående på det forrige språket.
+    if (request !== sharedDiscussionRequest || sharedDiscussion) return;
+    logApiError(error, { notify: false }); // beskjeden på siden sier det; en toast i tillegg ville sagt det to ganger
+    showCourseLinkNotice(sharedDiscussionErrorKey(error));
+    return;
+  }
+  // Har personen åpnet et kurs eller gått videre i mellomtiden (`closeSharedDiscussion`), skal svaret ikke ta over siden.
+  if (request !== sharedDiscussionRequest) return;
+  // Språket ble byttet mens den første hentingen gikk: navnet på kurset er på det forrige.
+  if (locale !== currentLocale) return openSharedDiscussion(courseId, threadId);
+  sharedDiscussion = { courseId, threadId };
+  document.getElementById("sharedDiscussionTitle").textContent = found.course?.title ?? "";
+  mountDiscussionPanel({
+    container: document.getElementById("sharedDiscussionPanel"),
+    courseId,
+    courseItemId: null,
+    apiFetch,
+    headers,
+    t,
+    escapeHtml: escapeHtmlP,
+    showToast,
+    initialThread: found.thread,
+    writingOff: found.course?.discussionsEnabled === false,
+  });
+  applyCourseFocusState();
+}
+
+/** Bare «ingen tilgang» får beskjeden om tilgang. `thread_not_found` kommer først når tjeneren har sluppet personen inn. */
+function sharedDiscussionErrorKey(error) {
+  if (apiErrorStatus(error) !== 404) return "courses.link.discussionFailed";
+  return apiErrorCode(error) === "thread_not_found" ? "errors.api.thread_not_found" : "courses.link.unavailable";
+}
+
+function closeSharedDiscussion(options = {}) {
+  sharedDiscussionRequest += 1; // et svar som er på vei, skal ikke åpne den igjen
+  if (!sharedDiscussion) return;
+  sharedDiscussion = null;
+  document.getElementById("sharedDiscussionPanel").innerHTML = "";
+  applyCourseFocusState();
+  if (options.pushHistory === false) return;
+  try {
+    window.history.pushState({ participantCourseId: null }, "", buildParticipantUrl(window.location.href));
+  } catch {/* historikk er en bekvemmelighet, ikke en forutsetning */}
 }
 
 // Nettleserens tilbakeknapp skal føre samme sted som tilbake-lenka (#922). Begge retninger legger
@@ -4318,6 +4383,7 @@ function pushCourseFocusHistory(courseId) {
 
 function focusCourse(courseId, options = {}) {
   if (!courseId) return;
+  closeSharedDiscussion({ pushHistory: false }); // #1216: kurset overtar, også for en diskusjon som er på vei
   const changed = focusedCourseId !== courseId;
   // Bytter vi kurs (f.eks. via Back/Forward) må et åpent element i det forrige kurset lukkes først,
   // ellers blir singleton-#moduleWorkspace liggende i et undertre som straks skjules (§ 6b).
@@ -4416,9 +4482,12 @@ function closeInlineItem() {
 }
 
 function showItemLinkNotice(type) {
+  showCourseLinkNotice(type === "SECTION" ? "courses.link.sectionUnavailable" : "courses.link.moduleUnavailable");
+}
+
+function showCourseLinkNotice(key) {
   const notice = document.getElementById("courseLinkNotice");
   if (!notice) return;
-  const key = type === "SECTION" ? "courses.link.sectionUnavailable" : "courses.link.moduleUnavailable";
   notice.setAttribute("data-i18n", key);
   notice.textContent = t(key);
   setHidden(notice, false);
@@ -4457,6 +4526,14 @@ window.addEventListener("popstate", (event) => {
       return;
     }
   }
+  // #1216: tilbake til (eller fram til) en diskusjon uten kurset. Kurset står ikke i lista, så det kan ikke åpnes.
+  if (target && location.threadId && !participantCourses.some((c) => c.id === target)) {
+    pendingItemOpen = null;
+    unfocusCourse({ pushHistory: false });
+    if (!sharedDiscussion) openSharedDiscussion(target, location.threadId);
+    return;
+  }
+  closeSharedDiscussion({ pushHistory: false });
   pendingItemOpen = item ? { courseId: target, ...item } : null;
   if (!target) {
     unfocusCourse({ pushHistory: false });
@@ -4475,7 +4552,10 @@ window.addEventListener("popstate", (event) => {
   openPendingItem(target);
 });
 
-document.getElementById("courseBackBtn")?.addEventListener("click", () => unfocusCourse());
+document.getElementById("courseBackBtn")?.addEventListener("click", () => {
+  if (sharedDiscussion) closeSharedDiscussion();
+  else unfocusCourse();
+});
 
 // 2.102.0: pågående først, så fullførte bak en navngitt grense (#936) — i hele lista, og i hvert tema.
 // 2.152.0 (produkteier 2026-11-11, PLAN_1139 punkt 13): de fullførte står i ETT grønt kort med tette rader og én felles grønn
@@ -4651,7 +4731,10 @@ function resolveCourseLink() {
     ? participantCourses.find((c) => c.slug === slug)
     : participantCourses.find((c) => c.id === linkedCourseId);
   if (!course) {
-    setHidden(document.getElementById("courseLinkNotice"), false);
+    // #1216: lenka i e-post om en diskusjon. Tjeneren vet om mottakeren får åpne tråden uten kurset.
+    const threadId = params.get("threadId");
+    if (linkedCourseId && !slug && threadId) openSharedDiscussion(linkedCourseId, threadId);
+    else showCourseLinkNotice("courses.link.unavailable");
     return;
   }
   if (slug) {

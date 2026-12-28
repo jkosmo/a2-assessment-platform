@@ -398,6 +398,7 @@
       .course-discussion-label { font-weight: 600; flex-shrink: 0; }
       .course-discussion-hint { font-size: 12px; color: var(--color-meta); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .course-discussion-body { margin-top: 8px; }
+      .shared-discussion-title { margin: 0 0 var(--space-1); overflow-wrap: anywhere; }
       /* #975: her sto `.course-discussion-body[hidden] { display: none; }`. Klassen setter ingen
          display, så UA-arkets `[hidden]` holdt hele tiden — lappen skjulte bare at ingen visste
          det. Utfoldingen styres av setHidden() i participant.js. */
@@ -582,6 +583,11 @@
         <!-- Deleikonet (Lucide «share-2», som plattformens ikonbibliotek). Navnet settes fra skriptet
              (aria-label og title), siden oversettelsene her bare fyller tekstinnhold. -->
         <button type="button" id="courseCopyLinkBtn" class="course-copy-link-btn" style="display:none" aria-label="Copy link" title="Copy link"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg></button>
+      </div>
+      <!-- #1216: diskusjonen alene, for den som får lenka i e-post uten å ha kurset i «Mine kurs» (eier, administrator). -->
+      <div id="sharedDiscussion" class="shared-discussion" style="display:none">
+        <h2 id="sharedDiscussionTitle" class="shared-discussion-title"></h2>
+        <div id="sharedDiscussionPanel"></div>
       </div>
       <div id="courseAccordion" class="course-accordion"></div>
     </section>
