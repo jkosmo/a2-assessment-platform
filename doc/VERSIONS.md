@@ -42,6 +42,9 @@ trinnene brukte leseren som viser trinn til deltakeren, og den leter bare innenf
 **Kjørt:** enhet 3752, DOM 143 og kriterietestene i database (6) og nettleser (5) på den endelige koden. Integrasjon 1788 og nettleser 1565 er kjørt før
 rettingene etter QA, som bare endret kontrollen av trinnene og testene.
 
+**Stage:** rullet ut 29.12.2026 kl. 15:09. `test/stage/release-2-236-kriterier-tre-spraak.spec.ts` er grønn (2 av 2) med den ekte språkmodellen, og loggen er
+uten feil. Første kjøring ble avbrutt av at PC-en gikk i dvale. CI er grønn.
+
 **Tilbake:** koden til 2.235.0. Kriterier lagret på tre språk leses riktig av den. **Etter prod:** ny skill-zip må lastes opp av produkteier. En pakke fra
 den gamle zip-en kan fortsatt importeres, men modulene må fylles før de publiseres.
 
