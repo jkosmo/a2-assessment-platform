@@ -46,6 +46,8 @@ kunne lagre skalaen for feil språk.
 
 **Kjørt på den endelige koden:** enhet 3705, DOM 135, nettleser 1561. Integrasjon 1782 er kjørt før siste omskriving; bare klientkode er endret siden.
 
+**Stage:** rullet ut 29.12.2026 kl. 09:39. `test/stage/release-2-235-kriterier-fra-skillet.spec.ts` er grønn (2 av 2), og loggen er uten feil. CI er grønn.
+
 **Tilbake:** koden til 2.234.0. **Utrulling:** ingen særskilte hensyn.
 
 ## 2.234.0 - 2026-12-29
