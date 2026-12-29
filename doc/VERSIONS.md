@@ -30,6 +30,8 @@ nettleserprosessen døde midt i et klikk mens fire suiter og QA-lesingen gikk sa
 Etter rettelsene er enhet, DOM og 170 berørte integrasjonstester kjørt på nytt.
 Stage 2026-12-29 07:27: `release-2-234-driftsvarsler` 2/2 og `release-2-233-eier-svarer` 3/3, ingen feil i loggen.
 
+**Prod 29.12.2026 08:33:** web og worker friske, ingen feil i loggen, høyeste 19 av 35 tilkoblinger.
+
 ## 2.233.0 - 2026-12-28
 
 Eieren av et kurs kan åpne og besvare spørsmål fra deltakerne uten å være tildelt kurset (#1216). Ingen migrering.
