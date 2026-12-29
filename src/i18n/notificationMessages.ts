@@ -33,7 +33,7 @@ const emailReasons: Record<SupportedLocale, Record<EmailReason, string>> = {
     appeal: "You are getting this e-mail because you appealed an assessment on A-2 læringsplattform.",
     classMember: "You are getting this e-mail because you are in a class on A-2 læringsplattform.",
     reminder: "You are getting this e-mail because you have a course with a due date.",
-    discussionQuestion: "You are getting this e-mail because you own the course or are an administrator of the platform.",
+    discussionQuestion: "You are getting this e-mail because you own the course or receive operational alerts from the platform.",
     discussionReply: "You are getting this e-mail because you follow this discussion.",
   },
   nb: {
@@ -41,7 +41,7 @@ const emailReasons: Record<SupportedLocale, Record<EmailReason, string>> = {
     appeal: "Du får denne e-posten fordi du har anket en vurdering på A-2 læringsplattform.",
     classMember: "Du får denne e-posten fordi du er med i en klasse på A-2 læringsplattform.",
     reminder: "Du får denne e-posten fordi du har et kurs med frist.",
-    discussionQuestion: "Du får denne e-posten fordi du eier kurset eller er administrator på plattformen.",
+    discussionQuestion: "Du får denne e-posten fordi du eier kurset eller får driftsvarsler fra plattformen.",
     discussionReply: "Du får denne e-posten fordi du følger denne diskusjonen.",
   },
   nn: {
@@ -49,7 +49,7 @@ const emailReasons: Record<SupportedLocale, Record<EmailReason, string>> = {
     appeal: "Du får denne e-posten fordi du har anka ei vurdering på A-2 læringsplattform.",
     classMember: "Du får denne e-posten fordi du er med i ein klasse på A-2 læringsplattform.",
     reminder: "Du får denne e-posten fordi du har eit kurs med frist.",
-    discussionQuestion: "Du får denne e-posten fordi du eig kurset eller er administrator på plattforma.",
+    discussionQuestion: "Du får denne e-posten fordi du eig kurset eller får driftsvarsel frå plattforma.",
     discussionReply: "Du får denne e-posten fordi du følgjer denne diskusjonen.",
   },
 };

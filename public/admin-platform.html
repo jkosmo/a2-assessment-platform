@@ -102,6 +102,17 @@
           </div>
         </section>
 
+        <!-- #1222: hvem som får e-post når plattformen trenger et menneske -->
+        <section class="card">
+          <h2 data-i18n="adminPlatform.section.operations">Operational alerts</h2>
+          <div class="field-group">
+            <label for="operationsEmails" data-i18n="adminPlatform.field.operationsEmails">E-mail addresses</label>
+            <input id="operationsEmails" type="email" multiple aria-describedby="operationsEmailsHint operationsEmailsNobody" />
+            <p id="operationsEmailsHint" class="field-hint" data-i18n="adminPlatform.field.operationsEmails.hint">They get an e-mail when several assessments have stopped, and when someone asks a question in a course without an owner. Separate addresses with a comma.</p>
+            <p id="operationsEmailsNobody" class="small" style="color:var(--color-error, red); display:none" data-i18n="adminPlatform.field.operationsEmails.nobody">Nobody gets these e-mails now. Enter at least one address.</p>
+          </div>
+        </section>
+
         <!-- DPO section -->
         <section class="card">
           <h2 data-i18n="adminPlatform.section.dpo">Data protection officer</h2>

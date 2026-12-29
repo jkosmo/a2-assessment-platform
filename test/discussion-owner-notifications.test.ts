@@ -53,7 +53,7 @@ async function makeCourse(ownerIds: string[], data: { discussionOwnerNotificatio
   return course.id;
 }
 
-const ids = (recipients: Array<{ id: string }>) => recipients.map((r) => r.id).sort();
+const ids = (recipients: Array<{ id: string | null }>) => recipients.map((r) => r.id).sort();
 
 describe("2.119.0: varsel om nytt spørsmål går til kursets eiere", () => {
   beforeAll(async () => {

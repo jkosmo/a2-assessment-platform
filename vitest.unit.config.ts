@@ -76,6 +76,7 @@ export default defineConfig({
       "test/course-items-accessor-guard.test.js",
       // #962: nekter en tjueførste innebygd rollesjekk.
       "test/role-set-guard.test.js",
+      "test/stored-role-lookup-guard.test.js",
       // #994: nekter en ny fil som laster src/-grafen inne i en testkropp uten oppvarming.
       "test/module-graph-warmup-guard.test.js",
       // #978: nekter at en bundle utleder «bestått» på egen hånd.

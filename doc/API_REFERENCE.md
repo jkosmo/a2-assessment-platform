@@ -1013,8 +1013,8 @@ The narrow layout arrives through import and the authoring API as `layoutVariant
 
 | Method | Route | Role(s) |
 |---|---|---|
-| `GET` | `/api/admin/platform` | ADMINISTRATOR — includes `certificateBackground: boolean` (#580) |
-| `PUT` | `/api/admin/platform` | ADMINISTRATOR |
+| `GET` | `/api/admin/platform` | ADMINISTRATOR — includes `certificateBackground: boolean` (#580), `operationsEmails: string[]` and `operationsRecipientCount` (#1222). A count of 0 means nobody gets the operational alerts. |
+| `PUT` | `/api/admin/platform` | ADMINISTRATOR — all fields optional. `operationsEmails: string[]` sets who gets the operational alerts; `[]` falls back to stored administrators (#1222). |
 | `POST` | `/api/admin/platform/certificate-background` | ADMINISTRATOR — multipart `file` (PNG/JPEG/GIF/WebP, max 15 MB). Sets the platform-wide diploma background (#580). |
 | `DELETE` | `/api/admin/platform/certificate-background` | ADMINISTRATOR — clears the diploma background (#580). |
 | `GET` | `/api/admin/platform/failed-assessments` | ADMINISTRATOR — submissions still STUCK after assessment gave up: a FAILED job, no decision, no active job (#953). Self-clearing — a queued retry or a decision removes the row. |

@@ -2913,3 +2913,12 @@ Planen KI lager for en modul, foreslår et antall flervalgsspørsmål. Forfatter
 - **Planen følger modulen** til neste versjon når lagringen ikke sender en ny.
 
 **Sak:** #1211 · **Dato:** 2026-12-27 · **Status:** valgt under byggingen, innenfor det saken ba om å vurdere
+
+## Mottakerne av driftsvarsler settes som adresser (#1222, 2026-12-29)
+
+E-post til administratorene går til adressene i plattforminnstillingene, ikke til alle som har rollen.
+
+**Hvorfor:** i prod står rollen bare i innloggingen. Å lagre den ville gjøre databasen til enda et sted som gir tilgang, og en rolle som fjernes i Entra,
+ble stående til neste innlogging. Å spørre Entra krever ny tilgang for appen. En adresse kan også være en felles postboks.
+
+**Hvor:** `src/modules/platformConfig/operationsRecipients.ts` · **Status:** valgt under byggingen, etter forslaget i saken

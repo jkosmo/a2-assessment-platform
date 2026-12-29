@@ -2,6 +2,33 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.234.0 - 2026-12-29
+
+E-post til administratorene går til adressene i plattforminnstillingene (#1222). Ingen migrering.
+
+- **Nytt felt «Driftsvarsler»** på siden for plattforminnstillinger: én eller flere e-postadresser. De får e-post når flere vurderinger har
+  stoppet (#953), og når noen stiller et spørsmål i et kurs uten eier som kan nås (2.119.0). Den som selv stiller spørsmålet, får den ikke.
+- **Siden sier fra når ingen får e-postene.** Er feltet tomt, gjelder administratorene som er lagret i databasen, som før.
+- **Hvorfor:** i prod står administratorrollen bare i innloggingen. Oppslaget i databasen finner derfor trolig ingen der. Det er lest i koden og
+  `doc/AZURE_ENVIRONMENTS.md`, ikke målt: varselet er ikke utløst i prod de siste 30 dagene.
+
+⚠️ **Etter utrulling til prod:** legg inn adressene. Til det er gjort, er det som før.
+
+**Kjente mangler:** har varselet om stoppede vurderinger gått uten mottaker, kommer neste først etter et døgn, også om adressene legges inn
+imens. En adresse blir stående når personen slutter.
+
+**Nye tester:** `test/m2-operations-recipients-1222.test.ts` (6), `test/e2e/admin-operations-emails-1222.spec.ts` (3) og
+`test/stored-role-lookup-guard.test.js`, som stopper nye oppslag på lagrede roller. 18 mutasjoner gir alle rød test.
+
+**Tilbake:** koden til 2.233.0. **Utrulling:** ingen særskilte hensyn; ingen nye innstillinger i Azure.
+
+**QA-lesing (Codex): GO** i første runde. To små funn er rettet: grensen på ti adresser uten egen beskjed er fjernet, og foten i e-posten sier nå
+«eller får driftsvarsler fra plattformen».
+
+**Kontroller:** enhet 3705 (og én hoppet over på Windows), DOM 115/115, integrasjon 1783/1783, nettleser 1552 av 1553. Den siste stoppet fordi
+nettleserprosessen døde midt i et klikk mens fire suiter og QA-lesingen gikk samtidig; fila er kjørt åtte ganger etterpå, 144/144.
+Etter rettelsene er enhet, DOM og 170 berørte integrasjonstester kjørt på nytt.
+
 ## 2.233.0 - 2026-12-28
 
 Eieren av et kurs kan åpne og besvare spørsmål fra deltakerne uten å være tildelt kurset (#1216). Ingen migrering.

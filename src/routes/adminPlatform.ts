@@ -7,6 +7,7 @@ import {
   upsertConsentConfig,
 } from "../modules/platformConfig/consentConfigService.js";
 import { platformConfigRepository } from "../modules/platformConfig/platformConfigRepository.js";
+import { findOperationsRecipients, getOperationsEmails, setOperationsEmails } from "../modules/platformConfig/operationsRecipients.js";
 import {
   setCertificateBackground,
   clearCertificateBackground,
@@ -52,16 +53,21 @@ const uploadBackground: RequestHandler = (request, response, next) => {
 adminPlatformRouter.get("/", async (_request, response, next) => {
   try {
     const keys = ["platform.name", "dpo.name", "dpo.email", "consent.body.en-GB", "consent.body.nb", "consent.body.nn"];
-    const [config, consentVersion, certificateBackground] = await Promise.all([
+    const [config, consentVersion, certificateBackground, operationsEmails, operationsRecipients] = await Promise.all([
       platformConfigRepository.getMany(keys),
       getActiveConsentVersion(),
       hasCertificateBackground(),
+      getOperationsEmails(),
+      findOperationsRecipients(),
     ]);
 
     response.json({
       platformName: config["platform.name"] ?? "",
       dpoName: config["dpo.name"] ?? "",
       dpoEmail: config["dpo.email"] ?? "",
+      operationsEmails,
+      // #1222: null betyr at ingen får driftsvarslene. Siden sier fra.
+      operationsRecipientCount: operationsRecipients.length,
       certificateBackground,
       consentVersion,
       consentBody: {
@@ -126,6 +132,7 @@ adminPlatformRouter.put("/", async (request, response, next) => {
     platformName: z.string().optional(),
     dpoName: z.string().optional(),
     dpoEmail: z.string().email().or(z.literal("")).optional(),
+    operationsEmails: z.array(z.string().trim().email()).optional(),
     consentBody: z
       .object({
         "en-GB": z.string().optional(),
@@ -142,7 +149,7 @@ adminPlatformRouter.put("/", async (request, response, next) => {
     return;
   }
 
-  const { platformName, dpoName, dpoEmail, consentBody, bumpVersion } = parsed.data;
+  const { platformName, dpoName, dpoEmail, operationsEmails, consentBody, bumpVersion } = parsed.data;
 
   try {
     await upsertConsentConfig(
@@ -156,6 +163,8 @@ adminPlatformRouter.put("/", async (request, response, next) => {
       },
       userId ?? "system",
     );
+
+    if (operationsEmails !== undefined) await setOperationsEmails(operationsEmails, userId ?? "system");
 
     let newConsentVersion: string | undefined;
     if (bumpVersion) {

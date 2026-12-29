@@ -6,7 +6,7 @@ const getMany = vi.fn();
 const setConfig = vi.fn();
 const sendViaAcs = vi.fn();
 const logOperationalEvent = vi.fn();
-const roleAssignmentFindMany = vi.fn();
+const findOperationsRecipients = vi.fn();
 
 vi.mock("../../src/modules/assessment/assessmentJobRepository.js", () => ({
   assessmentJobRepository: { countStuckFailedAssessments },
@@ -20,9 +20,8 @@ vi.mock("../../src/modules/certification/participantNotificationService.js", () 
 
 vi.mock("../../src/observability/operationalLog.js", () => ({ logOperationalEvent }));
 
-vi.mock("../../src/db/prisma.js", () => ({
-  prisma: { roleAssignment: { findMany: roleAssignmentFindMany } },
-}));
+// #1222: hvem mottakerne er, måles mot databasen i test/m2-operations-recipients-1222.test.ts.
+vi.mock("../../src/modules/platformConfig/operationsRecipients.js", () => ({ findOperationsRecipients }));
 
 let notificationChannel = "acs_email";
 vi.mock("../../src/config/env.js", () => ({
@@ -49,9 +48,9 @@ describe("#953 — varsel når feilede vurderinger hoper seg opp", () => {
     setConfig.mockReset().mockResolvedValue(undefined);
     sendViaAcs.mockReset().mockResolvedValue({ delivered: true });
     logOperationalEvent.mockReset();
-    roleAssignmentFindMany.mockReset().mockResolvedValue([
-      { user: { email: "admin1@company.com", name: "Admin One" } },
-      { user: { email: "admin2@company.com", name: "Admin Two" } },
+    findOperationsRecipients.mockReset().mockResolvedValue([
+      { id: "u1", email: "admin1@company.com", name: "Admin One", preferredLocale: null },
+      { id: null, email: "admin2@company.com", name: null, preferredLocale: null },
     ]);
   });
 
@@ -118,7 +117,7 @@ describe("#953 — varsel når feilede vurderinger hoper seg opp", () => {
   // varselet er laget for.
   it("logger opphopningen også når det ikke finnes noen administrator å varsle", async () => {
     countStuckFailedAssessments.mockResolvedValue(5);
-    roleAssignmentFindMany.mockResolvedValue([]);
+    findOperationsRecipients.mockResolvedValue([]);
     const { alertOnFailedAssessmentBacklog } = await import("../../src/modules/assessment/failedAssessmentAlert.js");
 
     await alertOnFailedAssessmentBacklog(NOW);
@@ -135,7 +134,7 @@ describe("#953 — varsel når feilede vurderinger hoper seg opp", () => {
   // worker-runde (poll 4 s) og flommer driftsloggen i nøyaktig den situasjonen den finnes for.
   it("setter karenstiden også når ingen kunne varsles", async () => {
     countStuckFailedAssessments.mockResolvedValue(5);
-    roleAssignmentFindMany.mockResolvedValue([]);
+    findOperationsRecipients.mockResolvedValue([]);
     const { alertOnFailedAssessmentBacklog } = await import("../../src/modules/assessment/failedAssessmentAlert.js");
 
     await alertOnFailedAssessmentBacklog(NOW);

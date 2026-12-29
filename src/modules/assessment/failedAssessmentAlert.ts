@@ -1,6 +1,6 @@
 import { env } from "../../config/env.js";
-import { prisma } from "../../db/prisma.js";
 import { assessmentJobRepository } from "./assessmentJobRepository.js";
+import { findOperationsRecipients } from "../platformConfig/operationsRecipients.js";
 import { platformConfigRepository } from "../platformConfig/platformConfigRepository.js";
 import { sendViaAcs } from "../certification/participantNotificationService.js";
 import { logOperationalEvent } from "../../observability/operationalLog.js";
@@ -37,10 +37,10 @@ export async function alertOnFailedAssessmentBacklog(now: Date = new Date()): Pr
     return;
   }
 
-  const administrators = await findActiveAdministrators(now);
+  const administrators = await findOperationsRecipients(now);
 
   // ⚠️ Loggraden skrives UANSETT om det finnes mottakere. Uten den ville en plattform uten
-  // administrator-tildelinger vært helt stille i nettopp den situasjonen varselet finnes for.
+  // mottakere (#1222) vært helt stille i nettopp den situasjonen varselet finnes for.
   logOperationalEvent(
     operationalEvents.assessment.failedBacklogAlert,
     {
@@ -86,7 +86,7 @@ export async function alertOnFailedAssessmentBacklog(now: Date = new Date()): Pr
       if (channel === "acs_email") {
         await sendViaAcs({
           recipientEmail: admin.email,
-          recipientName: admin.name,
+          recipientName: admin.name ?? undefined,
           subject,
           body,
           logPayload: { channel, alert: "assessment_failed_backlog", failedCount },
@@ -105,29 +105,4 @@ export async function alertOnFailedAssessmentBacklog(now: Date = new Date()): Pr
   }
 
   await platformConfigRepository.set(LAST_ALERT_KEY, now.toISOString(), "system");
-}
-
-/**
- * Aktive administratorer, med gyldig rolletildeling akkurat nå.
- *
- * ⚠️ `validTo: null` betyr «løper fortsatt» — en tildeling uten sluttdato er ikke utløpt. Skrevet
- * som en OR framfor et enkelt `gt`, fordi `validTo: { gt: now }` alene ville utelatt nettopp de
- * permanente tildelingene, altså de fleste.
- */
-async function findActiveAdministrators(now: Date): Promise<Array<{ email: string; name: string }>> {
-  const assignments = await prisma.roleAssignment.findMany({
-    where: {
-      appRole: "ADMINISTRATOR",
-      validFrom: { lte: now },
-      OR: [{ validTo: null }, { validTo: { gt: now } }],
-      user: { activeStatus: true, isAnonymized: false },
-    },
-    select: { user: { select: { email: true, name: true } } },
-  });
-
-  const byEmail = new Map<string, { email: string; name: string }>();
-  for (const row of assignments) {
-    byEmail.set(row.user.email, { email: row.user.email, name: row.user.name });
-  }
-  return [...byEmail.values()];
 }

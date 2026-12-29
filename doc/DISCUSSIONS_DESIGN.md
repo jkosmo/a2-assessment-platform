@@ -137,7 +137,7 @@ Forankret under kurs-stien så autorisasjon kan gjenbruke «har tilgang til publ
 
 ## Varsling (MVP, koordineres med #497)
 
-- Nytt **spørsmål** på et kurs → kursets eiere, ellers administratorene (2.119.0) (ACS-epost via `participantNotificationService`).
+- Nytt **spørsmål** på et kurs → kursets eiere, ellers mottakerne av driftsvarsler (2.119.0, #1222) (ACS-epost via `participantNotificationService`).
 - Nytt **svar** → alle med `DiscussionSubscription` på tråden (du abonnerer automatisk når du
   oppretter/svarer). Abonnement kan slås av per tråd.
 - Nye notification-typer + locale-keyed templates i `notificationMessages.ts`. Audit via

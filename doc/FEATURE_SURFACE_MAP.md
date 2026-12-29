@@ -2348,7 +2348,7 @@ Test: `e2e/review-shown-case-is-decided-case-1220`, som går gjennom begge køen
 
 | Spørsmål | Hvor | Test |
 |---|---|---|
-| Hvem får e-posten | `findQuestionRecipients` (eiere, ellers administratorer) og `notifyNewReply` (de som følger tråden) i `discussionNotificationService.ts` | `discussion-owner-notifications`, `m2-discussion-owner-access-1216` |
+| Hvem får e-posten | `findQuestionRecipients` (eiere, ellers mottakerne i §47) og `notifyNewReply` (de som følger tråden) i `discussionNotificationService.ts` | `discussion-owner-notifications`, `m2-discussion-owner-access-1216` |
 | Hvem får lese og svare | `loadAccessibleCourse` i `discussionService.ts`: de som ser kurset, SMO/ADMIN og kursets eiere | `m2-discussion-owner-access-1216` |
 | Hvem får moderere | `DISCUSSION_MODERATORS` (§27). Eierskap gir det ikke | samme |
 | Lenka, kurset står i «Mine kurs» | `resolveCourseLink` → tråden åpnes i kurset | `e2e/participant-email-links` |
@@ -2359,3 +2359,17 @@ Test: `e2e/review-shown-case-is-decided-case-1220`, som går gjennom begge køen
 svare på hvem som har dem.
 **Når siden får en ny visning ved siden av lista og kurset:** `applyCourseFocusState` eier hva som vises. `focusCourse` lukker diskusjonen, og
 `popstate` må kjenne visningen.
+
+## 47. «Hvem får beskjed når plattformen trenger et menneske?» (#1222, 2.234.0)
+
+`findOperationsRecipients` (`src/modules/platformConfig/operationsRecipients.ts`) svarer for alle: adressene fra plattforminnstillingene,
+ellers de lagrede administratorene.
+
+| Varsel | Hvor | Test |
+|---|---|---|
+| Flere vurderinger har stoppet (#953), fra workeren | `failedAssessmentAlert.ts` | `unit/failed-assessment-alert` |
+| Spørsmål i et kurs uten eier som kan nås | `findQuestionRecipients` i `discussionNotificationService.ts` | `m2-operations-recipients-1222` |
+| Feltet, og beskjeden når ingen får e-postene | `admin-platform.js`, `GET/PUT /api/admin/platform` | `e2e/admin-operations-emails-1222` |
+
+**Nytt varsel til administratorene:** bruk funksjonen. Et eget oppslag på rollen finner ingen i prod, og `stored-role-lookup-guard` stopper det.
+Teksten under feltet sier hva mottakerne får, og må følge med.

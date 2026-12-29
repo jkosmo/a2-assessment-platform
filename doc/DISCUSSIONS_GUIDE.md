@@ -57,7 +57,7 @@ Som SMO/admin ser du modererings­knapper inne i hver tråd:
 
 ### Varsler
 - Nytt **spørsmål** varsler kursets eiere, når «Send e-post til kursets eiere …» er på i kurset. Har kurset ingen eier som kan nås, går
-  e-posten til administratorene.
+  e-posten til adressene under «Driftsvarsler» i plattforminnstillingene (2.234.0).
 - Nytt **svar** varsler trådens abonnenter (de som har postet i tråden).
 
 Varsling er bevisst minimal i denne versjonen; finkornet preferanse-/sammendrags­styring kommer

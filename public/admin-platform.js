@@ -30,6 +30,8 @@ const settingsContent = document.getElementById("settingsContent");
 const platformNameInput = document.getElementById("platformName");
 const dpoNameInput = document.getElementById("dpoName");
 const dpoEmailInput = document.getElementById("dpoEmail");
+const operationsEmailsInput = document.getElementById("operationsEmails");
+const operationsEmailsNobody = document.getElementById("operationsEmailsNobody");
 const consentBodyNb = document.getElementById("consentBodyNb");
 const consentBodyNn = document.getElementById("consentBodyNn");
 const consentBodyEnGb = document.getElementById("consentBodyEnGb");
@@ -159,6 +161,8 @@ async function loadSettings() {
     platformNameInput.value = data.platformName ?? "";
     dpoNameInput.value = data.dpoName ?? "";
     dpoEmailInput.value = data.dpoEmail ?? "";
+    operationsEmailsInput.value = (data.operationsEmails ?? []).join(", ");
+    operationsEmailsNobody.style.display = data.operationsRecipientCount === 0 ? "" : "none";
     consentBodyNb.value = data.consentBody?.nb ?? "";
     consentBodyNn.value = data.consentBody?.nn ?? "";
     consentBodyEnGb.value = data.consentBody?.["en-GB"] ?? "";
@@ -272,6 +276,12 @@ async function sendWeeklyEmailToMe() {
 weeklyEmailSendToMe?.addEventListener("click", sendWeeklyEmailToMe);
 
 async function saveSettings() {
+  if (!operationsEmailsInput.checkValidity()) {
+    saveFeedback.textContent = t("adminPlatform.field.operationsEmails.invalid");
+    saveFeedback.style.cssText = "color:var(--color-error,red);display:inline";
+    operationsEmailsInput.focus();
+    return;
+  }
   saveBtn.disabled = true;
   saveFeedback.style.display = "none";
   saveBtn.textContent = t("adminPlatform.saving");
@@ -284,6 +294,7 @@ async function saveSettings() {
         platformName: platformNameInput.value.trim(),
         dpoName: dpoNameInput.value.trim(),
         dpoEmail: dpoEmailInput.value.trim(),
+        operationsEmails: operationsEmailsInput.value.split(",").map((email) => email.trim()).filter(Boolean),
         consentBody: {
           nb: consentBodyNb.value,
           nn: consentBodyNn.value,

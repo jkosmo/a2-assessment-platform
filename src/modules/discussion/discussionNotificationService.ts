@@ -1,5 +1,4 @@
 import { prisma } from "../../db/prisma.js";
-import { AppRole } from "../../db/prismaRuntime.js";
 import { localizeContentText } from "../../i18n/content.js";
 import {
   getDiscussionQuestionNotificationMessage,
@@ -9,6 +8,7 @@ import { sendDiscussionNotification } from "../certification/participantNotifica
 import { recordAuditEvent } from "../../services/auditService.js";
 import { auditActions, auditEntityTypes } from "../../observability/auditEvents.js";
 import { recipientLocale } from "../../i18n/recipientLocale.js";
+import { findOperationsRecipients, type OperationsRecipient } from "../platformConfig/operationsRecipients.js";
 import { isReachableParticipant } from "../user/participantReach.js";
 
 /**
@@ -28,8 +28,8 @@ const recipientSelect = { id: true, email: true, name: true, preferredLocale: tr
  * eierne ikke har slått det av på kurset.
  *
  * Har kurset ingen eier som kan nås (alle har sluttet, eller kurset ble laget av systemet), går varselet
- * til administratorene — ellers blir spørsmålet liggende uten at noen vet om det. Er spørsmålsstilleren
- * selv eneste eier, er det ingen å varsle, og da skal det heller ikke gå til administratorene.
+ * til mottakerne av driftsvarsler (#1222) — ellers blir spørsmålet liggende uten at noen vet om det. Er spørsmålsstilleren
+ * selv eneste eier, er det ingen å varsle, og da skal det heller ikke gå til dem.
  */
 export async function findQuestionRecipients(courseId: string, authorId: string, now = new Date()) {
   const course = await prisma.course.findUnique({ where: { id: courseId }, select: { title: true, discussionOwnerNotifications: true } });
@@ -39,22 +39,9 @@ export async function findQuestionRecipients(courseId: string, authorId: string,
     where: { contentType: "COURSE", contentId: courseId },
     select: { user: { select: recipientSelect } },
   });
-  let reachable = ownerRows.map((row) => row.user).filter((user) => isReachableParticipant(user));
+  let reachable: OperationsRecipient[] = ownerRows.map((row) => row.user).filter((user) => isReachableParticipant(user));
   if (reachable.length === 0) {
-    reachable = await prisma.user.findMany({
-      where: {
-        activeStatus: true,
-        isAnonymized: false,
-        roleAssignments: {
-          some: {
-            appRole: AppRole.ADMINISTRATOR,
-            validFrom: { lte: now },
-            OR: [{ validTo: null }, { validTo: { gte: now } }],
-          },
-        },
-      },
-      select: recipientSelect,
-    });
+    reachable = await findOperationsRecipients(now);
   }
   return { course, recipients: reachable.filter((user) => user.id !== authorId) };
 }
