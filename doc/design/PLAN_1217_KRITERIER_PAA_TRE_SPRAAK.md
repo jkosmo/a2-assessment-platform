@@ -1,6 +1,6 @@
 # Plan for #1217: vurderingskriteriene på alle tre språk
 
-Status: forslag 29.12.2026, lest av Codex samme dag. Ikke godtatt, ikke bygget.
+Status: godtatt av produkteier 29.12.2026, med lenken til modulen fra kursets publiseringsvindu. Steg 1 er bygget i 2.235.0, steg 2 i 2.236.0.
 
 ## Anbefaling
 

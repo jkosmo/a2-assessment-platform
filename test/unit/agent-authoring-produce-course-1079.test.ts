@@ -585,6 +585,9 @@ describe("produce-course — hver kontroll stopper leveransen (#1079)", () => {
     }, "copied answers", `"sec-arbeidsgang" line`],
     // #1122: et kriterium med én linje for hele skalaen.
     ["et vurderingskriterium uten beskrevne trinn (#1122)", (p) => void (objekt(p, "mod-referat").payload.activeVersion.rubric = { criteria: { struktur: "0–4: Referatet har god struktur." }, scalingRule: { practical_weight: 100, max_total: 4 } }), "criteria", "«struktur» has one line for 0–4"],
+    // #1217: et kriterium på ett språk — plattformen publiserer ikke modulen.
+    ["et vurderingskriterium på ett språk (#1217)", (p) => void (objekt(p, "mod-referat").payload.activeVersion.rubric = { criteria: { struktur: "0–4: 0 = mangler; 2 = delvis; 4 = full" }, scalingRule: { practical_weight: 100, max_total: 4 } }), "languages", "mod-referat.activeVersion.rubric.criteria.struktur · nn+en-GB"],
+    ["et vurderingskriterium som mistet et trinn på engelsk (#1217)", (p) => void (objekt(p, "mod-referat").payload.activeVersion.rubric = { criteria: { struktur: { nb: "0–4: 0 = mangler; 2 = delvis; 4 = full", nn: "0–4: 0 = manglar; 2 = delvis; 4 = full", "en-GB": "0–4: 0 = missing; 4 = complete" } }, scalingRule: { practical_weight: 100, max_total: 4 } }), "languages", "another scale or other steps than in nb"],
     // #1128: alt-tekst som bare er en tittel — også når det bare gjelder ett språk.
     ["en alt-tekst som bare er en tittel, på nynorsk (#1128)", (p) => { const b = objekt(p, "sec-kilder").payload.bodyMarkdown; b.nn = b.nn.replace(/!\[[^\]]*\]\(asset:img-innstillinger\)/, "![Innstillingar](asset:img-innstillinger)"); }, "alt text", `"sec-kilder" (nn): «Innstillingar» is a title`],
     // #1129: rester fra forfatterarbeidet.

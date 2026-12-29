@@ -315,6 +315,7 @@ function moduleImportGate(payload: ModuleExportPayload) {
       // #1211: planen er alt en JSON-streng i pakken. Pakket inn én gang til kunne porten ikke lese den.
       assessmentBlueprint: payload.activeVersion.assessmentBlueprint ?? null,
       assessmentMode: payload.activeVersion.assessmentMode ?? "FREETEXT_PLUS_MCQ",
+      rubricCriteria: payload.activeVersion.rubric ? JSON.stringify(payload.activeVersion.rubric.criteria) : null,
     },
     mcqQuestions: (payload.activeVersion.mcqSet?.questions ?? []).map((question) => ({
       stem: serializeRequired(question.stem),

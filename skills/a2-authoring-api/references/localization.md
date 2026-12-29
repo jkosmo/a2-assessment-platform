@@ -21,15 +21,26 @@ you leave untranslated, a person must later have translated on the platform, one
 | the course | `title`, `description` |
 | a section | `title`, `bodyMarkdown` |
 | a module | `title`, `description`, `taskText`, `assessorExpectedContent`, `modelAnswer`, `candidateTaskConstraints`, the labels and placeholders of `submissionSchema.fields[]`, `promptTemplate.systemPrompt` and `userPromptTemplate` |
+| the assessment criteria | every criterion in `rubric.criteria` (below) |
 | a multiple-choice set | `title`, and per question `stem`, every entry in `options`, `correctAnswer` (or every entry in `correctAnswers`), `rationale` |
 | a figure | every label (below) |
 
 Each of these is written as `{ "nb": "…", "nn": "…", "en-GB": "…" }`. A plain string is only for
 a value that is the same in every language — a product name, a number.
 
-**Not translated by the format:** `rubric.criteria` and `rubric.scalingRule` are plain data with
-one value each. Write them in the course's primary language, and tell the author that the
-criteria exist in one language.
+**The assessment criteria** are written the same way. The learner reads them, and the assessor (an AI)
+reads them in the language of the answer. The platform refuses to publish a module whose criteria lack
+a language. The scale and every step are the same in all three, only the words change:
+
+```json
+"kontroll": {
+  "nb": "0–2: 0 = ingen kontroll; 1 = sier at resultatet må sjekkes; 2 = sier hvordan det kontrolleres mot kildene",
+  "nn": "0–2: 0 = ingen kontroll; 1 = seier at resultatet må sjekkast; 2 = seier korleis det blir kontrollert mot kjeldene",
+  "en-GB": "0–2: 0 = no check; 1 = says the result must be checked; 2 = says how it is checked against the sources"
+}
+```
+
+`rubric.scalingRule` is numbers and has no languages.
 
 ## What a translation must keep
 
@@ -40,6 +51,8 @@ criteria exist in one language.
   In a select-all-that-apply question the same holds for every entry in `correctAnswers`: the same
   options, in the same positions, in every language.
 - **The number and order of options**, questions and criteria.
+- **A criterion's scale and steps:** the same `0–4`, the same step numbers, and text at every step. A step that is lost or
+  moved gives the same answer different points in two languages.
 - **Every formula, code, identifier, file name and address**, unchanged.
 - **The markdown:** the same headings, lists, tables, boxes and `![…](asset:…)` references in
   every language. Alt texts are translated; the `asset:` reference is not.
@@ -76,6 +89,7 @@ before the picture says what it shows ([section-content.md](section-content.md#p
 - a field that lacks one of the three languages;
 - a text that is identical in all three — copied, not translated. Short words, names and numbers
   that are rightly the same ("GDPR", "72") are not counted;
+- an assessment criterion with another scale or other steps in some language, or a step without text;
 - a right answer that sits in a different position, or matches no option, in some language — also
   the `- [x]` in a «sjekk deg selv» frame;
 - a «steg», «skriv», «repetisjon» or «par» frame with another number of steps, checklist points, cards

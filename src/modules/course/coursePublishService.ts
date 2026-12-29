@@ -158,6 +158,7 @@ const TRANSLATION_FIELD_LABELS: Record<string, string> = {
   assessorExpectedContent: "fasit",
   modelAnswer: "eksempelsvar",
   candidateTaskConstraints: "rammer for kandidaten",
+  rubricCriteria: "vurderingskriteriene",
   // #916: the section gate's second field. A section's body IS the section.
   bodyMarkdown: "innhold",
 };
@@ -201,6 +202,7 @@ async function evaluateModule(moduleId: string, reader: PublishReader, locale?: 
           assessmentBlueprint: true,
           assessmentMode: true,
           mcqSetVersionId: true,
+          rubricVersion: { select: { criteriaJson: true } },
         },
       },
     },
@@ -284,6 +286,7 @@ async function evaluateModule(moduleId: string, reader: PublishReader, locale?: 
       modelAnswer: latest.modelAnswer,
       assessmentBlueprint: latest.assessmentBlueprint,
       assessmentMode: latest.assessmentMode,
+      rubricCriteria: latest.rubricVersion?.criteriaJson ?? null,
     },
     mcqQuestions,
   });

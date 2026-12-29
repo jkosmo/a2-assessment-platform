@@ -74,7 +74,7 @@ test("A: en ren fritekstmodul med plan stopper ikke kurset, og planen overlever 
     assessmentMode: "FREETEXT_ONLY",
     taskText: L("Forklare planen med egne ord."),
     assessorExpectedContent: L("Et svar som forklarer planen."),
-    rubric: { criteria: { klarhet: { label: "Klarhet", maxScore: 5, weight: 1, candidateVisible: true } }, scalingRule: { max_total: 5 } },
+    rubric: { criteria: { klarhet: { label: { "en-GB": "Clarity", nb: "Klarhet", nn: "Klarleik" }, maxScore: 5, weight: 1, candidateVisible: true } }, scalingRule: { max_total: 5 } },
     promptTemplate: { systemPrompt: "Vurder.", userPromptTemplate: "Vurder: {{answer}}" },
   };
   const forste = await api("POST", `/modules/${laget.modul}/versions`, { ...versjon, assessmentBlueprint: PLAN });

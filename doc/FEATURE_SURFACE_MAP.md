@@ -835,6 +835,10 @@ the same PR — the participant sees the same module regardless of which door it
 `StoredVersionForGate`. A free-text module is not measured against the plan's question count, and an MCQ module is stopped only when it
 has no questions. Guard: `test/m2-blueprint-publish-doors-1211.test.ts`.
 
+**#1217 (2.236.0): the assessment criteria go through every door.** `rubricCriteria` is required in `StoredVersionForGate`, read from the rubric
+the published version points at. One issue for all criteria (`field: "rubricCriteria"`). Guard: `test/m2-criteria-three-languages-1217.test.ts`.
+How the criteria are stored and translated: §48.
+
 The shared check is `validateTranslationCompleteness` + `validateMcqTranslationCompleteness` /
 `missingLocalesFor` in `src/modules/adminContent/contentValidationService.ts`. It reads the
 **stored** value (serialized), never a flattened one — flattening picks the first non-empty locale
@@ -2388,3 +2392,16 @@ objekt (`{ label, description, maxScore, … }`, fra plattformen).
 
 **Ny leser i klienten:** gå gjennom `normalizeCriteria`, aldri rett på `criteria[id].description`. **Ny lagring:** det som ikke er endret, sendes som
 det er lagret.
+
+### Kriteriene på alle språkene (#1217, 2.236.0)
+
+| Vei | Hvor | Regel |
+|---|---|---|
+| Publiseringen (modul, kurs, import) | `criteriaMissingLocales` i `criteriaTranslation.ts`, kalt av `modulePublishGate.ts` | Synlige kriterier må ha tekst på alle tre språk |
+| Lagring av en modul og av Innstillinger | `translateChangedCriteria` i `admin-content-criteria-translation.js` | Endret tekst oversettes til språkene forfatteren ikke endret. Feiler det, står språket tomt |
+| «Fyll inn det som mangler» | `fillCriteriaGaps`, samme fil | Bare hullene, også i skjulte kriterier |
+| Kriterier KI lager på tjeneren | `localizeGeneratedCriteria` i `adminContentCommands.ts` | Lagres på alle språkene |
+| Skillet | `checkLocalization` i `localization-check.mjs`, kjørt av `produce-course.mjs` | Pakken må ha alle språkene, med samme skala og trinn |
+
+**En oversettelse godtas bare med samme skala og samme trinn som kilden** (`sameSteps` i `rubric-check.mjs`, delt av plattformen og skillet).
+KI-vurdereren leser begge deler fra teksten på deltakerens språk.

@@ -13,6 +13,7 @@ import { moduleRevisionFromBundle } from "./module-revision.js";
 import { apiFetch } from "/static/api-client.js";
 import { showToast } from "/static/toast.js";
 import { criteriaMaxTotal, localizeValueForLocale } from "/static/admin-content-preview.js";
+import { translateChangedCriteria } from "/static/admin-content-criteria-translation.js";
 import {
   buildCriteriaEditorHtml,
   buildEditorStateFromCriteriaRecord,
@@ -28,7 +29,7 @@ import { isArchivedRejection } from "/static/api-error.js";
  */
 export function createSettingsTab(ctx) {
   const {
-    t, tf, logProgress, buildCriteriaRecordFromEditorState, announceStatus, applyTabState, dropBlankLocales, logResolveSlot, apiErrorText, loadModule, settingsSelectedMode, getHeaders, switchToTab, certificationLevelValue, localizeValue, wireCriteriaEditor, parsePercentInRange, refreshModuleHeaderState, applyFieldStateValue, fieldStateValue, buildDefaultSubmissionSchema, regenerateCriteriaFromTask,
+    t, tf, logProgress, noteCriteriaNotTranslated, buildCriteriaRecordFromEditorState, announceStatus, applyTabState, dropBlankLocales, logResolveSlot, apiErrorText, loadModule, settingsSelectedMode, getHeaders, switchToTab, certificationLevelValue, localizeValue, wireCriteriaEditor, parsePercentInRange, refreshModuleHeaderState, applyFieldStateValue, fieldStateValue, buildDefaultSubmissionSchema, regenerateCriteriaFromTask,
   } = ctx;
 
   // ---------------------------------------------------------------------------
@@ -1481,6 +1482,28 @@ export function createSettingsTab(ctx) {
       return;
     }
 
+    const slot = logProgress("shell.settings.saving");
+    slot.abortBtn.remove();
+    // #1177 skive 3: det fanen lastet (409 `module_changed` når noen har lagret siden). Leses før oversettingen, som tar noen sekunder.
+    const revision = ctx.bundle?.module?.id === moduleId ? moduleRevisionFromBundle(ctx.bundle) : {};
+    // #1217: nye og endrede kriterier oversettes med lagringen. Panelet er låst imens: det forfatteren skrev, ville ellers gått tapt når
+    // modulen lastes på nytt.
+    let criteriaToSave = criteriaRecord;
+    let criteriaFailedLocales = [];
+    if (criteriaRecord && !isMcqOnly) {
+      const panel = document.getElementById("settingsSummary");
+      if (panel) panel.inert = true;
+      ctx.formPage?.setBusy(true);
+      try {
+        ({ criteria: criteriaToSave, failedLocales: criteriaFailedLocales } = await translateChangedCriteria(
+          criteriaRecord, cfg.rubricVersion?.criteria, { editLocale: ctx.contentLocale, getHeaders },
+        ));
+      } finally {
+        if (panel) panel.inert = false;
+        ctx.formPage?.setBusy(false);
+      }
+    }
+
     const body = {
       ...moduleFields,
       assessmentMode: mode,
@@ -1501,7 +1524,7 @@ export function createSettingsTab(ctx) {
         ...(criteriaRecord || weightChanged
           ? {
               rubric: (() => {
-                const criteria = criteriaRecord ?? cfg.rubricVersion?.criteria ?? null;
+                const criteria = criteriaToSave ?? cfg.rubricVersion?.criteria ?? null;
                 return {
                   criteria,
                   scalingRule: {
@@ -1527,16 +1550,13 @@ export function createSettingsTab(ctx) {
         : (version?.submissionSchema ? { submissionSchema: version.submissionSchema } : {})),
     };
 
-    const slot = logProgress("shell.settings.saving");
-    slot.abortBtn.remove();
     const versionBefore = version?.id ?? null;
     try {
       await apiFetch(`/api/admin/content/modules/${encodeURIComponent(moduleId)}/versions`, getHeaders, {
         method: "POST",
         // A lost response must not turn one Lagre into two versions on retry.
         headers: { "Idempotency-Key": `settings-${moduleId}-${Date.now()}` },
-        // #1177 skive 3: det fanen lastet (409 `module_changed` når noen har lagret siden).
-        body: JSON.stringify({ ...(ctx.bundle?.module?.id === moduleId ? moduleRevisionFromBundle(ctx.bundle) : {}), ...body }),
+        body: JSON.stringify({ ...revision, ...body }),
       });
       await loadModule(moduleId);
       // The criteria the author typed are now the stored ones, so the panel state is discarded and
@@ -1579,6 +1599,7 @@ export function createSettingsTab(ctx) {
       }
       logResolveSlot(slot, () => `<strong>${escapeHtml(t("shell.settings.saved"))}</strong>`);
       showToast(t("shell.settings.saved"), "success");
+      noteCriteriaNotTranslated(criteriaFailedLocales);
     } catch (error) {
       // The composed save is all-or-nothing, so the module is untouched. Årsaken er som regel
       // handlingsbar, så den skal med — men #972: den skal komme fra klientens egen kodetabell, ikke

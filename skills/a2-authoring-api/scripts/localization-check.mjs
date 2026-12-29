@@ -11,15 +11,14 @@
 // answer key (MCQ correct answer) is unchanged across languages. It also verifies that
 // formulas / code / identifiers / filenames / URLs are preserved across every locale.
 //
-// IMPORTANT (documented, do not change the API contract): A2's schema localizes only SOME
-// fields. rubric.criteria and rubric.scalingRule are z.record(z.unknown()) — NOT localized
-// datatypes — so criteria text is not enforced per-locale by the platform. See
-// references/localization.md. This checker covers exactly the schema-localized student-facing
-// fields; it does not invent localization the contract does not have.
+// #1217: the assessment criteria (rubric.criteria) are covered too. The import accepts any shape there, but the
+// platform refuses to publish a module whose visible criteria lack a language, and the assessor reads the scale and
+// the steps from the text in the language of the answer. See references/localization.md.
 //
 // Node stdlib only, pure, repo-testable (test/unit/agent-authoring-localization.test.ts).
 
 import { compareFrames, frameSignature, readFrames } from "./frame-structure.mjs";
+import { sameSteps } from "./rubric-check.mjs";
 
 export const LANGUAGES = Object.freeze(["nb", "nn", "en-GB"]);
 const NORWEGIAN = new Set(["nb", "nn"]);
@@ -75,6 +74,7 @@ export function extractPreservedTokens(text) {
 export function collectLocalizedFields(pkg) {
   const prose = [];
   const mcqQuestions = [];
+  const criteria = [];
   const push = (path, value) => {
     // #1095: `null` is an absent optional field, as the platform exports one that was never set
     // (an MCQ-only module has `taskText: null`) — not a field that is missing its languages.
@@ -101,6 +101,11 @@ export function collectLocalizedFields(pkg) {
       push(`${ref}.activeVersion.promptTemplate.systemPrompt`, av.promptTemplate?.systemPrompt);
       push(`${ref}.activeVersion.promptTemplate.userPromptTemplate`, av.promptTemplate?.userPromptTemplate);
       push(`${ref}.activeVersion.mcqSet.title`, av.mcqSet?.title);
+      for (const [name, criterion] of Object.entries(av.rubric?.criteria ?? {})) {
+        for (const [field, value] of criterionFields(criterion)) {
+          criteria.push({ path: `${ref}.activeVersion.rubric.criteria.${name}${field}`, value });
+        }
+      }
       for (const [i, field] of (av.submissionSchema?.fields ?? []).entries()) {
         push(`${ref}.activeVersion.submissionSchema.fields[${i}].label`, field.label);
         push(`${ref}.activeVersion.submissionSchema.fields[${i}].placeholder`, field.placeholder);
@@ -119,7 +124,16 @@ export function collectLocalizedFields(pkg) {
       }
     }
   }
-  return { prose, mcqQuestions };
+  return { prose, mcqQuestions, criteria };
+}
+
+// #1217: the texts of one criterion: the criterion itself (a text, or one per language), or the `label` and `description` of an object.
+// A criterion hidden from the learner is not gated by the platform, and one with only a weight has no text.
+function criterionFields(criterion) {
+  const isObject = criterion && typeof criterion === "object" && !Object.keys(criterion).every((key) => LANGUAGES.includes(key));
+  if (isObject && criterion.candidateVisible === false) return [];
+  const fields = isObject ? [[".label", criterion.label], [".description", criterion.description]] : [["", criterion]];
+  return fields.filter(([, value]) => presentLocales(value).length > 0);
 }
 
 // For a localized field, in each language, verify the preserved tokens found in the PRIMARY
@@ -418,7 +432,7 @@ export function partlyTranslatedLabels(reference, translated) {
 }
 
 export function checkLocalization(pkg, { languages = LANGUAGES, primary = "nb", blindCopyBlocks = true } = {}) {
-  const { prose, mcqQuestions } = collectLocalizedFields(pkg);
+  const { prose, mcqQuestions, criteria } = collectLocalizedFields(pkg);
   const labelDrift = [];
   for (const field of prose) {
     for (const lang of languages) {
@@ -443,6 +457,15 @@ export function checkLocalization(pkg, { languages = LANGUAGES, primary = "nb", 
   };
 
   for (const field of prose) checkField(field.path, field.value);
+
+  // #1217: a plain string is ONE language here, as on the platform, whatever its words are.
+  const criterionStepChanges = [];
+  for (const { path, value } of criteria) {
+    const texts = typeof value === "string" ? { [primary]: value } : value;
+    checkField(path, texts);
+    const changed = languages.filter((lang) => lang !== primary && nonEmpty(texts[primary]) && nonEmpty(texts[lang]) && !sameSteps(texts[primary], texts[lang]));
+    if (changed.length > 0) criterionStepChanges.push({ path, detail: `another scale or other steps than in ${primary}, or a step without text, in: ${changed.join(", ")}` });
+  }
 
   // #1074–#1078, #1109: rammene skal ha samme form på alle språk — samme fasit i hver «sjekk deg selv»,
   // like mange steg, sjekkpunkter og kort, like mange rammer av hver type. Lest av den delte tabellen i
@@ -528,6 +551,7 @@ export function checkLocalization(pkg, { languages = LANGUAGES, primary = "nb", 
   if (optionCountMismatches.length > 0) reasons.push(`${optionCountMismatches.length} option-count mismatch(es)`);
   if (answerKeyChanges.length > 0) reasons.push(`${answerKeyChanges.length} answer-key change(s) across languages`);
   if (blockShapeChanges.length > 0) reasons.push(`${blockShapeChanges.length} step, checklist or flashcard frame(s) with another shape in a translation (or a cards or think-first frame missing or added)`);
+  if (criterionStepChanges.length > 0) reasons.push(`${criterionStepChanges.length} assessment criteria with another scale or other steps in a translation`);
   if (tokenDrift.length > 0) reasons.push(`${tokenDrift.length} formula/URL/identifier(s) lost in a translation`);
   if (labelDrift.length > 0) reasons.push(`${labelDrift.length} [LABEL](s) translated in some places and left in the primary language in others`);
   if (blindCopyBlocks && blindCopies.length > 0) reasons.push(`${blindCopies.length} field(s) are a blind copy of the primary language`);
@@ -540,6 +564,7 @@ export function checkLocalization(pkg, { languages = LANGUAGES, primary = "nb", 
     blindCopies,
     answerKeyChanges,
     blockShapeChanges,
+    criterionStepChanges,
     optionCountMismatches,
     tokenDrift,
     labelDrift,

@@ -15,6 +15,7 @@ import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
 import { publishModuleVersionWithThresholds } from "../src/modules/adminContent/index.js";
 import { refillModuleVersionText } from "../src/modules/content/moduleVersionTextRefill.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 const RUN = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
 const admin = { "x-user-id": "admin-1", "x-user-email": "admin@company.com", "x-user-name": "Platform Admin" };
@@ -26,7 +27,7 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-const rubric = { criteria: { relevance: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } };
+const rubric = { criteria: { relevance: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } };
 const promptTemplate = { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [] };
 const mcqSet = { title: L("MCQ"), questions: [{ stem: L("1+1?"), options: [L("2"), L("3")], correctAnswer: L("2"), rationale: L("Matte") }] };
 
@@ -380,7 +381,7 @@ describe("#1177 skive 3: «bare tekst» ser det vurderingen leser (gjennomgangen
   it("ny tittel OG endrede spørsmål, kriterier, eksempelsvar eller regler: ikke bare tekst", async () => {
     const cases: Array<[string, Record<string, unknown>]> = [
       ["spørsmål", { mcqSet: { title: L("MCQ"), questions: [{ stem: L("2+2?"), options: [L("4"), L("5")], correctAnswer: L("4"), rationale: L("Matte") }] } }],
-      ["kriterier", { rubric: { criteria: { relevance: "0-5" }, scalingRule: { practical_weight: 70, max_total: 20 } } }],
+      ["kriterier", { rubric: { criteria: { relevance: criterionInAllLanguages("0-5") }, scalingRule: { practical_weight: 70, max_total: 20 } } }],
       ["eksempelsvar", { modelAnswer: L("Et sterkt svar.") }],
       ["regler", { assessmentPolicy: { passRules: { totalMin: 15 } } }],
     ];

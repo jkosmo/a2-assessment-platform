@@ -13,6 +13,7 @@ import { showToast } from "/static/toast.js";
 import { apiErrorCode, apiErrorCodeText, apiErrorStatus } from "/static/api-error.js";
 import { localizeValueForLocale } from "/static/admin-content-preview.js";
 import { carryMcqAnswerKey, strictLocaleValue } from "/static/admin-content-localized-copy.js";
+import { fillCriteriaGaps } from "/static/admin-content-criteria-translation.js";
 
 /**
  * @param {object} ctx  skallets tilstand som get/set-egenskaper og skallets funksjoner som referanser.
@@ -169,6 +170,9 @@ export function createPublishFlow(ctx) {
     const gatedTextFields = TRANSLATION_GATE_FIELDS.filter((field) =>
       issues.some((issue) => issue.field === field),
     );
+    // #1217: kriteriene fylles for seg. Hvert av dem har sin egen kilde, så de er ikke med i valget av kildespråk under.
+    const needsCriteriaFill = issues.some((issue) => issue.field === "rubricCriteria");
+    const textIssues = issues.filter((issue) => issue.field !== "rubricCriteria");
     const needsMcqSource = issues.some((issue) => String(issue.field ?? "").startsWith("mcq."));
     // #974: menyspråket sto som andre kandidat her. Regelen (se `contentLocale`) er at menyen aldri
     // styrer innhold — kildeteksten til en oversettelse er innhold.
@@ -202,12 +206,16 @@ export function createPublishFlow(ctx) {
       return;
     }
 
-    const missingLocales = [...new Set(issues.flatMap((issue) => issue.missingLocales))]
+    const missingLocales = [...new Set(textIssues.flatMap((issue) => issue.missingLocales))]
       .filter((locale) => locale !== sourceLocale);
-    if (missingLocales.length === 0) return;
+    if (missingLocales.length === 0 && !needsCriteriaFill) return;
 
     const slot = logProgress("shell.publish.translationGate.progress");
     slot.abortBtn.remove();
+
+    const criteriaFill = needsCriteriaFill
+      ? fillCriteriaGaps(ctx.sessionDraft?.criteria ?? ctx.bundle?.selectedConfiguration?.rubricVersion?.criteria, { sourceOrder: preferredOrder, getHeaders })
+      : null;
 
     // Start from the stored values as locale maps, so untouched locales survive the save.
     const merged = {};
@@ -402,6 +410,11 @@ export function createPublishFlow(ctx) {
         }, currentMcq[index]);
       });
     }
+    if (criteriaFill) {
+      const filled = await criteriaFill;
+      patch.criteria = filled.criteria;
+      failedLocales.push(...filled.failedLocales);
+    }
     commitSessionDraftPatch(patch);
 
     if (failedLocales.length > 0) {
@@ -410,12 +423,12 @@ export function createPublishFlow(ctx) {
       ]);
       // Save what did succeed — the author should not lose the translations that worked — but do
       // not retry publish, since it would only hit the same gate.
-      await saveDraftBundleInBackground();
+      await saveDraftBundleInBackground({ criteriaTranslated: needsCriteriaFill });
       return;
     }
 
     logResolveSlot(slot, () => escapeHtml(t("shell.revision.translateReady")));
-    await saveDraftBundleInBackground({ afterSave: publishLatestDraftInBackground });
+    await saveDraftBundleInBackground({ afterSave: publishLatestDraftInBackground, criteriaTranslated: needsCriteriaFill });
   }
 
   // Publiseringen lyktes, uansett hvilket endepunkt den gikk gjennom.

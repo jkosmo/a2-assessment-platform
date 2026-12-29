@@ -270,7 +270,7 @@ describe("#934 5a-2: versjonsnummeret settes der modulen settes live", () => {
 });
 
 describe("#934 5a-2: modulimporten", () => {
-  const rubric = { criteria: { clarity: { label: "Clarity", maxScore: 5, weight: 1, candidateVisible: true } }, scalingRule: { max_total: 5 } };
+  const rubric = { criteria: { clarity: { label: { "en-GB": "Clarity", nb: "Klarhet", nn: "Klarleik" }, maxScore: 5, weight: 1, candidateVisible: true } }, scalingRule: { max_total: 5 } };
   const promptTemplate = { systemPrompt: "You assess.", userPromptTemplate: "Assess: {{answer}}" };
   const mcqSet = { title: T("Set"), questions: [{ stem: T("Q?"), options: [T("A"), T("B")], correctAnswer: T("A"), rationale: T("Because.") }] };
 

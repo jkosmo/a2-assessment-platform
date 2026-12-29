@@ -5,6 +5,7 @@ import { prisma } from "../src/db/prisma.js";
 import { deleteModule, purgeUnpublishedModule } from "../src/modules/adminContent/adminContentCommands.js";
 import { withRevision } from "./support/courseRevision.js";
 import { archiveCourseConfirmed } from "./support/courseArchive.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 // #1152 skive 4a-1 (doc/design/PLAN_1148_ARKIVERING_OG_SLETTING.md, «Etappe 4», og doc/DECISIONS.md, «Hva som holder et arkivert
 // kurs igjen fra sletting»): SLETTING SOM VIRKER.
@@ -65,7 +66,7 @@ async function apiModule(name: string) {
   const module = await ok(post(`${C}/modules`, { title: L(tag(name)), description: L("Beskrivelse"), certificationLevel: "basic" }), "modul");
   const moduleId = module.module.id as string;
   const base = M(moduleId);
-  const rubric = await ok(post(`${base}/rubric-versions`, { criteria: { relevance: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } }), "kriterier");
+  const rubric = await ok(post(`${base}/rubric-versions`, { criteria: { relevance: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } }), "kriterier");
   const prompt = await ok(post(`${base}/prompt-template-versions`, { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [] }), "ledetekst");
   const mcq = await ok(post(`${base}/mcq-set-versions`, { title: L("MCQ"), questions: [{ stem: L("1+1?"), options: [L("2"), L("3")], correctAnswer: L("2"), rationale: L("M") }] }), "flervalg");
   const version = await ok(post(`${base}/module-versions`, {

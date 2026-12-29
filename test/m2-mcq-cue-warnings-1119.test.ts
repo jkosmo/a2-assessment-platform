@@ -3,6 +3,7 @@
 import request from "supertest";
 import { beforeAll, describe, expect, it } from "vitest";
 import { app } from "../src/app.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 const admin = { "x-user-id": "admin-1", "x-user-email": "admin@company.com", "x-user-name": "Platform Admin" };
 const tre = (nb: string) => ({ nb, nn: nb, "en-GB": nb });
@@ -32,7 +33,7 @@ async function post(path: string, body: object) {
 async function publisertModul(tittel: string) {
   const modul = await post("/api/admin/content/modules", { title: tre(tittel), description: tre("Beskrivelse"), certificationLevel: "basic" });
   const moduleId = modul.module.id as string;
-  const rubric = await post(`/api/admin/content/modules/${moduleId}/rubric-versions`, { criteria: { relevance: "0-4", quality: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } });
+  const rubric = await post(`/api/admin/content/modules/${moduleId}/rubric-versions`, { criteria: { relevance: criterionInAllLanguages(), quality: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } });
   const prompt = await post(`/api/admin/content/modules/${moduleId}/prompt-template-versions`, { systemPrompt: tre("Sys"), userPromptTemplate: tre("Eval"), examples: [{ note: "fixture" }] });
   const mcq = await post(`/api/admin/content/modules/${moduleId}/mcq-set-versions`, { title: tre("MCQ"), questions: rene });
   const versjon = await post(`/api/admin/content/modules/${moduleId}/module-versions`, {

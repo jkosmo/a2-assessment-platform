@@ -298,6 +298,7 @@ export async function mockCommonApis(page: Page, {
     // cannot serve.
     lastSectionLocalizationBody: null as any,
     lastMcqLocalizationBody: null as any,
+    criteriaLocalizationBodies: [] as any[],
     lastCourseLocalizationBodies: [] as any[],
     lastTitlePatchBody: null as any,
     // #905: tests need to see exactly which locales a save actually sent.
@@ -580,6 +581,28 @@ export async function mockCommonApis(page: Page, {
         status: "done",
         fileName: job.fileName,
         extractedText: job.extractedText,
+      }),
+    });
+  });
+
+  // #1217: kriteriene oversettes ved lagring og fra «Fyll inn det som mangler». Hvert kall føres, så en test kan se hva som ble sendt.
+  await page.route("**/api/admin/content/generate/rubric/localize", async (route: Route) => {
+    const body = route.request().postDataJSON() as {
+      criteria: Array<{ id: string; label?: string; description?: string }>;
+      sourceLocale: string;
+      targetLocale: string;
+    };
+    state.criteriaLocalizationBodies.push(body);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        criteria: body.criteria.map((c) => ({
+          id: c.id,
+          ...(c.label ? { label: `${c.label} [${body.targetLocale}]` } : {}),
+          ...(c.description ? { description: `${c.description} [${body.targetLocale}]` } : {}),
+        })),
+        rejected: [],
       }),
     });
   });

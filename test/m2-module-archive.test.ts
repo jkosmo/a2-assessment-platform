@@ -1,6 +1,7 @@
 import request from "supertest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 const adminHeaders = {
   "x-user-id": "admin-1",
@@ -94,7 +95,7 @@ describe("Module archive and restore (#258)", () => {
       .post(`/api/admin/content/modules/${moduleId}/rubric-versions`)
       .set(adminHeaders)
       .send({
-        criteria: { task_comprehension: "0-4" },
+        criteria: { task_comprehension: criterionInAllLanguages() },
         scalingRule: { practical_weight: 70, max_total: 4 },
         active: true,
       });

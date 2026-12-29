@@ -24,7 +24,9 @@ import type { DeleteCheck } from "../content/deleteCheck.js";
 import { prisma } from "../../db/prisma.js";
 import { addContentOwner, deleteContentOwnersOf } from "../content/contentOwnershipService.js";
 import {
+  GENERATION_LOCALES,
   generateModuleRubric,
+  localizeRubricCriteria,
   type AssessmentBlueprint,
   type CertificationLevel,
   type GenerationLocale,
@@ -758,6 +760,7 @@ const GENERIC_RUBRIC_SCALING_RULE: Record<string, unknown> = {
 // Avansert produce identical storage shapes (#447). Was previously shell-only.
 function moduleRubricToStoragePayload(
   generated: ModuleRubric,
+  texts: Map<string, LocalizedCriterionTexts>,
   blueprintHash: string | null = null,
 ): {
   criteria: Record<string, unknown>;
@@ -769,8 +772,8 @@ function moduleRubricToStoragePayload(
     criteria.map((c) => [
       String(c.id ?? "criterion"),
       {
-        label: c.label ?? "",
-        description: c.description ?? "",
+        label: texts.get(String(c.id ?? "criterion"))?.label ?? "",
+        description: texts.get(String(c.id ?? "criterion"))?.description ?? "",
         maxScore: Number(c.maxScore) || 0,
         weight: Number(((Number(c.maxScore) || 0) / totalMax).toFixed(2)),
         candidateVisible: Boolean(c.candidateVisible),
@@ -789,6 +792,39 @@ function moduleRubricToStoragePayload(
       ...(blueprintHash ? { generated_from_blueprint_hash: blueprintHash } : {}),
     },
   };
+}
+
+type LocalizedCriterionTexts = { label: Record<string, string>; description: Record<string, string> };
+
+/**
+ * #1217: de genererte kriteriene på alle språkene. Før ble de lagret uten å si hvilket språk de er skrevet på, og lest som bokmål.
+ * Feiler oversettingen til et språk, står språket tomt. Da stopper publiseringen, og «Fyll inn det som mangler» prøver på nytt.
+ */
+async function localizeGeneratedCriteria(generated: ModuleRubric, sourceLocale: GenerationLocale): Promise<Map<string, LocalizedCriterionTexts>> {
+  const source = (generated.criteria ?? []).map((c) => ({
+    id: String(c.id ?? "criterion"),
+    ...(c.label?.trim() ? { label: c.label } : {}),
+    ...(c.description?.trim() ? { description: c.description } : {}),
+  }));
+  const texts = new Map<string, LocalizedCriterionTexts>(source.map((c) => [c.id, {
+    label: c.label ? { [sourceLocale]: c.label } : {},
+    description: c.description ? { [sourceLocale]: c.description } : {},
+  }]));
+  const translatable = source.filter((c) => c.label || c.description);
+  if (translatable.length === 0) return texts;
+  await Promise.all(GENERATION_LOCALES.filter((locale) => locale !== sourceLocale).map(async (targetLocale) => {
+    try {
+      const { criteria } = await localizeRubricCriteria({ criteria: translatable, sourceLocale, targetLocale });
+      for (const c of criteria) {
+        const text = texts.get(c.id);
+        if (text && c.label) text.label[targetLocale] = c.label;
+        if (text && c.description) text.description[targetLocale] = c.description;
+      }
+    } catch (err) {
+      console.warn(`[#1217] Criteria were not translated to ${targetLocale}. ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }));
+  return texts;
 }
 
 export type EnsureRubricVersionInput = {
@@ -866,7 +902,7 @@ export async function ensureRubricVersion(
 
   const blueprintHash = hashBlueprint(input.blueprint);
   const payload = generated
-    ? moduleRubricToStoragePayload(generated, blueprintHash)
+    ? moduleRubricToStoragePayload(generated, await localizeGeneratedCriteria(generated, input.locale), blueprintHash)
     : {
       criteria: GENERIC_RUBRIC_CRITERIA,
       scalingRule: blueprintHash

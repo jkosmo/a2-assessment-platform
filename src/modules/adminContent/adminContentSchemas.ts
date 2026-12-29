@@ -632,6 +632,24 @@ export const generatedMcqQuestionBodySchema = z.object({
   rationale: z.string().trim().min(1).optional(),
 });
 
+// #1217: poeng, vekt og synlighet tas ikke imot, så en oversettelse kan ikke endre dem.
+export const rubricLocalizationBodySchema = z.object({
+  criteria: z
+    .array(
+      z
+        .object({
+          id: z.string().trim().min(1),
+          label: z.string().trim().min(1).optional(),
+          description: z.string().trim().min(1).optional(),
+        })
+        .refine((c) => c.label || c.description, "A criterion needs a label or a description."),
+    )
+    .min(1)
+    .max(40),
+  sourceLocale: generationLocaleSchema,
+  targetLocale: generationLocaleSchema,
+});
+
 export const mcqLocalizationBodySchema = z.object({
   questions: z.array(generatedMcqQuestionBodySchema).min(1),
   sourceLocale: generationLocaleSchema,

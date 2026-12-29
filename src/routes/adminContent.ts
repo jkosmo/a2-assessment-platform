@@ -52,6 +52,7 @@ import {
   benchmarkExampleVersionBodySchema,
   blueprintGenerationBodySchema,
   rubricGenerationBodySchema,
+  rubricLocalizationBodySchema,
   moduleDraftGenerationBodySchema,
   moduleDraftLocalizationBodySchema,
   moduleDraftRevisionBodySchema,
@@ -83,6 +84,7 @@ import {
   generateModuleDraft,
   generateModuleRubric,
   localizeModuleDraft,
+  localizeRubricCriteria,
   localizeMcqQuestions,
   generateMcqQuestions,
   normalizeAssessmentBlueprint,
@@ -1101,6 +1103,7 @@ async function evaluateModuleVersionGate(moduleId: string, moduleVersionId: stri
   const mcqSetVersion = bundle.versions.mcqSetVersions.find(
     (v) => v.id === moduleVersionData.mcqSetVersionId,
   );
+  const rubricVersion = bundle.versions.rubricVersions.find((v) => v.id === moduleVersionData.rubricVersionId);
   // #896 S4 / #955 / #956: ÉN gate, felles med kaskaden og importen (`evaluateModulePublishGate`).
   // Denne døra har DEKODEDE verdier fra bundelen (LocalizedText-objekter, `options` ikke
   // `optionsJson`), så de serialiseres tilbake til lagringsformatet gaten leser. Å sende de dekodede
@@ -1121,6 +1124,7 @@ async function evaluateModuleVersionGate(moduleId: string, moduleVersionId: stri
       modelAnswer: serialize(moduleVersionData.modelAnswer),
       assessmentBlueprint: moduleVersionData.assessmentBlueprint,
       assessmentMode: moduleVersionData.assessmentMode,
+      rubricCriteria: rubricVersion ? JSON.stringify(rubricVersion.criteria) : null,
     },
     mcqQuestions: (mcqSetVersion?.questions ?? []).map((question) => ({
       stem: serialize(question.stem),
@@ -1743,6 +1747,23 @@ adminContentRouter.post("/generate/mcq/revise", generateLimiter, async (request,
       optionCount: data.optionCount ?? Math.max(...data.questions.map((question) => question.options.length)),
     });
     response.json({ questions: result.questions });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Unknown error";
+    response.status(500).json({ error: "generation_failed", message });
+  }
+});
+
+// #1217: navn og beskrivelse av kriteriene, fra ett språk til ett annet. Et kriterium med endret skala eller trinn er ikke med i svaret,
+// men står i `rejected`; klienten regner språket som ikke oversatt.
+adminContentRouter.post("/generate/rubric/localize", generateLimiter, async (request, response) => {
+  const { data, error } = parseRequest(rubricLocalizationBodySchema, request.body);
+  if (error) {
+    response.status(400).json({ error: "validation_error", issues: error });
+    return;
+  }
+
+  try {
+    response.json(await localizeRubricCriteria(data));
   } catch (err) {
     const message = err instanceof Error ? err.message : "Unknown error";
     response.status(500).json({ error: "generation_failed", message });

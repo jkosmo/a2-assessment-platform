@@ -6,6 +6,7 @@ import { publishModuleVersion } from "../src/modules/adminContent/adminContentCo
 import { publishModuleVersioned } from "../src/modules/course/versionedPublishService.js";
 import { withRevision } from "./support/courseRevision.js";
 import { archiveCourseConfirmed } from "./support/courseArchive.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 // #1151 (doc/design/CONTENT_LIFECYCLE.md, G5 og G4): ARKIVERT ER URØRLIG, og SLETT KREVER ARKIVERT.
 //
@@ -64,7 +65,7 @@ async function apiModule(name: string) {
   const module = await ok(post(`${C}/modules`, { title: L(tag(name)), description: L("Beskrivelse"), certificationLevel: "basic" }), "modul");
   const moduleId = module.module.id as string;
   const base = `${C}/modules/${moduleId}`;
-  const rubric = await ok(post(`${base}/rubric-versions`, { criteria: { relevance: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } }), "rubrikk");
+  const rubric = await ok(post(`${base}/rubric-versions`, { criteria: { relevance: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } }), "rubrikk");
   const prompt = await ok(post(`${base}/prompt-template-versions`, { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [] }), "ledetekst");
   const mcq = await ok(post(`${base}/mcq-set-versions`, { title: L("MCQ"), questions: [{ stem: L("1+1?"), options: [L("2"), L("3")], correctAnswer: L("2"), rationale: L("M") }] }), "flervalg");
   const version = await ok(post(`${base}/module-versions`, {
@@ -201,7 +202,7 @@ const rows: Row[] = [
       return post(M(id, "/module-versions"), { taskText: L("Oppgave"), assessorExpectedContent: L("Fasit"), rubricVersionId: parts.rubricVersionId, promptTemplateVersionId: parts.promptTemplateVersionId, mcqSetVersionId: parts.mcqSetVersionId });
     },
   },
-  { name: "modul: kriterier", kind: "MODULE", code: "module_archived", call: (id) => post(M(id, "/rubric-versions"), { criteria: { relevance: "0-4" }, scalingRule: { max_total: 20 } }) },
+  { name: "modul: kriterier", kind: "MODULE", code: "module_archived", call: (id) => post(M(id, "/rubric-versions"), { criteria: { relevance: criterionInAllLanguages() }, scalingRule: { max_total: 20 } }) },
   { name: "modul: ledetekst", kind: "MODULE", code: "module_archived", call: (id) => post(M(id, "/prompt-template-versions"), { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [] }) },
   { name: "modul: flervalgssett", kind: "MODULE", code: "module_archived", call: (id) => post(M(id, "/mcq-set-versions"), { title: L("MCQ"), questions: [{ stem: L("2+2?"), options: [L("4"), L("5")], correctAnswer: L("4") }] }) },
   {

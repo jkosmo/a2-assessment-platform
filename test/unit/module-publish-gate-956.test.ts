@@ -41,7 +41,7 @@ describe("#956 — flattenStoredLocalized er den ene normaliseringen", () => {
 describe("#956 — evaluateModulePublishGate", () => {
   const komplett = {
     module: { title: nb3("Modul"), description: nb3("Beskrivelse"), archivedAt: null },
-    version: { taskText: nb3(langTekst), candidateTaskConstraints: null, assessorExpectedContent: nb3(langTekst), assessmentBlueprint: blueprint(4), assessmentMode: "FREETEXT_PLUS_MCQ" as const },
+    version: { taskText: nb3(langTekst), candidateTaskConstraints: null, assessorExpectedContent: nb3(langTekst), assessmentBlueprint: blueprint(4), assessmentMode: "FREETEXT_PLUS_MCQ" as const, rubricCriteria: null },
     mcqQuestions: [q(1), q(2), q(3), q(4)],
   };
 
@@ -97,7 +97,7 @@ describe("#956 — evaluateModulePublishGate", () => {
   it("fraværende valgfrie felt er ikke uoversatte", () => {
     const r = evaluateModulePublishGate({
       module: { title: nb3("MCQ-modul"), description: null, archivedAt: null },
-      version: { taskText: null, candidateTaskConstraints: null, assessorExpectedContent: null, assessmentBlueprint: blueprint(4), assessmentMode: "MCQ_ONLY" },
+      version: { taskText: null, candidateTaskConstraints: null, assessorExpectedContent: null, assessmentBlueprint: blueprint(4), assessmentMode: "MCQ_ONLY", rubricCriteria: null },
       mcqQuestions: [q(1), q(2), q(3), q(4)],
     });
     expect(r.valid, JSON.stringify(r.issues)).toBe(true);

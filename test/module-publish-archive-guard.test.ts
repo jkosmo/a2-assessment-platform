@@ -51,7 +51,7 @@ describe("#955 — en arkivert modul kan ikke publiseres", () => {
     const rubrikk = await request(app)
       .post(`/api/admin/content/modules/${moduleId}/rubric-versions`)
       .set(adminHeaders)
-      .send({ criteria: { klarhet: { label: "Klarhet", maxScore: 4 } }, scalingRule: { passTerskel: 0.6 } });
+      .send({ criteria: { klarhet: { label: { "en-GB": "Clarity", nb: "Klarhet", nn: "Klarleik" }, maxScore: 4 } }, scalingRule: { passTerskel: 0.6 } });
     expect(rubrikk.status).toBe(201);
 
     const mal = await request(app)

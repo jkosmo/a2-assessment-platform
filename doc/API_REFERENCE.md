@@ -585,6 +585,7 @@ untranslated one:
 | `taskText` | The scenario the participant answers (absent for `MCQ_ONLY`) |
 | `assessorExpectedContent` | Feeds assessment; surfaces in feedback |
 | `candidateTaskConstraints` | Shown to the participant with the task |
+| `rubricCriteria` | #1217 (2.236.0): the assessment criteria the participant sees. **One** entry for all criteria, with every locale at least one visible criterion lacks. Hidden criteria, criteria with only a weight, and `MCQ_ONLY` modules are not gated |
 | `mcq.question<N>` | Stem, options, correct answer and rationale of question N. For `MCQ_ONLY` the questions *are* the assessment. Reported per question rather than per option — one actionable line instead of eight |
 
 A value stored as a plain string counts as translated only into the source locale (`nb`). That is
@@ -639,6 +640,7 @@ One call stays outside the transaction on the workspace's save path: `POST
 directly. It may call the LLM to generate a rubric, and an HTTP round trip has no business holding
 a database transaction open. It is idempotent — it returns the module's active rubric with
 `reused: true` when one exists — so a failure downstream leaves a reusable rubric, not an orphan.
+#1217 (2.236.0): generated criteria are stored in all three languages (two more LLM calls). A language whose translation failed is left empty.
 
 Components can be **created** inline (`rubric`, `promptTemplate`, `mcqSet`) or **referenced** by
 id (`rubricVersionId`, `promptTemplateVersionId`, `mcqSetVersionId`) when unchanged. If both are
@@ -681,6 +683,7 @@ Until v2.11.11 the answer key was stripped for non-administrators; that redactio
 | `POST` | `/api/admin/content/modules/purge-unpublished` | **ADMINISTRATOR-only**, body `{ confirmation: "SLETT", expectedModuleIds: string[] }`. #1152 (QA gate 4a): `expectedModuleIds` is what the preview showed as "will be deleted"; only those are deleted, and only if they are still candidates. A candidate that was not shown (created while the dialog was open) is left alone and listed in `skipped` with `reason: "not in the list that was confirmed"`. Without `expectedModuleIds` (a tab from before), or with something that is not a list of ids: `409 purge_confirmation_outdated`, nothing deleted. Deletes every shown candidate without `reasonSkipped`, one transaction per module under the content lock, re-checking the same rules (draft included, #1152) after the lock; a module that changed is skipped. Deletes the module's versions and `ContentOwner` rows with it. `200 { deleted, skipped, failed }`. The opposite rule of `delete_requires_archived`: only modules that are **not** archived |
 | `POST` | `/api/admin/content/generate/module-draft` | ADMINISTRATOR, SUBJECT_MATTER_OWNER |
 | `POST` | `/api/admin/content/generate/module-draft/localize` | ADMINISTRATOR, SUBJECT_MATTER_OWNER. Translates title, task text, guidance and expected content to one locale. **#1109:** `422 translation_structure_changed` when the translation changed the frames (see below); other failures stay `500 generation_failed`. |
+| `POST` | `/api/admin/content/generate/rubric/localize` | ADMINISTRATOR, SUBJECT_MATTER_OWNER. #1217 (2.236.0): translates assessment criteria from one locale to one other. Body `{ criteria: [{ id, label?, description? }], sourceLocale, targetLocale }` (1–40 criteria, each with a label or a description). Points, weight and visibility are not accepted, so a translation cannot change them. Returns `{ criteria, rejected }`: `rejected` lists the ids whose translation lacks a text or changed the scale or the steps (`0 = …; 2 = …`), and those are not in `criteria`. Treat them as not translated. `500 generation_failed` when the model fails |
 | `POST` | `/api/admin/content/generate/mcq` | ADMINISTRATOR, SUBJECT_MATTER_OWNER |
 
 #### The translator keeps the frames (#1109)

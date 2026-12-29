@@ -11,6 +11,7 @@ import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 const RUN = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
 const L = (text: string) => ({ "en-GB": `${text} EN`, nb: text, nn: `${text} NN` });
@@ -306,7 +307,7 @@ describe("#1177 skive 2: eksporten og publiseringsporten følger versjonen", () 
     const moduleId = created.body.module.id as string;
     const saved = await request(app).post(`/api/admin/content/modules/${moduleId}/versions`).set(admin).send({
       taskText: L("Oppgave"), assessorExpectedContent: L("Fasit"),
-      rubric: { criteria: { relevance: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } },
+      rubric: { criteria: { relevance: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } },
       promptTemplate: { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [] },
       mcqSet: { title: L("MCQ"), questions: [{ stem: L("1+1?"), options: [L("2"), L("3")], correctAnswer: L("2"), rationale: L("Matte") }] },
     });
@@ -324,10 +325,14 @@ describe("#1177 skive 2: eksporten og publiseringsporten følger versjonen", () 
 
   it("kursets publisering med moduler måler tittelen i modulens nyeste versjon; KONTROLL: med alle språk er den publiserbar", async () => {
     const m = await moduleWithVersions("kursport", [[1, 0]], { active: false });
-    // Bare fritekst: flervalgssettet fiksturen låner fra seedingen, er ikke oversatt, og ville blokkert av en annen grunn.
+    // Bare fritekst, med egne kriterier: flervalgssettet og kriteriene fiksturen låner fra seedingen, er ikke oversatt, og ville blokkert
+    // av en annen grunn (#1217).
+    const rubric = await prisma.rubricVersion.create({
+      data: { moduleId: m.moduleId, versionNo: 1, criteriaJson: JSON.stringify({ relevance: criterionInAllLanguages() }), scalingRuleJson: "{}" },
+    });
     await prisma.moduleVersion.update({
       where: { id: m.ids[0] },
-      data: { publishedAt: null, versionMajor: null, versionMinor: null, assessmentMode: "FREETEXT_ONLY", mcqSetVersionId: null, title: JSON.stringify({ "en-GB": "Draft EN", nb: "Utkast" }) },
+      data: { publishedAt: null, versionMajor: null, versionMinor: null, assessmentMode: "FREETEXT_ONLY", mcqSetVersionId: null, rubricVersionId: rubric.id, title: JSON.stringify({ "en-GB": "Draft EN", nb: "Utkast" }) },
     });
     const course = await prisma.course.create({
       data: { title: J(tag("kurs port")), enrollmentPolicy: "OPEN", items: { create: [{ itemType: "MODULE", moduleId: m.moduleId, sortOrder: 0 }] } },

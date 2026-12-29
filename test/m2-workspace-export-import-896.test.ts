@@ -21,7 +21,7 @@ const adminHeaders = {
 
 const threeLocales = (base: string) => ({ "en-GB": `${base} EN`, nb: `${base} NB`, nn: `${base} NN` });
 const rubric = {
-  criteria: { clarity: { label: "Clarity", maxScore: 5, weight: 1, candidateVisible: true } },
+  criteria: { clarity: { label: { "en-GB": "Clarity", nb: "Klarhet", nn: "Klarleik" }, maxScore: 5, weight: 1, candidateVisible: true } },
   scalingRule: { max_total: 5 },
 };
 const promptTemplate = { systemPrompt: "You assess.", userPromptTemplate: "Assess: {{answer}}" };

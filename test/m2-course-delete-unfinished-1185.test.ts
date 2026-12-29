@@ -7,6 +7,7 @@ import { addCalendarDays, osloCalendarDate } from "../src/modules/content/retent
 import { checkCourseDelete } from "../src/modules/course/courseDeleteGuard.js";
 import { withRevision } from "./support/courseRevision.js";
 import { archiveCourseConfirmed } from "./support/courseArchive.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 // #1185 (produkteier 21.11.2026: «Deltager får 7 dager så sletting», regnet «fra deltageren leverte»). doc/design/PLAN_1148, «Tillegg
 // 21.11.2026».
@@ -63,7 +64,7 @@ async function apiModule(name: string, mode: Mode) {
   if (mode === "MCQ_ONLY") {
     body = { assessmentMode: "MCQ_ONLY", mcqSetVersionId: mcq.mcqSetVersion.id, assessmentPolicy: { passRules: { mcqMinPercent: 60 } } };
   } else {
-    const rubric = await ok(post(`${base}/rubric-versions`, { criteria: { relevance: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } }), "kriterier");
+    const rubric = await ok(post(`${base}/rubric-versions`, { criteria: { relevance: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } }), "kriterier");
     const prompt = await ok(post(`${base}/prompt-template-versions`, { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [] }), "ledetekst");
     body = {
       taskText: L("Oppgave"), assessorExpectedContent: L("Fasit"),

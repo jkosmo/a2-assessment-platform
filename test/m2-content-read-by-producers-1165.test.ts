@@ -7,6 +7,7 @@ import { adminContentRouter } from "../src/routes/adminContent.js";
 import { adminCoursesRouter } from "../src/routes/adminCourses.js";
 import { adminSectionsRouter } from "../src/routes/adminSections.js";
 import { withRevision } from "./support/courseRevision.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 // #1165 (produkteier 14.11.2026, «Produsenter bør kunne se hverandres innhold»; doc/DECISIONS.md): en produsent som ikke eier et
 // kurs eller en modul, kan åpne det for å LESE. Endre kan bare eierne (og administrator).
@@ -77,7 +78,7 @@ let participantId = "";
 beforeAll(async () => {
   const module = await ok(owner.post(`${C}/modules`, { title: L(tag("modul")), description: L("Beskrivelse"), certificationLevel: "basic" }), "modul");
   moduleId = module.module.id;
-  const rubric = await ok(owner.post(M(moduleId, "/rubric-versions"), { criteria: { relevance: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } }), "rubrikk");
+  const rubric = await ok(owner.post(M(moduleId, "/rubric-versions"), { criteria: { relevance: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } }), "rubrikk");
   const prompt = await ok(owner.post(M(moduleId, "/prompt-template-versions"), { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [] }), "ledetekst");
   const mcq = await ok(owner.post(M(moduleId, "/mcq-set-versions"), { title: L("MCQ"), questions: [{ stem: L("1+1?"), options: [L("2"), L("3")], correctAnswer: L("2"), rationale: L("M") }] }), "flervalg");
   parts = { rubricVersionId: rubric.rubricVersion.id, promptTemplateVersionId: prompt.promptTemplateVersion.id, mcqSetVersionId: mcq.mcqSetVersion.id };
@@ -232,7 +233,7 @@ const openCourseWrites: Row[] = [
 const moduleRows: Row[] = [
   { route: "PATCH /modules/:moduleId/title", call: () => other.patch(M(moduleId, "/title"), { title: L("Nytt navn") }) },
   { route: "DELETE /modules/:moduleId", call: () => other.del(M(moduleId)) },
-  { route: "POST /modules/:moduleId/rubric-versions", call: () => other.post(M(moduleId, "/rubric-versions"), { criteria: { relevance: "0-4" }, scalingRule: { max_total: 20 } }) },
+  { route: "POST /modules/:moduleId/rubric-versions", call: () => other.post(M(moduleId, "/rubric-versions"), { criteria: { relevance: criterionInAllLanguages() }, scalingRule: { max_total: 20 } }) },
   {
     route: "POST /modules/:moduleId/rubric-versions/ensure",
     call: () => other.post(M(moduleId, "/rubric-versions/ensure"), { taskText: "Oppgave", assessorExpectedContent: "Fasit", certificationLevel: "basic", locale: "nb" }),

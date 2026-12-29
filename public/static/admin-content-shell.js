@@ -11,6 +11,7 @@ import { createSettingsTab } from "./admin-content-settings-tab.js";
 import { createPublishFlow } from "./admin-content-publish.js";
 import { moduleVersionNumber } from "./version-label.js";
 import { createCriteriaTools } from "./admin-content-criteria.js";
+import { translateChangedCriteria } from "./admin-content-criteria-translation.js";
 import { LEGACY_STRING_LOCALE, mergeLocaleInto } from "./localized-value.js";
 import {
   supportedLocales,
@@ -1178,6 +1179,11 @@ function describeFailedLocales(failedLocales, sourceLocale) {
   return `<p style="margin:8px 0 0;font-size:13px;color:var(--color-warning,#8a5f10)">${escapeHtml(text)}</p>`;
 }
 
+/** #1217: et språk kriteriene ikke ble oversatt til, står tomt. Lagringen er gjort, så dette er en melding, ikke en feil. */
+function noteCriteriaNotTranslated(failedLocales) {
+  if (failedLocales?.length) showToast(tf("shell.criteria.notTranslated", { locales: failedLocales.join(", ") }), "warning");
+}
+
 function buildLocalizedTextMap(baseLocale, baseText, translatedEntries = {}) {
   const result = {};
   for (const locale of supportedLocales) {
@@ -2317,7 +2323,7 @@ async function refreshLocalizedDraftInBackground({ draft, mcq }) {
 }
 
 async function saveDraftBundleInBackground(options = {}) {
-  const { afterSave = null, textOverride = null } = options;
+  const { afterSave = null, textOverride = null, criteriaTranslated = false } = options;
   // #1177 skive 4 (prinsipp 5): lagringen fra Rediger sender de oversatte tekstene her, mens fanen (`sessionDraft`) har det
   // forfatteren skrev. Oversettelsene kommer inn i fanen først når lagringen lyktes (modulen lastes på nytt); en 409 eller en
   // nettverksfeil etterlater ingen oversettelse ingen har lagret. Gjelder bare for utkastet de ble regnet ut fra: er fanen endret
@@ -2534,10 +2540,24 @@ async function saveDraftBundleInBackground(options = {}) {
     //     a reusable rubric behind rather than an orphan.
     let inlineRubric = null;
     let rubricBody;
+    let criteriaFailedLocales = [];
     if (criteria && Object.keys(criteria).length > 0) {
       const existingScaling = bundle?.selectedConfiguration?.rubricVersion?.scalingRule ?? {};
       const scalingRule = { ...existingScaling, max_total: criteriaMaxTotal(criteria, contentLocale), practical_weight: existingScaling.practical_weight ?? 70 };
-      inlineRubric = { criteria, scalingRule };
+      // #1217: nye og endrede kriterier oversettes med lagringen. «Fyll inn det som mangler» har alt gjort det (`criteriaTranslated`);
+      // her ville språkene den fylte, sett ut som forfatterens endring og blitt oversatt tilbake over originalen.
+      const savedCriteria = bundle?.selectedConfiguration?.rubricVersion?.criteria;
+      let translated = { criteria, failedLocales: [] };
+      if (!criteriaTranslated) {
+        formPage?.setBusy(true);
+        try {
+          translated = await translateChangedCriteria(criteria, savedCriteria, { editLocale: contentLocale, getHeaders });
+        } finally {
+          formPage?.setBusy(false);
+        }
+      }
+      criteriaFailedLocales = translated.failedLocales;
+      inlineRubric = { criteria: translated.criteria, scalingRule };
     } else {
       let blueprintObject = null;
       if (assessmentBlueprint) {
@@ -2612,6 +2632,7 @@ async function saveDraftBundleInBackground(options = {}) {
     await loadModule(moduleId);
     logResolveSlot(slot, () => `<strong>${escapeHtml(t("shell.save.success"))}</strong>`);
     announceSaved(composed, rubricBody?.rubricWarnings);
+    noteCriteriaNotTranslated(criteriaFailedLocales);
     announceStatus(t("shell.save.success"));
     // #928: kriteriene fulgte ikke med (de ble gjenbrukt), og teksten er vesentlig endret. Valgte
     // forfatteren kriterier i samme lagring, er spørsmålet besvart alt.
@@ -5596,7 +5617,7 @@ const settingsTab = createSettingsTab({
   get LEVEL_SCOPE_DEFAULTS() { return LEVEL_SCOPE_DEFAULTS; },
   get CERTIFICATION_LEVELS() { return CERTIFICATION_LEVELS; },
   get SHELL_MCQ_ONLY_MIN_PERCENT() { return SHELL_MCQ_ONLY_MIN_PERCENT; },
-  t, tf, logProgress, buildCriteriaRecordFromEditorState: criteriaTools.buildCriteriaRecordFromEditorState, announceStatus, applyTabState, dropBlankLocales, logResolveSlot, apiErrorText, loadModule, settingsSelectedMode, getHeaders, switchToTab, certificationLevelValue, localizeValue, wireCriteriaEditor: criteriaTools.wireCriteriaEditor, parsePercentInRange, refreshModuleHeaderState, applyFieldStateValue, fieldStateValue, buildDefaultSubmissionSchema, regenerateCriteriaFromTask: criteriaTools.regenerateCriteriaFromTask,
+  t, tf, logProgress, noteCriteriaNotTranslated, buildCriteriaRecordFromEditorState: criteriaTools.buildCriteriaRecordFromEditorState, announceStatus, applyTabState, dropBlankLocales, logResolveSlot, apiErrorText, loadModule, settingsSelectedMode, getHeaders, switchToTab, certificationLevelValue, localizeValue, wireCriteriaEditor: criteriaTools.wireCriteriaEditor, parsePercentInRange, refreshModuleHeaderState, applyFieldStateValue, fieldStateValue, buildDefaultSubmissionSchema, regenerateCriteriaFromTask: criteriaTools.regenerateCriteriaFromTask,
 });
 
 initShell().catch(() => {

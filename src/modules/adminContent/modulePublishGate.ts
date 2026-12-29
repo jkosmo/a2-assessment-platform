@@ -1,5 +1,6 @@
 import type { AssessmentMode } from "@prisma/client";
 import { parseInlineLocalizedMap } from "../../i18n/content.js";
+import { criteriaMissingLocales } from "./criteriaTranslation.js";
 import {
   validateModuleVersionForPublish,
   validateTranslationCompleteness,
@@ -44,6 +45,8 @@ export type StoredVersionForGate = {
   assessmentBlueprint: string | null;
   /** #1211: antall spørsmål i planen gjelder ikke en ren fritekstmodul. Påkrevd, så ingen dør kan utelate den. */
   assessmentMode: AssessmentMode;
+  /** #1217: kriteriene i rubrikken versjonen peker på (`criteriaJson`), eller null uten rubrikk. Påkrevd, som over. */
+  rubricCriteria: string | null;
 };
 
 export type StoredMcqQuestionForGate = {
@@ -112,6 +115,17 @@ export function evaluateModulePublishGate(input: {
     ]),
     ...validateMcqTranslationCompleteness(mcqQuestions),
   ];
+  // #1217: ett punkt for alle kriteriene. En flervalgsmodul vurderes ikke etter dem.
+  const criteriaMissing = version.assessmentMode === "MCQ_ONLY" ? [] : criteriaMissingLocales(version.rubricCriteria);
+  if (criteriaMissing.length > 0) {
+    translationIssues.push({
+      severity: "blocking",
+      code: "translation_incomplete",
+      message: `rubricCriteria: missing ${criteriaMissing.join(", ")}`,
+      field: "rubricCriteria",
+      missingLocales: criteriaMissing,
+    });
+  }
   if (translationIssues.length > 0) {
     validation.issues.push(...translationIssues);
     validation.valid = false;

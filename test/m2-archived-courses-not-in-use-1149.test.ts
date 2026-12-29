@@ -5,6 +5,7 @@ import { prisma } from "../src/db/prisma.js";
 import { deleteModule } from "../src/modules/adminContent/index.js";
 import { withRevision } from "./support/courseRevision.js";
 import { archiveCourseConfirmed } from "./support/courseArchive.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 // #1149 (samlesak #1148): arkiverte kurs teller ikke som bruk. Produkteier 13.11.2026.
 //
@@ -508,7 +509,7 @@ describe("#1149 / #1140 4b: importens «oppdater kurs» arkiverer ikke det den k
     };
     const module = await send("/api/admin/content/modules", { title: L(title), description: L("Beskrivelse"), certificationLevel: "basic" });
     const moduleId = module.module.id as string;
-    const rubric = await send(modulePath(moduleId, "/rubric-versions"), { criteria: { relevance: "0-4", quality: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } });
+    const rubric = await send(modulePath(moduleId, "/rubric-versions"), { criteria: { relevance: criterionInAllLanguages(), quality: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } });
     const prompt = await send(modulePath(moduleId, "/prompt-template-versions"), { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [{ note: "fixture" }] });
     const mcq = await send(modulePath(moduleId, "/mcq-set-versions"), { title: L("MCQ"), questions: [{ stem: L("Hva er 1+1?"), options: [L("2"), L("3")], correctAnswer: L("2"), rationale: L("Matte") }] });
     const version = await send(modulePath(moduleId, "/module-versions"), {

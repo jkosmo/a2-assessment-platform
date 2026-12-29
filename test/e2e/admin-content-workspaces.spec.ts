@@ -152,9 +152,9 @@ test.describe("admin content browser coverage", () => {
     expect(savedBody.rubricVersionId).toBeUndefined();
     expect(savedBody.rubric?.criteria).toBeTruthy();
     const labels = Object.values(savedBody.rubric.criteria).map((c: any) => c.label);
-    // #902: edited in en-GB, so the edit lands in en-GB and the stored bare string stays where
-    // the locale contract reads it — nb. The untouched criterion is not rewritten at all.
-    expect(labels).toContainEqual({ "en-GB": "Klarhet", nb: "Clarity" });
+    // #902: edited in en-GB, so the edit lands in en-GB. #1217: the other two languages are translated
+    // from it, like the task text. The untouched criterion is not rewritten at all.
+    expect(labels).toContainEqual({ "en-GB": "Klarhet", nb: "Klarhet [nb]", nn: "Klarhet [nn]" });
     expect(labels).toContain("Depth");
     // The scaling rule keeps its practical weight and recomputes the total from the criteria.
     expect(savedBody.rubric.scalingRule.practical_weight).toBe(70);
@@ -581,7 +581,8 @@ test.describe("admin content browser coverage", () => {
   // #902: the criteria editor shows one language and used to write a bare string back, deleting
   // the other two. It is now the ONLY place criteria are edited and it is always open, so the
   // exposure went up rather than down. Same merge rule as the title, description and instruction.
-  test("editing a criterion in one language keeps the other two", async ({ page }) => {
+  // #1217: the two others used to keep the old wording, a translation of something no longer there. They are translated now.
+  test("editing a criterion in one language translates the other two, and leaves the untouched field alone", async ({ page }) => {
     let savedBody: any = null;
     const moduleExport = buildMockModuleExport({
       id: "module-1",
@@ -620,7 +621,7 @@ test.describe("admin content browser coverage", () => {
     await page.locator("#formTab-settings").click();
 
     // The panel opens in en-GB, which is the reviewer's own scenario: edit the English label,
-    // and the two Norwegian ones must be exactly as they were.
+    // and the two Norwegian ones follow it.
     await expect(page.locator("#settingsCriteriaEditor .vk-label").first()).toHaveValue("Evidence");
     await page.locator("#settingsCriteriaEditor .vk-label").first().fill("Evidence quality");
     await page.locator("#formSaveBtn").click();
@@ -630,8 +631,8 @@ test.describe("admin content browser coverage", () => {
     // Not a bare string: that would read as "one language, untranslated" and lose two.
     expect(typeof saved.label).toBe("object");
     expect(saved.label["en-GB"]).toBe("Evidence quality");
-    expect(saved.label.nb).toBe("Dokumentasjon");
-    expect(saved.label.nn).toBe("Dokumentasjon");
+    expect(saved.label.nb).toBe("Evidence quality [nb]");
+    expect(saved.label.nn).toBe("Evidence quality [nn]");
     // The untouched description survives whole, in all three.
     expect(saved.description["en-GB"]).toBe("Cites sources");
     expect(saved.description.nb).toBe("Viser til kilder");
@@ -4503,6 +4504,9 @@ test.describe("admin content browser coverage", () => {
     return state;
   }
 
+  /** #1217: en tekst skrevet på engelsk, og de to andre språkene slik testens oversetter svarer. */
+  const followed = (text: string) => ({ "en-GB": text, nb: `${text} [nb]`, nn: `${text} [nn]` });
+
   const DRIFT_SCENARIO = localizedText(
     "A trade union is negotiating a new collective agreement with an employer. Members have asked for higher wages, shorter working hours and better pension terms, and the board must prioritise.",
   );
@@ -4638,7 +4642,7 @@ test.describe("admin content browser coverage", () => {
     await expect(page.locator(".toast", { hasText: DRIFT_QUESTION })).toHaveCount(0);
   });
 
-  test("accepting a drift proposal keeps the two languages it was not shown in", async ({ page }) => {
+  test("accepting a drift proposal translates it to the two languages it was not shown in", async ({ page }) => {
     const state = await mockDriftedModule(page);
     await openDriftDiff(page);
 
@@ -4651,8 +4655,8 @@ test.describe("admin content browser coverage", () => {
     await expect.poll(() => state.lastModuleVersionBody?.rubric?.criteria).toBeTruthy();
     const criteria = state.lastModuleVersionBody.rubric.criteria;
 
-    // The accepted change lands in the language it was proposed in — and ONLY there.
-    expect(criteria.clarity.label).toEqual({ ...CLARITY_LABEL, "en-GB": "Clarity of reasoning" });
+    // The accepted change lands in the language it was proposed in, and the other two follow it (#1217).
+    expect(criteria.clarity.label).toEqual(followed("Clarity of reasoning"));
     // The description was not part of the change, so it is byte-for-byte what was stored.
     expect(criteria.clarity.description).toEqual(CLARITY_DESCRIPTION);
     // An unchanged criterion is carried over whole.
@@ -4680,7 +4684,7 @@ test.describe("admin content browser coverage", () => {
     expect(criteria.accuracy).toBe(accuracy);
     expect(criteria.evidence).toBe(evidence);
     expect(state.lastModuleVersionBody.rubric.scalingRule.max_total).toBe(10);
-    expect(criteria.clarity.description).toEqual({ nb: "0–4: 0 = unclear; 2 = partly; 4 = clear", "en-GB": "Explains the reasoning." });
+    expect(criteria.clarity.description).toEqual(followed("Explains the reasoning."));
   });
 
   for (const switchLanguage of [false, true]) test(`#1223: a scale the text states stays in the text, so each language keeps its own${switchLanguage ? ", also when the language is switched meanwhile" : ""}`, async ({ page }) => {
@@ -4703,10 +4707,10 @@ test.describe("admin content browser coverage", () => {
     // A number here would make the assessor use 0–5 for the Norwegian text too.
     expect(clarity).not.toHaveProperty("maxScore");
     expect(clarity.weight).toBeGreaterThan(0);
-    expect(clarity.description).toEqual({ nb: "0–2: 0 = uklart; 2 = klart", "en-GB": "0–5: 0 = no reasoning; 5 = full reasoning" });
+    expect(clarity.description).toEqual(followed("0–5: 0 = no reasoning; 5 = full reasoning"));
   });
 
-  test("accept-all merges too, and a brand-new criterion is stored as the one language it has", async ({ page }) => {
+  test("accept-all merges too, and a brand-new criterion is translated", async ({ page }) => {
     const state = await mockDriftedModule(page);
     await openDriftDiff(page);
 
@@ -4719,13 +4723,13 @@ test.describe("admin content browser coverage", () => {
     await expect.poll(() => state.lastModuleVersionBody?.rubric?.criteria).toBeTruthy();
     const criteria = state.lastModuleVersionBody.rubric.criteria;
 
-    expect(criteria.clarity.label).toEqual({ ...CLARITY_LABEL, "en-GB": "Clarity of reasoning" });
+    expect(criteria.clarity.label).toEqual(followed("Clarity of reasoning"));
     expect(criteria.clarity.description).toEqual(CLARITY_DESCRIPTION);
     expect(criteria.accuracy.label).toEqual(ACCURACY_LABEL);
 
-    // A criterion that did not exist before has nothing to merge against, and inventing the other
-    // two languages here would be the very lie #892 exists to stop. One key, honestly.
-    expect(criteria.structure.label).toEqual({ "en-GB": "Structure" });
-    expect(criteria.structure.description).toEqual({ "en-GB": "Follows a clear order." });
+    // #1217: a criterion that did not exist before is translated by the save. A copy of the English
+    // text in the other languages would be the lie #892 exists to stop.
+    expect(criteria.structure.label).toEqual(followed("Structure"));
+    expect(criteria.structure.description).toEqual(followed("Follows a clear order."));
   });
 });

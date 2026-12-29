@@ -2,6 +2,49 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.236.0 - 2026-12-29
+
+Vurderingskriteriene må finnes på alle tre språk før en modul publiseres, og plattformen oversetter dem (#1217). Ingen migrering.
+
+- **Publiseringen stopper** når kriterier deltakeren ser, mangler et språk: fra modulen, fra kurset og ved import (der blir modulen et utkast).
+  Meldingen er ett punkt: «Vurderingskriteriene — mangler nn, en-GB».
+- **«Fyll inn det som mangler»** oversetter også kriteriene. Språk som har tekst, står urørt.
+- **Ved lagring** oversettes nye og endrede kriterier, også i Innstillinger. Feiler det, står språket tomt, og forfatteren får beskjed.
+- **Kriterier KI lager,** lagres på alle språkene. Før ble de lagret uten språk, og engelske kriterier lest som bokmål.
+- **En oversettelse med annen skala eller andre trinn forkastes.** KI-vurdereren leser begge deler fra teksten på deltakerens språk.
+- **Kursets publiseringsvindu** sier hva som mangler, og lenker til modulen.
+- **Skillet** skriver kriteriene på tre språk, og kontrollen krever samme skala og trinn i alle.
+
+**Publiserte moduler** endres ikke. Kravet gjelder neste gang en ny versjon publiseres. I kopien av prod-databasen fra 26.12.2026 har ingen av de 19
+aktive fritekstmodulene de synlige kriteriene på alle språk, så alle møter kravet da.
+
+**Kjente mangler:**
+
+- Kontrollen ser ikke at meningen i to trinn er byttet om.
+- Publiseringen krever tekst på alle språk, ikke at skalaen er lik i dem. Skillet og oversettelsen kontrollerer det. En importpakke laget for hånd med
+  ulik skala per språk kan derfor publiseres. Det samme gjelder et kriterium med en ukjent språknøkkel (`en` i stedet for `en-GB`).
+- Mangler flere enn 40 kriterier i samme modul samme språk, avvises oversettelsen, og forfatteren får beskjed.
+- Redigerer forfatteren i Innstillinger mens «Fyll inn det som mangler» arbeider, kan den ulagrede endringen gå tapt. Slik er det for oppgaveteksten også.
+- «Fyll inn det som mangler» bruker inntil seks kall til språkmodellen, og grensen er ti i minuttet. Treffes den, står språket tomt, og et nytt forsøk
+  løser det.
+
+**Tester:** `m2-criteria-three-languages-1217` (6), `unit/criteria-translation-1217`, `unit/agent-authoring-criteria-languages-1217`,
+`dom/criteria-translation-1217` (8), `e2e/admin-content-criteria-languages-1217` (5) og `stage/release-2-236-kriterier-tre-spraak`. 42 mutasjoner gir alle
+rød test. Testdata med kriterier på ett språk i 28 eldre testfiler er skrevet på tre språk.
+
+**QA-lesing (Codex): NO-GO** i første runde, på en importpakke med ulik skala per språk. Ført som kjent mangel: skillet stopper den, og plattformens
+egen editor kan ikke lage den. **Rettet:** kontrollen så ikke et nytt trinn utenfor skalaen («0–4 …; 5 = bonus»), og ruta manglet i
+`doc/route-map.md`. Et funn om at nye engelske kriterier leses som bokmål, stemte ikke; en nettlesertest viser det nå. **Rotårsak:** kontrollen av
+trinnene brukte leseren som viser trinn til deltakeren, og den leter bare innenfor skalaen. Testene hadde trinn som manglet, men ingen utenfor.
+
+**Runde to: GO.** To nye, sjeldne funn er ført over: ukjent språknøkkel og flere enn 40 kriterier.
+
+**Kjørt:** enhet 3752, DOM 143 og kriterietestene i database (6) og nettleser (5) på den endelige koden. Integrasjon 1788 og nettleser 1565 er kjørt før
+rettingene etter QA, som bare endret kontrollen av trinnene og testene.
+
+**Tilbake:** koden til 2.235.0. Kriterier lagret på tre språk leses riktig av den. **Etter prod:** ny skill-zip må lastes opp av produkteier. En pakke fra
+den gamle zip-en kan fortsatt importeres, men modulene må fylles før de publiseres.
+
 ## 2.235.0 - 2026-12-29
 
 Kriterier laget med skillet mister ikke lenger teksten når noe lagres i Innstillinger (#1223). Ingen migrering.

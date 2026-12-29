@@ -13,6 +13,7 @@ export declare function stepTexts(
   primary?: string,
   options?: { defaultMax?: number | null },
 ): { min: number; max: number | null; intro: string | null; steps: Array<{ step: number; text: string }> };
+export declare function sameSteps(source: string, translated: string): boolean;
 export declare function checkRubricScales(
   criteria: Record<string, unknown> | null | undefined,
   options?: { primary?: string },

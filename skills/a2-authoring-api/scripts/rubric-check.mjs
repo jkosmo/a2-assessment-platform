@@ -11,7 +11,7 @@
 //
 // A criterion is a string («0–4: …») or an object with `description` (and `label`, `maxScore`); either
 // may be a localized map. The scale is `maxScore` when given (0 to it), else the first «a–b» in the
-// text; a step is the number followed by «=», «:», «)» or «poeng:», anywhere else in the text.
+// text; a step is the number followed by «=», «:», «)», «poeng:» or «points:», anywhere else in the text.
 //
 // Node stdlib only, pure.
 
@@ -33,9 +33,9 @@ export function criterionText(criterion, primary) {
   return textOf(criterion, primary);
 }
 
-// A step: the number, not part of another number or a range, followed by «=», «:», «)» or «poeng:».
+// A step: the number, not part of another number or a range, followed by «=», «:», «)», «poeng:» or «points:».
 function stepMarker(step) {
-  return new RegExp(`(?<![\\d–-])${step}\\s*(?:=|:|\\)|poeng\\s*:|p\\s*:)`, "g");
+  return new RegExp(`(?<![\\d–-])${step}\\s*(?:=|:|\\)|points?\\s*:|poeng\\s*:|p\\s*:)`, "g");
 }
 
 function scaleOf(criterion, text) {
@@ -103,6 +103,23 @@ export function stepTexts(criterion, primary, { defaultMax = null } = {}) {
     .map((mark, i) => ({ step: mark.step, text: tidy(text.slice(mark.end, marks[i + 1]?.start ?? text.length)) }))
     .filter((s) => s.text);
   return { min, max, intro: introOf(marks.length ? text.slice(0, marks[0].start) : text) || null, steps };
+}
+
+// Without a scale in the text, steps 0–10 are looked for: the largest scale the platform's editor offers.
+const STEP_SEARCH_MAX = 10;
+
+/**
+ * #1217: does a translation have the same scale and the same steps as its source, each with text? The assessor reads both from the text
+ * in the language of the answer, so a lost step gives the same answer different points. It cannot see that two steps changed places in meaning.
+ */
+export function sameSteps(source, translated) {
+  const shape = (text) => {
+    const { min, max, steps } = stepTexts(text, undefined, { defaultMax: STEP_SEARCH_MAX });
+    // Every step number the text names, also one outside its own scale («0–4 …; 5 = bonus»).
+    const named = describedSteps({ maxScore: STEP_SEARCH_MAX, description: text }).described;
+    return JSON.stringify([min, max, steps.map(({ step }) => step), named]);
+  };
+  return shape(source) === shape(translated);
 }
 
 /** The bottom, the top, and — on a scale with a middle — at least one step between. */

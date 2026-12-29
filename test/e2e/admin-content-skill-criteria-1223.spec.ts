@@ -61,7 +61,7 @@ test.describe("#1223 — kriterier laget med skillet i Innstillinger", () => {
     expect(scalingRule.max_total).toBe(6);
   });
 
-  test("genereres kriteriene på nytt på engelsk, er den norske teksten ikke borte", async ({ page }) => {
+  test("genereres kriteriene på nytt på engelsk, oversettes de til norsk (#1217)", async ({ page }) => {
     const state = await aapneInnstillinger(page);
     await page.route("**/api/admin/content/generate/rubric", (route) => route.fulfill({
       status: 200,
@@ -73,7 +73,11 @@ test.describe("#1223 — kriterier laget med skillet i Innstillinger", () => {
     await page.locator("#formSaveBtn").click();
     await expect.poll(() => state.lastModuleVersionBody?.rubric).toBeTruthy();
     const { evidence } = state.lastModuleVersionBody.rubric.criteria;
-    expect(evidence.description).toEqual({ "en-GB": "0–2: 0 = none; 2 = all sources", nb: KRITERIER.evidence.nb });
+    expect(evidence.description).toEqual({
+      "en-GB": "0–2: 0 = none; 2 = all sources",
+      nb: "0–2: 0 = none; 2 = all sources [nb]",
+      nn: "0–2: 0 = none; 2 = all sources [nn]",
+    });
     expect(evidence).not.toHaveProperty("maxScore");
   });
 

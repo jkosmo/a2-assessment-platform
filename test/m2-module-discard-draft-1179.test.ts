@@ -10,6 +10,7 @@ import request from "supertest";
 import { afterAll, describe, expect, it } from "vitest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 const RUN = `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
 const admin = { "x-user-id": "admin-1", "x-user-email": "admin@company.com", "x-user-name": "Platform Admin" };
@@ -23,7 +24,7 @@ afterAll(async () => {
 
 const promptTemplate = { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [] };
 const mcqSet = { title: L("MCQ"), questions: [{ stem: L("1+1?"), options: [L("2"), L("3")], correctAnswer: L("2"), rationale: L("Matte") }] };
-const rubric = (criterion: string) => ({ criteria: { [criterion]: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } });
+const rubric = (criterion: string) => ({ criteria: { [criterion]: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } });
 
 async function createModule(name: string) {
   const created = await request(app).post("/api/admin/content/modules").set(admin).send({ title: L(`${name} ${RUN}-${seq++}`), description: L("Beskrivelse"), certificationLevel: "basic" });

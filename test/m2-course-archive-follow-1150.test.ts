@@ -10,6 +10,7 @@ import { findSectionReadCredit } from "../src/modules/course/sectionReadCredit.j
 import { withRevision } from "./support/courseRevision.js";
 import { recordFixturePass } from "./support/modulePassFixture.js";
 import { archiveCourseConfirmed } from "./support/courseArchive.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 // #1150 skive 2a-2 (doc/design/PLAN_1148_ARKIVERING_OG_SLETTING.md, etappe 2): arkivering av et kurs tar med seg modulene og
 // seksjonene som ikke brukes andre steder, og gjenoppretting av kurset setter dem tilbake slik de var.
@@ -82,7 +83,7 @@ async function apiModule(title: string, headers: Record<string, string> = ADMIN)
   };
   const module = await send("/api/admin/content/modules", { title: L(title), description: L("Beskrivelse"), certificationLevel: "basic" });
   const moduleId = module.module.id as string;
-  const rubric = await send(modulePath(moduleId, "/rubric-versions"), { criteria: { relevance: "0-4", quality: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } });
+  const rubric = await send(modulePath(moduleId, "/rubric-versions"), { criteria: { relevance: criterionInAllLanguages(), quality: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } });
   const prompt = await send(modulePath(moduleId, "/prompt-template-versions"), { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [{ note: "fixture" }] });
   const mcq = await send(modulePath(moduleId, "/mcq-set-versions"), { title: L("MCQ"), questions: [{ stem: L("Hva er 1+1?"), options: [L("2"), L("3")], correctAnswer: L("2"), rationale: L("Matte") }] });
   const version = await send(modulePath(moduleId, "/module-versions"), {

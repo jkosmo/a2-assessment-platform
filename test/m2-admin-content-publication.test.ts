@@ -5,6 +5,7 @@ import { localizeContentText } from "../src/i18n/content.js";
 import { missingLocalesFor } from "../src/modules/adminContent/contentValidationService.js";
 import { prisma } from "../src/db/prisma.js";
 import { seenModuleVersionId } from "./support/participantFlow.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 const adminHeaders = {
   "x-user-id": "admin-1",
@@ -58,11 +59,11 @@ describe("MVP admin content management and publication", () => {
       .set(adminHeaders)
       .send({
         criteria: {
-          relevance_for_case: "0-4",
-          quality_and_utility: "0-4",
-          iteration_and_improvement: "0-4",
-          human_quality_assurance: "0-4",
-          responsible_use: "0-4",
+          relevance_for_case: criterionInAllLanguages(),
+          quality_and_utility: criterionInAllLanguages(),
+          iteration_and_improvement: criterionInAllLanguages(),
+          human_quality_assurance: criterionInAllLanguages(),
+          responsible_use: criterionInAllLanguages(),
         },
         scalingRule: { practical_weight: 70, max_total: 20 },
       });
@@ -291,7 +292,7 @@ describe("MVP admin content management and publication", () => {
       .post("/api/admin/content/modules/not-real/rubric-versions")
       .set(participantHeaders)
       .send({
-        criteria: { x: "0-4" },
+        criteria: { x: criterionInAllLanguages() },
         scalingRule: { practical_weight: 70 },
       });
 
@@ -355,7 +356,7 @@ describe("MVP admin content management and publication", () => {
       .post(`/api/admin/content/modules/${protectedModuleId}/rubric-versions`)
       .set(adminHeaders)
       .send({
-        criteria: { relevance_for_case: "0-4" },
+        criteria: { relevance_for_case: criterionInAllLanguages() },
         scalingRule: { practical_weight: 70, max_total: 20 },
       });
 
@@ -658,11 +659,11 @@ describe("MVP admin content management and publication", () => {
       .set(adminHeaders)
       .send({
         criteria: {
-          relevance_for_case: "0-4",
-          quality_and_utility: "0-4",
-          iteration_and_improvement: "0-4",
-          human_quality_assurance: "0-4",
-          responsible_use: "0-4",
+          relevance_for_case: criterionInAllLanguages(),
+          quality_and_utility: criterionInAllLanguages(),
+          iteration_and_improvement: criterionInAllLanguages(),
+          human_quality_assurance: criterionInAllLanguages(),
+          responsible_use: criterionInAllLanguages(),
         },
         scalingRule: { practical_weight: 70, max_total: 20 },
       });
@@ -786,7 +787,7 @@ describe("MVP admin content management and publication", () => {
       .post(`/api/admin/content/modules/${moduleId}/rubric-versions`)
       .set(adminHeaders)
       .send({
-        criteria: { quality: "0-4" },
+        criteria: { quality: criterionInAllLanguages() },
         scalingRule: { practical_weight: 70, max_total: 4 },
       });
     expect(rubricResponse.status).toBe(201);

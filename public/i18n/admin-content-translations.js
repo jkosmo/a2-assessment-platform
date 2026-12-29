@@ -107,6 +107,7 @@ const adminContentBase = {
   "adminContent.courses.cascadePublish.field.assessorExpectedContent": "answer key",
   "adminContent.courses.cascadePublish.field.candidateTaskConstraints": "constraints for the candidate",
   "adminContent.courses.cascadePublish.field.mcqQuestion": "multiple-choice question {n}",
+  "adminContent.courses.cascadePublish.field.rubricCriteria": "assessment criteria",
 
   // ── Conversational shell (admin-content-shell.js) ─────────────────────────
   "shell.page.title": "Module",
@@ -357,6 +358,8 @@ const adminContentBase = {
   "shell.publish.field.assessorExpectedContent": "Answer key",
   "shell.publish.field.candidateTaskConstraints": "Constraints for the candidate",
   "shell.publish.field.mcqQuestion": "Multiple-choice question {n}",
+  "shell.publish.field.rubricCriteria": "Assessment criteria",
+  "shell.criteria.notTranslated": "Saved, but the assessment criteria were not translated to: {locales}. Those languages are left empty. «Fill in what is missing» tries again when you publish.",
   // #896 S5: version history. Every save already wrote a row; this is the way to see it.
   // #896 S3c: the criteria editor moved from Rediger to Innstillinger. Collapsed by default —
   // criteria change rarely once set, and the common visit is a glance.
@@ -1348,6 +1351,7 @@ const nbOverrides = {
   "adminContent.courses.cascadePublish.field.assessorExpectedContent": "fasit",
   "adminContent.courses.cascadePublish.field.candidateTaskConstraints": "rammer for kandidaten",
   "adminContent.courses.cascadePublish.field.mcqQuestion": "flervalgsspørsmål {n}",
+  "adminContent.courses.cascadePublish.field.rubricCriteria": "vurderingskriteriene",
 
   // #972/#980 — se merknaden i en-GB-tabellen.
   "adminContent.courses.exportFailed": "Kurs-eksporten feilet: {reason}",
@@ -1471,6 +1475,7 @@ const nnOverrides = {
   "adminContent.courses.cascadePublish.field.assessorExpectedContent": "fasit",
   "adminContent.courses.cascadePublish.field.candidateTaskConstraints": "rammer for kandidaten",
   "adminContent.courses.cascadePublish.field.mcqQuestion": "fleirvalsspørsmål {n}",
+  "adminContent.courses.cascadePublish.field.rubricCriteria": "vurderingskriteria",
 
   // #972/#980 — sjå merknaden i en-GB-tabellen.
   "adminContent.courses.exportFailed": "Kurs-eksporten feila: {reason}",
@@ -1752,6 +1757,8 @@ const adminContentLateOverrides = {
     "shell.publish.field.assessorExpectedContent": "Fasit",
     "shell.publish.field.candidateTaskConstraints": "Rammer for kandidaten",
     "shell.publish.field.mcqQuestion": "Flervalgsspørsmål {n}",
+    "shell.publish.field.rubricCriteria": "Vurderingskriteriene",
+    "shell.criteria.notTranslated": "Lagret, men vurderingskriteriene ble ikke oversatt til: {locales}. De språkene står tomme. «Fyll inn det som mangler» prøver på nytt når du publiserer.",
     "shell.settings.criteriaDone": "Ferdig",
     "shell.settings.promptEdit": "Endre instruks",
     "shell.settings.promptSystem": "Systeminstruks",
@@ -2850,6 +2857,8 @@ const adminContentLateOverrides = {
     "shell.publish.field.assessorExpectedContent": "Fasit",
     "shell.publish.field.candidateTaskConstraints": "Rammer for kandidaten",
     "shell.publish.field.mcqQuestion": "Fleirvalsspørsmål {n}",
+    "shell.publish.field.rubricCriteria": "Vurderingskriteria",
+    "shell.criteria.notTranslated": "Lagra, men vurderingskriteria blei ikkje omsette til: {locales}. Dei språka står tomme. «Fyll inn det som manglar» prøver på nytt når du publiserer.",
     "shell.settings.criteriaDone": "Ferdig",
     "shell.settings.promptEdit": "Endre instruks",
     "shell.settings.promptSystem": "Systeminstruks",

@@ -24,7 +24,8 @@ gate 3 ([course-design.md](course-design.md#level-and-scope)).
   One line for the whole scale («0–4: Reglene er konkrete og relevante») leaves the assessor to
   guess what separates 1 from 3, and the feedback goes vague. Every step is something an assessor
   can observe in an answer; no lone "kvalitet". `produce-course.mjs` fails on a criterion without
-  its steps.
+  its steps. For production each criterion gets all three languages, with the same scale and steps
+  ([localization.md](localization.md#what-is-translated)).
 - **Every criterion assesses something the task text asks for.** A learner who answers what was
   asked must not lose points for what was not asked. If a criterion needs the learner to do
   something, the task says so; if the task cannot say it, drop the criterion. Read the criteria and

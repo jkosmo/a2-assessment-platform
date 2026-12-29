@@ -83,6 +83,20 @@ og publiser den.
 
 **Merk:** Avpublisering blokkerer ikke pågående besvarelser som allerede er levert.
 
+#### Vurderingskriteriene finnes på alle tre språk (fra 2.236.0, #1217)
+
+Deltakeren ser kriteriene på sitt eget språk, og KI-vurderingen leser dem på det språket besvarelsen er skrevet på. Derfor:
+
+- **Når du lagrer** et nytt eller endret kriterium, oversettes det til de to andre språkene. Det du ikke har endret, røres ikke.
+- **Når du publiserer**, må kriteriene deltakeren ser, ha tekst på alle tre språk. Mangler noe, stopper publiseringen og sier «Vurderingskriteriene
+  — mangler nn, en-GB». Trykk **Fyll inn det som mangler**: det oversetter, lagrer og publiserer.
+- **Fra kurset** får du samme beskjed i publiseringsvinduet, med lenke til modulen.
+- **Skalaen og trinnene endres aldri av en oversettelse.** Stemmer de ikke med originalen, forkastes oversettelsen, språket står tomt, og du får
+  beskjed.
+- Moduler som alt er publisert, står som de er. Kravet gjelder neste gang du publiserer en ny versjon.
+
+Les gjerne gjennom oversettelsene. Kontrollen ser at trinnene er de samme, ikke at ordene treffer.
+
 ### 3. Arkivere en modul og gjenopprette fra arkivbiblioteket
 
 **Arkivere (fra 2.178.0, #1168):**

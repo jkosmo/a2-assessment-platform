@@ -174,7 +174,8 @@ what needs the author's decision, and report the rest with the delivery.
 
 1. **Translate the changed and new elements** to the other two languages
    ([localization.md](../references/localization.md)). Unchanged elements keep their three
-   languages from the file — do not touch them.
+   languages from the file — do not touch them. A changed module whose criteria are in one language
+   (made before 2.236.0) gets them in all three; the platform does not publish it otherwise.
 2. **Produce**, with the change list:
 
    ```

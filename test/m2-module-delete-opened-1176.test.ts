@@ -2,6 +2,7 @@ import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
+import { criterionInAllLanguages } from "./support/criteria.js";
 
 // #1176: en arkivert modul der deltakere bare har ÅPNET modulen (innlevering SUBMITTED uten noe levert, og for flervalg et forsøk
 // uten svar), kan slettes, og de tomme radene går med. En LEVERT innlevering holder den igjen som før.
@@ -50,7 +51,7 @@ async function archivedModule(name: string, mode: Mode = "MCQ_ONLY") {
   const mcq = await ok(post(`${base}/mcq-set-versions`, { title: L("MCQ"), questions: [{ stem: L("1+1?"), options: [L("2"), L("3")], correctAnswer: L("2"), rationale: L("M") }] }), "flervalg");
   let body: Record<string, unknown> = { assessmentMode: "MCQ_ONLY", mcqSetVersionId: mcq.mcqSetVersion.id, assessmentPolicy: { passRules: { mcqMinPercent: 60 } } };
   if (mode === "FREETEXT_PLUS_MCQ") {
-    const rubric = await ok(post(`${base}/rubric-versions`, { criteria: { relevance: "0-4" }, scalingRule: { practical_weight: 70, max_total: 20 } }), "kriterier");
+    const rubric = await ok(post(`${base}/rubric-versions`, { criteria: { relevance: criterionInAllLanguages() }, scalingRule: { practical_weight: 70, max_total: 20 } }), "kriterier");
     const prompt = await ok(post(`${base}/prompt-template-versions`, { systemPrompt: L("Sys"), userPromptTemplate: L("Eval"), examples: [] }), "ledetekst");
     body = {
       taskText: L("Oppgave"), assessorExpectedContent: L("Fasit"),

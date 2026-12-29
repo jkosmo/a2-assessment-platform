@@ -47,6 +47,10 @@ fills only the gaps. Same gate on the course cascade (`/admin-content/courses`) 
 auto-publish. No new route; the behaviour is on
 `POST .../module-versions/:id/publish`. See `doc/API_REFERENCE.md` → "Publish translation gate".
 
+**#1217 — criteria in three languages (2.236.0).** No new page. The gate above also covers the assessment criteria. New route:
+`POST /api/admin/content/generate/rubric/localize`, used by «Fyll inn det som mangler» and when criteria are saved. The course publish
+dialog links to the module that is missing a language.
+
 **#1168 — «Arkiver» asks first (2.178.0 modules, 2.179.0 sections).** No new page. New read-only routes
 `GET /api/admin/content/modules/:moduleId/archive-preview` and `GET /api/admin/content/sections/:sectionId/archive-preview`
 (owner-guarded, the same rule as the block in `POST …/archive`); the library, the module page, the section list and the section

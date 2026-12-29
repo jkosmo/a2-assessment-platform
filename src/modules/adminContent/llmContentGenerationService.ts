@@ -4,13 +4,15 @@ import { env } from "../../config/env.js";
 import { fetchAzureOpenAiWithRetry } from "../llm/azureOpenAiRetry.js";
 import type { LocalizedText } from "../../codecs/localizedTextCodec.js";
 import { assertTranslationKeepsStructure } from "./translationStructureGuard.js";
+import { sameSteps } from "#rubric-check";
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
 export type CertificationLevel = "basic" | "intermediate" | "advanced";
-export type GenerationLocale = "en-GB" | "nb" | "nn";
+export const GENERATION_LOCALES = ["en-GB", "nb", "nn"] as const;
+export type GenerationLocale = (typeof GENERATION_LOCALES)[number];
 export type GenerationMode = "ordinary" | "thorough";
 
 // v1.2.8: scenarioMode lets the author choose whether the generated task uses a scenario.
@@ -141,6 +143,21 @@ export type McqLocalizationInput = {
   questions: McqLocalizationQuestion[];
   sourceLocale: GenerationLocale;
   targetLocale: GenerationLocale;
+};
+
+/** #1217: bare tekstene. Poeng, vekt og synlighet er ikke med, så de kan ikke endres av en oversettelse. */
+export type CriterionText = { id: string; label?: string; description?: string };
+
+export type RubricLocalizationInput = {
+  criteria: CriterionText[];
+  sourceLocale: GenerationLocale;
+  targetLocale: GenerationLocale;
+};
+
+export type RubricLocalizationResult = {
+  criteria: CriterionText[];
+  /** Kriterier som mangler i svaret, mangler en tekst, eller fikk en annen skala eller andre trinn. */
+  rejected: string[];
 };
 
 export type CourseCopyLocalizationInput = {
@@ -1526,6 +1543,40 @@ Return a single JSON object:
   return { systemPrompt, userPrompt };
 }
 
+export function buildRubricLocalizationPrompts(input: RubricLocalizationInput): {
+  systemPrompt: string;
+  userPrompt: string;
+} {
+  const systemPrompt =
+    "You are a professional translator for a certification platform. Translate the provided assessment criteria faithfully and return strict JSON only - no markdown, no commentary.";
+
+  const userPrompt = `Translate the following assessment criteria from ${LOCALE_DISPLAY[input.sourceLocale]} to ${LOCALE_DISPLAY[input.targetLocale]}.
+
+${buildLanguageEnforcementDirective(input.targetLocale)}
+
+## Translation rules
+
+- Translate "label" and "description" only. Keep every "id" exactly as it is.
+- Return every criterion, with the same fields it has in the source.
+- A description may state a scale ("0–4") and what each step earns ("0 = …; 2 = …; 4 = …"). Keep the scale, every step number and the mark after it ("=", ":" or ")") exactly as in the source, in the same order. Translate only the words.
+- Do not add, merge, remove or reorder steps, and do not make a step stricter or more lenient.
+
+## Source criteria
+
+${JSON.stringify(input.criteria, null, 2)}
+
+## Return format
+
+Return a single JSON object:
+{
+  "criteria": [
+    { "id": "same id as the source", "label": "translated label", "description": "translated description" }
+  ]
+}`;
+
+  return { systemPrompt, userPrompt };
+}
+
 export function buildMcqLocalizationPrompts(input: McqLocalizationInput): {
   systemPrompt: string;
   userPrompt: string;
@@ -2137,6 +2188,36 @@ export async function localizeModuleDraft(input: ModuleDraftLocalizationInput): 
     throw new Error("Module draft localization returned no modelAnswer although the source has one. Please try again.");
   }
   return parsed.data;
+}
+
+const rubricLocalizationResponseCodec = z.object({
+  criteria: z.array(z.object({ id: z.string(), label: z.string().nullish(), description: z.string().nullish() })),
+});
+
+/**
+ * #1217: kriteriene oversatt til ett språk. Hvert kriterium godtas eller forkastes for seg, så ett dårlig svar ikke koster de andre.
+ * Kontrollen er mekanisk (`sameSteps`): en regel i en prompt er et ønske, ikke en kontroll.
+ */
+export async function localizeRubricCriteria(input: RubricLocalizationInput): Promise<RubricLocalizationResult> {
+  const { systemPrompt, userPrompt } = buildRubricLocalizationPrompts(input);
+  const parsed = rubricLocalizationResponseCodec.safeParse(await callLlm(systemPrompt, userPrompt, 6000));
+  if (!parsed.success) {
+    throw new Error(`Rubric localization failed validation: ${JSON.stringify(parsed.error.issues)}`);
+  }
+  const answers = new Map(parsed.data.criteria.map((criterion) => [criterion.id, criterion]));
+  const criteria: CriterionText[] = [];
+  const rejected: string[] = [];
+  for (const source of input.criteria) {
+    const label = answers.get(source.id)?.label?.trim();
+    const description = answers.get(source.id)?.description?.trim();
+    const complete = (!source.label || label) && (!source.description || description);
+    if (!complete || (source.description && description && !sameSteps(source.description, description))) {
+      rejected.push(source.id);
+      continue;
+    }
+    criteria.push({ id: source.id, ...(source.label ? { label } : {}), ...(source.description ? { description } : {}) });
+  }
+  return { criteria, rejected };
 }
 
 export async function localizeMcqQuestions(input: McqLocalizationInput): Promise<McqGenerationResult> {

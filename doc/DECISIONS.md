@@ -2922,3 +2922,15 @@ E-post til administratorene går til adressene i plattforminnstillingene, ikke t
 ble stående til neste innlogging. Å spørre Entra krever ny tilgang for appen. En adresse kan også være en felles postboks.
 
 **Hvor:** `src/modules/platformConfig/operationsRecipients.ts` · **Status:** valgt under byggingen, etter forslaget i saken
+
+## Vurderingskriteriene må finnes på alle tre språk (#1217, 2026-12-29)
+
+- **Kravet gjelder kriterier deltakeren ser,** når en ny versjon publiseres. Skjulte kriterier og publiserte moduler stoppes ikke.
+- **Et endret kriterium oversettes på nytt.** De to andre språkene beholder ikke gammel tekst: den er en oversettelse av noe som ikke står der lenger.
+  Feiler oversettingen, står språket tomt, og publiseringen stopper.
+- **Skala og trinn må være like på alle språk.** Ellers får samme svar ulike poeng etter hvilket språk det er skrevet på. Skillet og
+  oversettelsen kontrollerer det mekanisk; publiseringen krever bare at teksten finnes. Kontrollen ser ikke om meningen i to trinn er byttet om.
+- **Kursets publiseringsvindu lenker til modulen,** som for de andre tekstene. Det fyller ikke modulene selv: det ville lagret nye versjoner av moduler
+  forfatteren ikke har åpnet.
+
+**Plan:** `doc/design/PLAN_1217_KRITERIER_PAA_TRE_SPRAAK.md` · **Status:** godtatt av produkteier
