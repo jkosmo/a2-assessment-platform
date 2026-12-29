@@ -34,7 +34,7 @@ import { flushQueuedToast, queueToast, showToast } from "/static/toast.js";
 import { describeCueWarnings, describeRubricWarnings } from "/static/mcq-cue-warnings.js";
 import { apiErrorCode, apiErrorCodeText, apiIssueLines, describeApiError, isArchivedRejection } from "/static/api-error.js";
 import { renderWorkspaceNavigationWithProfile } from "./workspace-nav.js";
-import { localizeValueForLocale, buildPreviewHtml, hydratePreviewMarkdown } from "/static/admin-content-preview.js";
+import { criteriaMaxTotal, localizeValueForLocale, buildPreviewHtml, hydratePreviewMarkdown } from "/static/admin-content-preview.js";
 import { sanitizeSectionHtml } from "/static/sanitize.js";
 import {
   buildCriteriaEditorHtml,
@@ -2536,8 +2536,7 @@ async function saveDraftBundleInBackground(options = {}) {
     let rubricBody;
     if (criteria && Object.keys(criteria).length > 0) {
       const existingScaling = bundle?.selectedConfiguration?.rubricVersion?.scalingRule ?? {};
-      const totalMax = Object.values(criteria).reduce((sum, c) => sum + (Number(c?.maxScore) || 0), 0) || 1;
-      const scalingRule = { ...existingScaling, max_total: totalMax, practical_weight: existingScaling.practical_weight ?? 70 };
+      const scalingRule = { ...existingScaling, max_total: criteriaMaxTotal(criteria, contentLocale), practical_weight: existingScaling.practical_weight ?? 70 };
       inlineRubric = { criteria, scalingRule };
     } else {
       let blueprintObject = null;

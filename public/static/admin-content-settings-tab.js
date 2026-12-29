@@ -12,7 +12,7 @@ import { escapeHtml } from "./html-escape.js";
 import { moduleRevisionFromBundle } from "./module-revision.js";
 import { apiFetch } from "/static/api-client.js";
 import { showToast } from "/static/toast.js";
-import { localizeValueForLocale } from "/static/admin-content-preview.js";
+import { criteriaMaxTotal, localizeValueForLocale } from "/static/admin-content-preview.js";
 import {
   buildCriteriaEditorHtml,
   buildEditorStateFromCriteriaRecord,
@@ -1495,20 +1495,20 @@ export function createSettingsTab(ctx) {
         // Inline rubric when the author edited criteria here, otherwise keep referencing the
         // existing one. Sending both would be ambiguous; sending only the id would drop the edit.
         // A rubric is written when the criteria OR the practical weight changed — both live on the
-        // same row, so either one means a new version of it. `criteriaRecord` falls back to the
-        // stored criteria so a weight-only change does not rewrite them.
+        // same row, so either one means a new version of it. A weight-only change sends the stored
+        // criteria exactly as they are, never by way of the editor: the round trip through it once
+        // deleted the text of every criterion made by the skill (2.235.0).
         ...(criteriaRecord || weightChanged
           ? {
               rubric: (() => {
-                const criteria = criteriaRecord
-                  ?? buildCriteriaRecordFromEditorState(
-                    buildEditorStateFromCriteriaRecord(cfg.rubricVersion?.criteria ?? null, ctx.contentLocale),
-                  );
+                const criteria = criteriaRecord ?? cfg.rubricVersion?.criteria ?? null;
                 return {
                   criteria,
                   scalingRule: {
                     ...(cfg.rubricVersion?.scalingRule ?? {}),
-                    max_total: Object.values(criteria ?? {}).reduce((sum, c) => sum + (Number(c.maxScore) || 0), 0) || 1,
+                    ...(criteriaRecord
+                      ? { max_total: criteriaMaxTotal(criteriaRecord, ctx.contentLocale) }
+                      : {}),
                     practical_weight: weightChanged
                       ? practicalWeight
                       : (cfg.rubricVersion?.scalingRule?.practical_weight ?? 70),

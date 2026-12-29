@@ -232,7 +232,7 @@ export function buildPreviewHtml(data, { locale, t, tf }) {
   const criteriaLoadingText = data.criteriaLoadingText ?? "";
   const hasCriteria = criteria && typeof criteria === "object" && Object.keys(criteria).length > 0;
   const criteriaHtml = hasCriteria
-    ? renderPreviewCriteria(criteria, t, tf, localize, audience)
+    ? renderPreviewCriteria(criteria, t, tf, localize, audience, locale)
     : (criteriaLoadingText
       ? `<div class="preview-section-label">${escapeHtml(t("shell.criteria.title").replace(/\s*\(\{count\}\)\s*/, ""))}</div>
          <p class="preview-criteria-loading">${escapeHtml(criteriaLoadingText)}</p>`
@@ -265,31 +265,77 @@ export function isCandidateVisible(raw) {
   return raw.candidateVisible === undefined || raw.candidateVisible === true;
 }
 
+const CRITERION_LOCALES = ["nb", "nn", "en-GB"];
+/** Plattformens skala når teksten ikke sier noe annet: vurdereren setter 0–4. */
+const GRADER_SCALE_MAX = 4;
+
+/** Skalaen teksten sier selv, eller `null`. Samme regel som `scaleOf` i skillets rubric-check.mjs: det første «a–b» er skalaen. */
+function scaleInText(text) {
+  const range = /(\d+)\s*[–-]\s*(\d+)/.exec(text);
+  return range && Number(range[2]) > Number(range[1]) ? Number(range[2]) : null;
+}
+
+/**
+ * Et kriterium på ÉN form, uansett hvordan det er lagret. Tre former finnes, og serveren leser alle tre
+ * (`parseRubricCriteriaForPrompt` i AssessmentInputFactory.ts):
+ *   - ren tekst: «0–4: 0 = …; 2 = …; 4 = …» (slik skillet leverer dem)
+ *   - den samme teksten per språk: { nb, nn, "en-GB" }
+ *   - objekt: { label, description, maxScore, weight, candidateVisible }
+ * De to første blir et objekt med teksten som beskrivelse. Står skalaen ikke som et eget tall, leses den fra teksten på språket som
+ * vises (`scaleFromText`), ellers fra vekten (de eldste rubrikkene har bare `{ weight }`).
+ *
+ * ⚠️ Les aldri `criteria[id].description` rett fra det lagrede. Klienten gjorde det, og et kriterium fra skillet så tomt ut; ble
+ * noe annet i Innstillinger lagret, ble teksten slettet for KI-vurdereren og deltakeren (2.235.0).
+ */
+export function normalizeCriterion(raw, locale) {
+  const keys = raw && typeof raw === "object" ? Object.keys(raw) : [];
+  const isText = typeof raw === "string";
+  const isTextPerLocale = keys.length > 0 && keys.every((key) => CRITERION_LOCALES.includes(key));
+  const c = isText || isTextPerLocale ? { description: raw } : raw && typeof raw === "object" ? raw : {};
+  if (Number(c.maxScore) > 0) return c;
+  const text = localizeValueForLocale(c.description ?? "", locale);
+  if (typeof text !== "string" || !text.trim()) {
+    return Number(c.weight) > 0 ? { ...c, maxScore: Math.max(1, Math.round(Number(c.weight) * 10)) } : c;
+  }
+  return { ...c, maxScore: scaleInText(text) ?? GRADER_SCALE_MAX, scaleFromText: true };
+}
+
+/**
+ * Skal tallet la være å lagres fordi teksten allerede sier det? Serveren leser skalaen fra teksten på deltakerens språk, og et eget
+ * tall overstyrer den for ALLE språk. Kom tallet fra teksten, og sier teksten det fortsatt, hører det ikke hjemme i det lagrede (#1223).
+ * Skriver forfatteren en ny skala i teksten uten å røre tallet (`numberUntouched`), er det teksten som gjelder: tallet er den gamle.
+ */
+export function scaleStaysInText(previous, description, maxScore, locale, numberUntouched = false) {
+  if (!previous?.scaleFromText) return false;
+  if (numberUntouched && scaleInText(localizeValueForLocale(description, locale)) !== null) return true;
+  return normalizeCriterion({ description }, locale).maxScore === Number(maxScore);
+}
+
+/** Alle kriteriene i en rubrikk på én form. `null` og annet som ikke er en rubrikk, blir en tom. */
+export function normalizeCriteria(criteria, locale) {
+  if (!criteria || typeof criteria !== "object") return {};
+  return Object.fromEntries(Object.entries(criteria).map(([id, raw]) => [id, normalizeCriterion(raw, locale)]));
+}
+
+/** Summen av skalaene, til `scalingRule.max_total`. Kriteriene kan stå på hvilken som helst av de tre formene. */
+export function criteriaMaxTotal(criteria, locale) {
+  return Object.values(normalizeCriteria(criteria, locale)).reduce((sum, c) => sum + (Number(c.maxScore) || 0), 0) || 1;
+}
+
 // B2 (#449 redesign): render assessment criteria as content in the preview pane.
 // `criteria` is the record-keyed shape stored on RubricVersion: { id: { label, description,
 // maxScore, weight, candidateVisible } }. Tolerates two historical shapes — rich (with label
 // + description) from #378 auto-gen, and sparse ({ weight }) from generic defaults. Returns
 // empty string when no criteria — section just doesn't render.
-function renderPreviewCriteria(criteria, t, tf, localize = (v) => (typeof v === "string" ? v : ""), audience = "author") {
+function renderPreviewCriteria(criteria, t, tf, localize = (v) => (typeof v === "string" ? v : ""), audience = "author", locale) {
   if (!criteria || typeof criteria !== "object") return "";
   // A criterion with candidateVisible:false is deliberately withheld from the learner.
-  const entries = Object.entries(criteria).filter(
+  const entries = Object.entries(normalizeCriteria(criteria, locale)).filter(
     ([, raw]) => audience !== "participant" || isCandidateVisible(raw),
   );
   if (entries.length === 0) return "";
 
-  // Generic-default rubrics store only `{ weight: 0.2 }` per criterion — no maxScore.
-  // To still show a meaningful weight in read-only view, derive maxScore = round(weight × 10)
-  // when missing. Result for default 0.2 weights: "Vekt: 2".
-  const resolveMaxScore = (c) => {
-    if (Number(c?.maxScore) > 0) return Number(c.maxScore);
-    const weight = Number(c?.weight);
-    if (weight > 0) return Math.max(1, Math.round(weight * 10));
-    return 0;
-  };
-
-  const items = entries.map(([id, raw]) => {
-    const c = raw && typeof raw === "object" ? raw : {};
+  const items = entries.map(([id, c]) => {
     // v1.2.10: label + description kan være enten string (legacy auto-gen, direkte-edit)
     // eller locale-objekt (ekstern-LLM-handoff, fra v1.2.7+ prompt). Bruk localize-helperen
     // som håndterer begge format. Fallback til humaniseCriterionId hvis lokal-strengen er
@@ -302,8 +348,8 @@ function renderPreviewCriteria(criteria, t, tf, localize = (v) => (typeof v === 
       const v = localize(c.description);
       return typeof v === "string" ? v : "";
     })();
-    const maxScore = resolveMaxScore(c);
-    const candidateVisible = isCandidateVisible(raw);
+    const maxScore = Number(c.maxScore) || 0;
+    const candidateVisible = isCandidateVisible(c);
     const weightHtml = maxScore > 0
       ? `<span class="preview-criterion-weight">${escapeHtml(t("shell.criteria.weight"))}: ${maxScore}</span>`
       : "";
@@ -326,7 +372,7 @@ function renderPreviewCriteria(criteria, t, tf, localize = (v) => (typeof v === 
       </li>`;
   }).join("");
 
-  const totalWeight = entries.reduce((sum, [, c]) => sum + resolveMaxScore(c), 0);
+  const totalWeight = entries.reduce((sum, [, c]) => sum + (Number(c.maxScore) || 0), 0);
   const totalHtml = totalWeight > 0
     ? `<p class="preview-criteria-total"><strong>${escapeHtml(t("shell.criteria.totalWeight"))}:</strong> ${totalWeight}</p>`
     : "";

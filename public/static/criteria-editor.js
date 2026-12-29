@@ -19,7 +19,7 @@
  * uttrekket bare vært en flytting, og logikken hadde fortsatt bare vært nådd gjennom e2e.
  */
 import { escapeHtml } from "./html-escape.js";
-import { isCandidateVisible, localizeValueForLocale } from "./admin-content-preview.js";
+import { isCandidateVisible, localizeValueForLocale, normalizeCriteria } from "./admin-content-preview.js";
 
 /**
  * #1049-oppfoelging / uttrekksplanen steg 1: spraaket sendes INN, det leses ikke fra modulen.
@@ -86,25 +86,27 @@ export function computeCriteriaDiff(existing, next, locale) {
  */
 export function buildEditorStateFromCriteriaRecord(source, locale) {
   if (!source || typeof source !== "object") return [];
-  return Object.entries(source).map(([id, raw]) => {
-    const c = raw && typeof raw === "object" ? raw : {};
-    // v1.1.78: for sparse legacy criteria with only `weight` (no maxScore), derive
-    // maxScore from weight × 10 so the slider opens at a meaningful position.
-    const derivedFromWeight = Number(c.weight) > 0 ? Math.max(1, Math.round(Number(c.weight) * 10)) : 0;
-    const initialMaxScore = Number(c.maxScore) > 0
-      ? Number(c.maxScore)
-      : (derivedFromWeight > 0 ? derivedFromWeight : 5);
+  return Object.entries(normalizeCriteria(source, locale)).map(([id, c]) => {
     // v1.2.10: c.label/c.description kan være string ELLER locale-objekt.
     // #902: read in the locale being edited — reading in the UI language put English criteria
     // beside Norwegian scenario text, and what was typed was written back as the edited language.
     const rawLabel = localizeValueForLocale(c.label, locale);
     const rawDesc = localizeValueForLocale(c.description, locale);
+    const hasLabel = typeof rawLabel === "string" && Boolean(rawLabel.trim());
+    const shown = {
+      label: hasLabel ? rawLabel : humaniseCriterionId(String(id)),
+      description: typeof rawDesc === "string" ? rawDesc : "",
+      maxScore: Math.max(1, Math.min(10, Number(c.maxScore) > 0 ? Number(c.maxScore) : 5)),
+      candidateVisible: isCandidateVisible(c),
+    };
     return {
       id: String(id),
-      label: typeof rawLabel === "string" && rawLabel.trim() ? rawLabel : humaniseCriterionId(String(id)),
-      description: typeof rawDesc === "string" ? rawDesc : "",
-      maxScore: Math.max(1, Math.min(10, initialMaxScore)),
-      candidateVisible: isCandidateVisible(c),
+      ...shown,
+      // #1223: det som er lagret, og det editoren viste. Står kriteriet urørt, lagres det som det er lagret, uansett form.
+      original: { stored: source[id], shown },
+      // Navnet editoren laget av id-en, ikke noe forfatteren har skrevet. Lagringen skriver det ikke ned så lenge det står urørt.
+      ...(hasLabel ? {} : { generatedLabel: shown.label }),
+      ...(c.scaleFromText ? { scaleFromText: true } : {}),
       // #902: the editor shows ONE language, but the stored value may hold three. Carry the whole
       // stored value and the locale it is being edited in, so the save can merge instead of
       // replacing — writing back a bare string deleted the two languages never shown.
@@ -113,6 +115,16 @@ export function buildEditorStateFromCriteriaRecord(source, locale) {
       locale,
     };
   });
+}
+
+/** Står kriteriet slik editoren viste det første gang? Kortene leses med `trim`, så mellomrom i kantene er ingen endring. */
+export function isUntouchedCriterion(c) {
+  const shown = c?.original?.shown;
+  if (!shown) return false;
+  return String(c.label ?? "").trim() === shown.label.trim()
+    && String(c.description ?? "").trim() === shown.description.trim()
+    && Number(c.maxScore) === shown.maxScore
+    && Boolean(c.candidateVisible) === shown.candidateVisible;
 }
 
 export function captureLatestCriteriaState(container, fallbackState) {
@@ -132,6 +144,9 @@ export function captureLatestCriteriaState(container, fallbackState) {
       // exactly how the bare-string write survived the first fix.
       storedLabel: fallback.storedLabel,
       storedDescription: fallback.storedDescription,
+      ...(fallback.original ? { original: fallback.original } : {}),
+      ...(fallback.generatedLabel ? { generatedLabel: fallback.generatedLabel } : {}),
+      ...(fallback.scaleFromText ? { scaleFromText: true } : {}),
       locale: fallback.locale,
     };
   });

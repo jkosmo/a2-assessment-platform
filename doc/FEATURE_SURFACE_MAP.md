@@ -2373,3 +2373,18 @@ ellers de lagrede administratorene.
 
 **Nytt varsel til administratorene:** bruk funksjonen. Et eget oppslag på rollen finner ingen i prod, og `stored-role-lookup-guard` stopper det.
 Teksten under feltet sier hva mottakerne får, og må følge med.
+
+## 48. «Hva sier dette kriteriet?» — tre lagringsformer, og alle leserne må kunne dem (#1223, 2.235.0)
+
+`RubricVersion.criteriaJson` har per kriterium ren tekst (`"0–4: 0 = …"`, fra skillet), en tekst per språk (`{ nb, nn, "en-GB" }`) eller et
+objekt (`{ label, description, maxScore, … }`, fra plattformen).
+
+| Leser | Hvor | Test |
+|---|---|---|
+| KI-vurdereren | `parseRubricCriteriaForPrompt` i `AssessmentInputFactory.ts` | `unit/rubric-criteria-prompt-1135` |
+| Deltakeren, før og etter vurderingen | `participantCriteria.ts` | `unit/participant-criteria-1124` |
+| Innstillinger, forhåndsvisningen, forslagene og «Regenerer» | `normalizeCriterion` i `admin-content-preview.js` | `dom/criteria-stored-forms-1223`, `e2e/admin-content-skill-criteria-1223` |
+| Skillets egen kontroll | `rubric-check.mjs` | `unit/rubric-check-1122` |
+
+**Ny leser i klienten:** gå gjennom `normalizeCriteria`, aldri rett på `criteria[id].description`. **Ny lagring:** det som ikke er endret, sendes som
+det er lagret.

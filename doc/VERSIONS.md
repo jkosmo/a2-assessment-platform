@@ -2,6 +2,52 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.235.0 - 2026-12-29
+
+Kriterier laget med skillet mister ikke lenger teksten når noe lagres i Innstillinger (#1223). Ingen migrering.
+
+- **Innstillinger og forhåndsvisningen viser teksten og skalaen** også når kriteriet er lagret som ren tekst (slik skillet leverer det)
+  eller som en tekst per språk. Før var beskrivelsen tom og skalaen 0–5.
+- **Endres bare den praktiske vekten, sendes kriteriene nøyaktig som de er lagret.** Før ble alle skrevet på nytt uten beskrivelse.
+- **Et kriterium forfatteren ikke endrer, lagres nøyaktig som det er lagret,** uansett form. Det gjelder i Innstillinger og når bare noen av
+  forslagene fra «Foreslå nye kriterier» godtas. «Regenerer» bevarer de andre språkene.
+- Navnet editoren lager av id-en («Begrunnelse» av `begrunnelse`) lagres bare når forfatteren endrer det.
+- **Skalaen blir stående i teksten når den kom derfra.** Et eget tall gjelder alle språk, og teksten kan ha ulik skala per språk. Tallet lagres
+  bare når forfatteren endrer det, eller når teksten ikke lenger sier det. Skriver forfatteren en ny skala i teksten, gjelder den.
+
+**Omfang:** i kopien av prod-databasen fra 26.12.2026 har 17 av 19 aktive fritekstmoduler kriteriene som ren tekst. Ingen modulversjon hadde
+mistet teksten da.
+
+**Kjente mangler:** et kriterium med skala over 10 vises med 10. Endres teksten på ett språk, blir de andre språkene stående med den gamle teksten
+(#1217 oversetter dem). Har språkene ulik skala, og forfatteren fjerner skalaen fra den ene teksten, gjelder tallet i editoren alle språkene. Byttes
+språket mens et forslag lages, sammenligner dialogen med teksten på feil språk. #1217 krever samme skala på alle språk.
+
+**Rotårsak:** #1135 lærte tjeneren å lese alle tre lagringsformene, men ingen lette etter de andre leserne. Testene for editoren brukte bare
+objekter, som plattformen selv lager, aldri det skillet leverer. Den nye testen bruker tjenerens leser som fasit: det KI-vurdereren får, skal være
+likt før og etter en tur gjennom editoren.
+
+**Nye tester:** `test/dom/criteria-stored-forms-1223.dom.test.js` (20), `test/e2e/admin-content-skill-criteria-1223.spec.ts` (5) og tre om forslagene i
+`admin-content-workspaces`. 41 mutasjoner gir alle rød test.
+
+**QA-lesing (Codex): NO-GO** i første runde. Uendrede kriterier ble skrevet om fra tekst til objekt med én skala, så en tekst med ulik skala per
+språk ble vurdert feil. **Rotårsak:** planen sa at uendrede kriterier ikke skal skrives om, men jeg bygde en omskriving som skulle bety det samme, og
+testet betydningen på tilfeller der den gjør det. Nå lagres det uendrede som det var, og testen sammenligner det lagrede, ikke betydningen.
+
+**Runde to: NO-GO.** Et kriterium med ulik skala per språk fikk én felles skala når det selv ble redigert på engelsk, eller når et forslag ble godtatt.
+**Rotårsak:** jeg rettet det uendrede kriteriet, men så ikke etter hvor ellers tallet skrives. Regelen står nå ett sted (`scaleStaysInText`) og
+brukes av alle tre veiene som skriver et kriterium: editoren, «Regenerer» og «Foreslå nye kriterier».
+
+**Runde tre: NO-GO.** Endret forfatteren teksten fra «0–4» til «0–2» uten å røre tallet ved siden av, ble 4 lagret. **Rotårsak:** jeg spurte om
+tekst og tall er like, ikke hvem som gjelder når de er ulike. Testen dekker nå begge. Rettet samtidig: bytte av språk mens et forslag ble laget,
+kunne lagre skalaen for feil språk.
+
+**Runde fire: NO-GO** på et tilfelle som krever ulik skala per språk og at skalaen fjernes fra den ene teksten. **Ført som kjent mangel, ikke rettet:**
+17 av 19 moduler i prod har kriteriene som én tekst uten språk, der det ikke kan skje, og #1217 fjerner forutsetningen.
+
+**Kjørt på den endelige koden:** enhet 3705, DOM 135, nettleser 1561. Integrasjon 1782 er kjørt før siste omskriving; bare klientkode er endret siden.
+
+**Tilbake:** koden til 2.234.0. **Utrulling:** ingen særskilte hensyn.
+
 ## 2.234.0 - 2026-12-29
 
 E-post til administratorene går til adressene i plattforminnstillingene (#1222). Ingen migrering.

@@ -4445,7 +4445,7 @@ test.describe("admin content browser coverage", () => {
     nn: "Får fakta rett.",
   };
 
-  async function mockDriftedModule(page: Page, opts: { englishOnly?: boolean; plainString?: boolean } = {}) {
+  async function mockDriftedModule(page: Page, opts: { englishOnly?: boolean; plainString?: boolean; criteria?: Record<string, unknown>; proposedClarity?: string } = {}) {
     const moduleExport = buildMockModuleExport({
       id: "module-1",
       title: "Trade unions",
@@ -4469,6 +4469,7 @@ test.describe("admin content browser coverage", () => {
         maxScore: 5, weight: 0.5, candidateVisible: true,
       },
     };
+    if (opts.criteria) moduleExport.selectedConfiguration.rubricVersion.criteria = opts.criteria as never;
     moduleExport.selectedConfiguration.rubricVersion.scalingRule = {
       generated_from_blueprint_hash: "a-hash-from-the-previous-plan",
       practical_weight: 70,
@@ -4490,7 +4491,7 @@ test.describe("admin content browser coverage", () => {
         body: JSON.stringify({
           rubric: {
             criteria: [
-              { id: "clarity", label: "Clarity of reasoning", description: "Explains the reasoning.", maxScore: 5, candidateVisible: true },
+              { id: "clarity", label: "Clarity of reasoning", description: opts.proposedClarity ?? "Explains the reasoning.", maxScore: 5, candidateVisible: true },
               { id: "accuracy", label: "Accuracy", description: "Gets the facts right.", maxScore: 5, candidateVisible: true },
               { id: "structure", label: "Structure", description: "Follows a clear order.", maxScore: 4, candidateVisible: true },
             ],
@@ -4659,6 +4660,50 @@ test.describe("admin content browser coverage", () => {
     expect(criteria.accuracy.description).toEqual(ACCURACY_DESCRIPTION);
     // Deselected, so it is not in the new rubric at all.
     expect(criteria.structure).toBeUndefined();
+  });
+
+  test("#1223: accepting one proposal keeps the text of the skill's plain text criteria", async ({ page }) => {
+    const evidence = "0–2: 0 = none; 1 = some; 2 = all";
+    const accuracy = "0–3: 0 = wrong; 1 = mostly wrong; 3 = right";
+    const state = await mockDriftedModule(page, { criteria: { clarity: "0–4: 0 = unclear; 2 = partly; 4 = clear", evidence, accuracy } });
+    await openDriftDiff(page);
+    // The dialog reads the stored scale out of the text: 0–4 becomes 5.
+    await expect(page.locator(".drift-diff-row--changed", { hasText: "Clarity of reasoning" })).toContainText("4 → 5");
+    // The author takes the new wording of one criterion and declines a removal, another change and an addition.
+    for (const id of ["evidence", "accuracy", "structure"]) {
+      await page.locator(`input[data-diff-checkbox][data-criterion-id="${id}"]`).uncheck();
+    }
+    await clickEnabledButton(page, "Accept selected");
+    await expect.poll(() => state.lastModuleVersionBody?.rubric?.criteria).toBeTruthy();
+    const criteria = state.lastModuleVersionBody.rubric.criteria;
+    expect(Object.keys(criteria).sort()).toEqual(["accuracy", "clarity", "evidence"]);
+    expect(criteria.accuracy).toBe(accuracy);
+    expect(criteria.evidence).toBe(evidence);
+    expect(state.lastModuleVersionBody.rubric.scalingRule.max_total).toBe(10);
+    expect(criteria.clarity.description).toEqual({ nb: "0–4: 0 = unclear; 2 = partly; 4 = clear", "en-GB": "Explains the reasoning." });
+  });
+
+  for (const switchLanguage of [false, true]) test(`#1223: a scale the text states stays in the text, so each language keeps its own${switchLanguage ? ", also when the language is switched meanwhile" : ""}`, async ({ page }) => {
+    const state = await mockDriftedModule(page, {
+      criteria: { clarity: { nb: "0–2: 0 = uklart; 2 = klart", "en-GB": "0–5: 0 = unclear; 5 = clear" } },
+      proposedClarity: "0–5: 0 = no reasoning; 5 = full reasoning",
+    });
+    if (switchLanguage) {
+      // The proposal is answered only once the author has switched to Norwegian.
+      await page.route("**/api/admin/content/generate/rubric", async (route: Route) => {
+        await page.locator(".form-page-languages button", { hasText: /Norsk bokmål/ }).click();
+        await expect(page.locator("#previewEditTaskText")).not.toHaveValue(REWRITTEN_SCENARIO);
+        await route.fallback();
+      });
+    }
+    await openDriftDiff(page);
+    await clickEnabledButton(page, "Accept all");
+    await expect.poll(() => state.lastModuleVersionBody?.rubric?.criteria).toBeTruthy();
+    const { clarity } = state.lastModuleVersionBody.rubric.criteria;
+    // A number here would make the assessor use 0–5 for the Norwegian text too.
+    expect(clarity).not.toHaveProperty("maxScore");
+    expect(clarity.weight).toBeGreaterThan(0);
+    expect(clarity.description).toEqual({ nb: "0–2: 0 = uklart; 2 = klart", "en-GB": "0–5: 0 = no reasoning; 5 = full reasoning" });
   });
 
   test("accept-all merges too, and a brand-new criterion is stored as the one language it has", async ({ page }) => {

@@ -10,8 +10,8 @@ import { escapeHtml } from "./html-escape.js";
 import { mergeLocaleInto } from "./localized-value.js";
 import { apiFetch } from "/static/api-client.js";
 import { showToast } from "/static/toast.js";
-import { localizeValueForLocale } from "/static/admin-content-preview.js";
-import { captureLatestCriteriaState, buildDriftDiffModalHtml, computeCriteriaDiff } from "/static/criteria-editor.js";
+import { criteriaMaxTotal, localizeValueForLocale, normalizeCriteria, normalizeCriterion, scaleStaysInText } from "/static/admin-content-preview.js";
+import { captureLatestCriteriaState, buildDriftDiffModalHtml, computeCriteriaDiff, isUntouchedCriterion } from "/static/criteria-editor.js";
 
 /**
  * @param {object} ctx  skallets tilstand som get/set-egenskaper og skallets funksjoner som referanser.
@@ -168,6 +168,7 @@ export function createCriteriaTools(ctx) {
     const totalMax = valid.reduce((sum, c) => sum + (Number(c.maxScore) || 0), 0) || 1;
     return Object.fromEntries(valid.map((c, idx) => {
       const baseId = c.id ?? slugifyLabel(c.label) ?? `criterion_${idx + 1}`;
+      if (isUntouchedCriterion(c)) return [String(baseId), c.original.stored];
       // #902: merge the edited language into whatever was stored. A criterion the editor never
       // localized (`storedLabel` absent — a brand-new one, or a caller that does not track it)
       // keeps the old bare-string behaviour, which the reader still understands as "one language".
@@ -180,12 +181,14 @@ export function createCriteriaTools(ctx) {
         if (edited === localizeValueForLocale(stored ?? "", locale)) return stored;
         return mergeLocaleInto(stored, locale, edited);
       };
-      const label = mergeIfEdited(c.storedLabel, c.label) ?? c.label;
+      const untouchedGeneratedLabel = Boolean(c.generatedLabel) && c.label === c.generatedLabel;
+      const label = untouchedGeneratedLabel ? (c.storedLabel ?? "") : (mergeIfEdited(c.storedLabel, c.label) ?? c.label);
       const description = mergeIfEdited(c.storedDescription, c.description ?? "") ?? "";
+      const numberUntouched = Number(c.maxScore) === c.original?.shown.maxScore;
       return [String(baseId), {
         label,
         description,
-        maxScore: Number(c.maxScore),
+        ...(scaleStaysInText(c, description, c.maxScore, locale, numberUntouched) ? {} : { maxScore: Number(c.maxScore) }),
         weight: Number(((Number(c.maxScore) || 0) / totalMax).toFixed(2)),
         candidateVisible: Boolean(c.candidateVisible),
         // B3 (#450): direct-edit always counts as manual editing — the user explicitly chose
@@ -346,7 +349,7 @@ export function createCriteriaTools(ctx) {
     // LIVE locale. Switch language while the call is in flight and the generated text is filed
     // under a language it was never written in.
     const newCriteriaRecord = llmCriteriaArrayToStorageRecord(newCriteriaArr, requestedLocale);
-    const existing = ctx.bundle?.selectedConfiguration?.rubricVersion?.criteria ?? {};
+    const existing = normalizeCriteria(ctx.bundle?.selectedConfiguration?.rubricVersion?.criteria, ctx.contentLocale);
     const diff = computeCriteriaDiff(existing, newCriteriaRecord, ctx.contentLocale);
 
     openDriftDiffModal(diff, newCriteriaRecord);
@@ -497,31 +500,37 @@ export function createCriteriaTools(ctx) {
   //   - changed id, accepted   → proposed MERGED onto existing (#919 — see below)
   //   - changed id, not accepted → keep existing
   //   - unchanged              → keep existing
-  // Weights are recomputed from the resulting maxScore totals so scalingRule.max_total stays
-  // coherent — done downstream by the backend on POST, but we pre-normalise here too.
+  // The weight is recomputed only for what was accepted; the rest is kept exactly as stored (#1223).
+  // Nothing reads the weight when a criterion has a maxScore.
   function mergeProposedCriteria(diff, proposedRecord, acceptedIds) {
     const result = {};
-    const existing = ctx.bundle?.selectedConfiguration?.rubricVersion?.criteria ?? {};
+    // #1223: det som beholdes, beholdes som det er lagret. Bare det godtatte skrives på nytt.
+    const stored = ctx.bundle?.selectedConfiguration?.rubricVersion?.criteria ?? {};
+    const existing = normalizeCriteria(stored, ctx.contentLocale);
+    const written = new Set();
 
     for (const { id } of diff.unchanged) {
-      result[id] = existing[id];
+      result[id] = stored[id];
     }
-    for (const { id, prev } of diff.removed) {
-      if (!acceptedIds.has(id)) result[id] = prev;
+    for (const { id } of diff.removed) {
+      if (!acceptedIds.has(id)) result[id] = stored[id];
     }
     for (const { id } of diff.changed) {
-      result[id] = acceptedIds.has(id) ? mergeProposedCriterion(existing[id], proposedRecord[id]) : existing[id];
+      result[id] = acceptedIds.has(id) ? mergeProposedCriterion(existing[id], proposedRecord[id]) : stored[id];
+      if (acceptedIds.has(id)) written.add(id);
     }
     for (const { id } of diff.added) {
       // Nothing to merge against — a brand-new criterion exists in exactly the language the
       // generator was asked for, and `llmCriteriaArrayToStorageRecord` already tagged it as such.
-      if (acceptedIds.has(id)) result[id] = proposedRecord[id];
+      if (!acceptedIds.has(id)) continue;
+      result[id] = proposedRecord[id];
+      written.add(id);
     }
 
-    const totalMax = Object.values(result).reduce((sum, c) => sum + (Number(c?.maxScore) || 0), 0) || 1;
-    for (const [id, c] of Object.entries(result)) {
-      const maxScore = Number(c?.maxScore) || 0;
-      result[id] = { ...c, weight: Number((maxScore / totalMax).toFixed(2)) };
+    const totalMax = criteriaMaxTotal(result, ctx.contentLocale);
+    for (const id of written) {
+      const maxScore = Number(normalizeCriterion(result[id], ctx.contentLocale).maxScore) || 0;
+      result[id] = { ...result[id], weight: Number((maxScore / totalMax).toFixed(2)) };
     }
     return result;
   }
@@ -537,15 +546,21 @@ export function createCriteriaTools(ctx) {
    * the author never saw and never edited. See doc/FEATURE_SURFACE_MAP.md point 21.
    *
    * Everything that is NOT localized (maxScore, candidateVisible) comes from the proposal: that is
-   * the change being accepted. Only `label` and `description` are merged.
+   * the change being accepted. Only `label` and `description` are merged. The exception is a scale
+   * the text itself states: it stays in the text, because each language can have its own (#1223).
    */
   function mergeProposedCriterion(stored, proposed) {
     if (!proposed || typeof proposed !== "object") return proposed;
     if (!stored || typeof stored !== "object") return proposed;
+    const { maxScore, ...rest } = proposed;
+    // The language the proposal is written in, not the one on screen: the author may have switched while it was made.
+    const locale = Object.keys(Object(proposed.description))[0] ?? ctx.contentLocale;
+    const description = mergeProposedLocalizedField(stored.description, proposed.description);
     return {
-      ...proposed,
+      ...rest,
+      ...(scaleStaysInText(stored, description, maxScore, locale) ? {} : { maxScore }),
       label: mergeProposedLocalizedField(stored.label, proposed.label),
-      description: mergeProposedLocalizedField(stored.description, proposed.description),
+      description,
     };
   }
 
@@ -654,7 +669,7 @@ export function createCriteriaTools(ctx) {
       // criteria and deleted nb and nn. When the generator reuses an existing id, that criterion
       // still has the other two languages and they must survive; only a genuinely new id has
       // nothing behind it. The stage plan promises exactly this ("de andre språkene urørt").
-      const storedCriteria = ctx.bundle?.selectedConfiguration?.rubricVersion?.criteria ?? {};
+      const storedCriteria = normalizeCriteria(ctx.bundle?.selectedConfiguration?.rubricVersion?.criteria, requestedLocale);
       const mapped = generated.map((c) => {
         const id = String(c.id ?? slugifyLabel(c.label) ?? "criterion");
         const previous = storedCriteria[id];
@@ -670,6 +685,7 @@ export function createCriteriaTools(ctx) {
           // variable feeds both now.
           storedLabel: previous?.label ?? null,
           storedDescription: previous?.description ?? null,
+          ...(previous?.scaleFromText ? { scaleFromText: true } : {}),
           locale: requestedLocale,
         };
       });
