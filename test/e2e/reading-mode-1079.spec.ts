@@ -166,11 +166,17 @@ test.describe("lesemodus — kurset viker når en seksjon leses (#1079)", () => 
   test("språkbytte mens seksjonen er åpen: lesemodus står", async ({ page }) => {
     await åpneKurset(page, 1280);
     await åpneSeksjonen(page);
+    // Teksten svarer sent, så panelet står tomt en stund etter omtegningen.
+    await page.route("**/api/courses/c1/sections/*", async (route: Route) => {
+      await new Promise((r) => setTimeout(r, 300));
+      await route.fallback();
+    });
     // Fokus settes eksplisitt: det er det omtegningen ikke skal ta (2.85.2).
     await page.locator("#localeSelect").focus();
     await page.locator("#localeSelect").selectOption("en-GB");
-    await expect(page.locator("#sectionReaderBody .content-cards")).toBeVisible();
+    // Først hodet på engelsk, så teksten: spurt i motsatt rekkefølge kan det være den GAMLE teksten som er synlig (rødt i CI 31.12.2026).
     await expect(page.locator(".course-reading-position")).toHaveText("Step 1 of 3");
+    await expect(page.locator("#sectionReaderBody .content-cards")).toBeVisible();
     const m = await hvaSomVises(page);
     expect(m.kurshode, "kurskortets hode er fortsatt borte").toBe(0);
     expect(m.andreSteg, "de andre stegene er fortsatt borte").toBe(0);
