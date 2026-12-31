@@ -77,7 +77,7 @@ _Skip this section if no infra files are changed._
 **Idempotency and runtime correctness** _(see AGENTS.md / CLAUDE.md invariants)_
 - [ ] A second deploy with no changes produces the same result (no drift, no version churn).
 - [ ] This change cannot produce a green deploy with a broken runtime — MSI sidecar, KV reference resolution, and `/healthz` are all verified independently from ARM validation.
-- [ ] `az deployment group what-if` output was reviewed for staging (and prod, if applicable) — paste the relevant diff in the PR description or link it.
+- [ ] `az deployment group what-if` output was reviewed for prod (`bicep-whatif-prod.yml`) — paste the relevant diff in the PR description or link it.
 
 **Scenario matrix** _(fill in for Bicep changes)_
 

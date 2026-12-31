@@ -219,7 +219,7 @@ Test on staging first; verify Azure CLI / outbound HTTPS still works after.
 
 These checks add time but are non-negotiable:
 
-- ARM What-If on PRs (bicep-whatif.yml) — catches destructive infra changes before merge
+- ARM What-If against prod before an infra change (`bicep-whatif-prod.yml`, started by hand; the automatic staging variant was deleted in #1205) — catches destructive infra changes before merge
 - `/healthz` smoke test after every deploy — the May 2026 staging outage was undetected without this
 - Azure OIDC login — no stored credentials
 - `npm ci --ignore-scripts` — supply chain protection

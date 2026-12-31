@@ -112,7 +112,7 @@ jobs:
           # az deployment group create must first verify the current subscription matches an
           # explicit param (defense against the May 2026 wrong-subscription incident). See #420.
           fail=0
-          for script in scripts/azure/deactivate-app-layer.ps1 scripts/azure/deploy-environment.ps1 scripts/azure/activate-staging-app-layer.ps1; do
+          for script in scripts/azure/deploy-environment.ps1; do
             [ -f "$script" ] || continue
             if grep -qE 'az (webapp|resource|group) delete|az deployment group create' "$script"; then
               # Either an explicit assertion against `az account show --query id` OR az account set

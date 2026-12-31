@@ -2934,3 +2934,14 @@ ble stående til neste innlogging. Å spørre Entra krever ny tilgang for appen.
   forfatteren ikke har åpnet.
 
 **Plan:** `doc/design/PLAN_1217_KRITERIER_PAA_TRE_SPRAAK.md` · **Status:** godtatt av produkteier
+
+## Stage kommer ikke tilbake i Azure (#1205, 2026-12-21)
+
+Stage kjører på egen server. Koden som startet, stoppet, rullet ut og sammenlignet app-laget for stage i Azure, slettes i tre deler: filene ingen
+utrulling bruker (31.12.2026), så `deploy-app.yml`, så `deploy-azure.yml`.
+
+- **Ressursgruppa for stage og GitHub-miljøet `staging` skal stå.** Stage på egen server bruker lagring, språkmodell, e-post og Key Vault der, og
+  `benchmark-models.yml` bruker GitHub-miljøet.
+- **Konsekvens:** en endring i Bicep sammenlignes ikke lenger automatisk med noe miljø. `bicep-whatif-prod.yml` må startes for hånd før utrulling.
+
+**Hvorfor:** app-laget kostet om lag 560 kr i måneden, og én feil bryter kunne opprette det på nytt. · **Status:** avgjort av produkteier

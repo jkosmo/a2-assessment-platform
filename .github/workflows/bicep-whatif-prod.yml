@@ -1,9 +1,8 @@
 name: Bicep what-if (production, manual)
 
-# #419: prod what-if as a manual pre-merge check. Cannot run on pull_request like the
-# staging variant because:
-#   - Prod uses a different Azure tenant (CLAUDE.md tenant-split table)
-#   - The production GitHub environment has approval gates that would block PR-time runs
+# #419: prod what-if as a manual pre-merge check. It cannot run on pull_request, because the
+# production GitHub environment has approval gates that would block PR-time runs. It is the only
+# what-if since the staging variant was deleted (#1205); nothing runs it for you.
 #
 # Usage: before merging a PR that touches Bicep or the deploy script, trigger this
 # workflow manually with the PR number. The diff is posted as a PR comment.

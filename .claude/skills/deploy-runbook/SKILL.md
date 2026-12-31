@@ -25,8 +25,8 @@ one core, and 640 MB shared by web, worker and parser. B1 has 1.75 GB, but the p
   the commit after 4159bf69, but workflows run from `main`: until that commit is on `main`, the default there is still
   `false`, so keep passing it explicitly.
 - **Infra changes** (Bicep, workflows, `scripts/azure`) can no longer be tried on an Azure stage first. Run the prod
-  what-if (below), deploy outside working hours, and watch `/version` and `/healthz` on web and worker. If an Azure
-  stage is ever needed again: `activate-staging-app-layer` (untested; starts with an empty database).
+  what-if (below), deploy outside working hours, and watch `/version` and `/healthz` on web and worker. The Azure stage
+  is not coming back (#1205, `doc/DECISIONS.md`).
 
 ## Which deploy workflow to use
 
@@ -63,4 +63,4 @@ Before merging a PR that touches `infra/azure/*.bicep` or `scripts/azure/deploy-
 gh workflow run bicep-whatif-prod.yml -f pr_number=<PR_NUMBER>
 ```
 
-The diff is posted as a PR comment. Staging what-if runs automatically on PR; prod what-if is manual because the production GitHub environment has approval gates that would block PR-time auto-runs (#419).
+The diff is posted as a PR comment. Nothing runs it automatically: the production GitHub environment has approval gates that would block PR-time runs (#419), and the staging what-if is deleted (#1205).

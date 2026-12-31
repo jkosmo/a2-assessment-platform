@@ -39,24 +39,20 @@ action group.
 - Stage itself runs on a self-hosted server. Its address and access are only in `doc/ENVIRONMENTS.local.md`.
 - **Every prod deploy passes `skip_staging=true`** to `deploy-app.yml` or `deploy-azure.yml`. Without it,
   `deploy-app.yml` fails in the stage job and skips prod, and `deploy-azure.yml` recreates the Azure stage.
-- The staging Bicep what-if on PRs still runs against the resource group; it now shows the app layer as new resources.
-- To bring the Azure stage back: `activate-staging-app-layer` (not tried since; the database starts empty).
+- The app layer is not coming back to Azure (decided 2026-12-21, #1205). The workflows that started, stopped and compared
+  it are deleted. **Do not delete the resource group or the GitHub environment `staging`:** the self-hosted stage and
+  `benchmark-models.yml` use them.
+- The only Bicep what-if is the manual `bicep-whatif-prod.yml`. Nothing runs on PRs.
 
 ## Artifacts
 - Infrastructure template: `infra/azure/main.bicep`
 - Deployment script: `scripts/azure/deploy-environment.ps1`
-- App-layer deactivation script: `scripts/azure/deactivate-app-layer.ps1`
-- PostgreSQL compute state script: `scripts/azure/set-postgres-compute-state.ps1`
 - Cost guardrails script: `scripts/azure/configure-cost-guardrails.ps1`
 - CI/CD workflow: `.github/workflows/deploy-azure.yml`
-- App-layer activation workflow: `.github/workflows/activate-staging-app-layer.yml`
-- App-layer deactivation workflow: `.github/workflows/deactivate-staging-app-layer.yml`
 - Observability runbook: `doc/OBSERVABILITY_RUNBOOK.md`
 - Restore runbook: `doc/PRODUCTION_RESTORE_RUNBOOK.md`
 - Logical export runbook: `doc/PRODUCTION_LOGICAL_EXPORT_RUNBOOK.md`
-- Environment variable templates:
-- `.azure/environments/staging.env.example`
-- `.azure/environments/production.env.example`
+- Environment variable template: `.azure/environments/production.env.example`
 
 ## Architecture (cost-optimized baseline)
 - Azure App Service Linux (Node 22) on small SKU (`B1` default).
@@ -245,41 +241,9 @@ The full deploy (`deploy-azure.yml` → `deploy-environment.ps1`) does several *
 **Deploy-SP Key Vault Secrets User grant (#470).** Bicep creates a `Microsoft.Authorization/roleAssignments` granting the deploy service principal `Key Vault Secrets User` on the `DATABASE-URL` secret (least-privilege). Driven by the `DEPLOY_PRINCIPAL_ID` environment variable per env (staging `36b2fabb-…`, production `cba285e6-…`). Self-heals: on the *first* deploy of a new RG the grant doesn't exist yet when the pre-flight runs, so the credential guard forces a PG update that deploy; subsequent deploys read and skip. If the env var is unset the grant is silently skipped and #410 falls back to safe-but-noisier behavior (forces PG update every deploy).
 
 ## Redeploy runbook
-Redeploy staging:
-1. Push the desired commit to `main` or trigger `.github/workflows/deploy-azure.yml`.
-2. Confirm the `deploy-staging` job completes.
-3. Verify the workflow logs include both `PostgreSQL server` and `PostgreSQL database` outputs.
-4. Verify `/healthz`, `/version`, and a minimal participant flow in staging.
-5. If `/healthz` is green but `/version` still shows the previous release, restart the staging web app once and re-check `/version` before treating the deploy as failed. This has happened intermittently on App Service even when the workflow deployed the correct package.
-
-## Staging app-layer pause / resume
-Use this mode when you want to remove staging App Service compute cost while preserving the staging database and supporting Azure resources.
-
-What deactivation does:
-- Deletes the staging web, worker, and parser App Services.
-- Deletes the staging App Service plan.
-- Disables staging metric alerts and scheduled query rules so they do not keep evaluating against a missing app layer.
-- Stops staging PostgreSQL compute while preserving PostgreSQL storage and database contents.
-- Preserves PostgreSQL, Key Vault, App Insights, Log Analytics, Communication Services, and other non-App-Service resources in the staging resource group.
-
-What activation does:
-- Starts staging PostgreSQL compute and waits for the server to become ready.
-- Re-runs the normal staging deployment path.
-- Recreates the App Service plan and the three staging apps.
-- Reapplies the Bicep-managed alert rules in their enabled state.
-- Rebuilds and deploys the selected Git ref, then runs the usual health checks.
-
-Workflows:
-1. Deactivate app layer: trigger `.github/workflows/deactivate-staging-app-layer.yml` and type `DEACTIVATE_STAGING_APP_LAYER` as confirmation.
-2. Activate app layer: trigger `.github/workflows/activate-staging-app-layer.yml` and optionally choose which `ref` to deploy.
-
-Operational note:
-- This is staging-only by design. The deactivation script refuses to run against production.
-- Activation time is similar to a normal staging redeploy because the plan and apps are recreated before the package deploy and health verification complete.
-
 Redeploy production:
-1. Trigger `.github/workflows/deploy-azure.yml` with `deploy_production=true` and the desired `ref`.
-2. Wait for `deploy-staging` to complete first.
+1. Verify the version on the self-hosted stage first (`doc/ENVIRONMENTS.local.md`).
+2. Trigger `.github/workflows/deploy-azure.yml` with `deploy_production=true`, `skip_staging=true` and the desired `git_ref` (full SHA).
 3. Approve the `production` GitHub Environment gate.
 4. Verify the workflow logs include both `PostgreSQL server` and `PostgreSQL database` outputs.
 5. Record the workflow run URL and deployed commit SHA.
@@ -302,10 +266,10 @@ Steps:
 1. Identify the last known good commit.
 2. Trigger `.github/workflows/deploy-azure.yml` with:
    - `deploy_production=true`
-   - `ref=<last-known-good-ref>`
-3. Wait for `deploy-staging` to complete.
-4. Approve the `production` environment gate.
-5. Re-run the same post-deploy verification checklist.
+   - `skip_staging=true`
+   - `git_ref=<last-known-good-ref>` (full SHA)
+3. Approve the `production` environment gate.
+4. Re-run the same post-deploy verification checklist.
 
 ### Unsafe rollback case: schema/data uncertainty
 Do not do a blind application rollback when any of these are true:

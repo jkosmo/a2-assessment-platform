@@ -9,7 +9,6 @@ on:
         default: "production"
         type: choice
         options:
-          - staging
           - production
       base_url:
         description: "Optional explicit app URL (otherwise discover from Azure)"

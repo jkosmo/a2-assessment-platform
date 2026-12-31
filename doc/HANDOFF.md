@@ -580,12 +580,8 @@ npm run test:stage
 
 **Utrulling til stage:**
 
-```bash
-gh workflow run "Deploy App Only (no infra)" --repo jkosmo/a2-assessment-platform \
-  --ref main -f deploy_production=false -f skip_staging=false -f git_ref=<FULL SHA>
-```
-
-`--ref main` og full SHA. `--ref dev` gir en stille «skipped», kort SHA gir checkout-feil.
+Stage kjører på egen server, ikke i Azure (siden 22.11.2026). Kommandoen står i `doc/ENVIRONMENTS.local.md`. Bruk full SHA.
+⚠️ Start aldri en utrulling i GitHub med `skip_staging=false`: `deploy-azure.yml` oppretter da hele det gamle stage-miljøet på nytt.
 Verifiser alltid med `curl <app>/version` mot appen — kjøringens farge lyver begge veier.
 Vertsnavnene står i `doc/ENVIRONMENTS.local.md` (gitignorert, skal ikke skrives ut).
 
