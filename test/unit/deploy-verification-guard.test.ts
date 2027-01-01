@@ -25,15 +25,18 @@ import { describe, expect, it } from "vitest";
 const les = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 
 describe("deployen verifiseres av en maskin, uansett utfall", () => {
-  it("⚠️ røyktesten kjører alltid — ikke bare når alt gikk bra", () => {
-    const yml = les("../../.github/workflows/deploy-app.yml");
+  // Begge utrullingene (#1205 del 3): deploy-azure.yml hadde `if: success()` til 2027-01-01, fordi vakta bare leste deploy-app.yml.
+  const UTRULLINGER = ["deploy-app.yml", "deploy-azure.yml"];
+
+  it.each(UTRULLINGER)("⚠️ %s: røyktesten kjører alltid — ikke bare når alt gikk bra", (fil) => {
+    const yml = les(`../../.github/workflows/${fil}`);
     const linjer = yml.split("\n");
 
     const steg: { navn: string; betingelse: string | null }[] = [];
     linjer.forEach((linje, i) => {
       if (!linje.includes("name: Post-deploy /healthz smoke test")) return;
-      // Betingelsen står på linja rett under navnet i dette oppsettet.
-      const neste = linjer[i + 1]?.trim() ?? "";
+      // Betingelsen står rett under navnet, etter eventuelle kommentarer.
+      const neste = linjer.slice(i + 1).map((l) => l.trim()).find((l) => !l.startsWith("#")) ?? "";
       steg.push({ navn: "smoke", betingelse: neste.startsWith("if:") ? neste : null });
     });
 
@@ -49,10 +52,12 @@ describe("deployen verifiseres av en maskin, uansett utfall", () => {
     ).toBe("");
   });
 
-  it("⚠️ deploy-app.yml har bare prod-jobben, og den starter bare når noen ber om prod fra main", () => {
-    // #1205 del 2: vilkåret mistet sjekken av stage-jobben. De tre som står igjen, er det som hindrer en utilsiktet
+  it.each(UTRULLINGER)("⚠️ %s har bare prod-jobben, og den starter bare når noen ber om prod fra main", (fil) => {
+    // #1205 del 2 og 3: vilkåret mistet sjekken av stage-jobben. De tre som står igjen, er det som hindrer en utilsiktet
     // utrulling, sammen med godkjenningen i GitHub-miljøet `production`.
-    const yml = les("../../.github/workflows/deploy-app.yml").replace(/\r\n/g, "\n");
+    const yml = les(`../../.github/workflows/${fil}`).replace(/\r\n/g, "\n");
+    const utløsere = yml.slice(yml.indexOf("\non:\n"), yml.indexOf("\npermissions:\n"));
+    expect([...utløsere.matchAll(/^ {2}([\w-]+):$/gm)].map((treff) => treff[1]), "bare start for hånd").toEqual(["workflow_dispatch"]);
     const jobber = yml.slice(yml.indexOf("\njobs:\n"));
     expect([...jobber.matchAll(/^ {2}([\w-]+):$/gm)].map((treff) => treff[1])).toEqual(["deploy-production"]);
     expect(jobber).toMatch(/^ {4}environment: production$/m);

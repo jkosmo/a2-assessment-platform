@@ -242,8 +242,8 @@ lærdom inn som en sjekk som kjører, framfor som en setning som skal huskes.
 The Azure stage app layer (App Services, plan, PostgreSQL, alerts, availability tests) was removed to save cost; Blob,
 OpenAI, ACS and Key Vault remain and the self-hosted stage uses them. Stage runs on a self-hosted server and is deployed
 with `srv utrull` over SSH. Its address and access are ONLY in `doc/ENVIRONMENTS.local.md`, never in tracked files
-(`test/environment-identifier-guard.test.js` checks it). `deploy-app.yml` deploys only prod and has no `skip_staging`
-input (#1205). `deploy-azure.yml` still has it: always pass `skip_staging=true` there, or it would recreate the Azure stage.
+(`test/environment-identifier-guard.test.js` checks it). The deploy workflows in GitHub deploy only prod,
+and have no `skip_staging` input (#1205).
 
 ### Promoting a verified version to prod while `main` advances
 

@@ -1,19 +1,16 @@
 name: Deploy Azure Environments
 
+# Full deploy: applies the Bicep template and deploys the app. Production only, started by hand. Stage is
+# self-hosted and is not deployed from GitHub (#1205, doc/AZURE_ENVIRONMENTS.md). Use deploy-app.yml when only
+# application code has changed. Run the production what-if (bicep-whatif-prod.yml) before an infra change.
+
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       deploy_production:
-        description: "Deploy production after staging (requires environment approval)"
+        description: "Set to true to deploy production (requires environment approval). Anything else does nothing."
         required: false
         default: "false"
-      skip_staging:
-        description: "Skip the Azure staging job. Default true: Azure stage is passive since 2026-11-22; false recreates it"
-        required: false
-        default: "true"
       git_ref:
         description: "Git ref (tag/SHA) to build & deploy. Empty = main HEAD. Pin a verified tag to promote it while main advances. NOTE: for infra this also applies that ref's Bicep — usually leave empty for infra deploys."
         required: false
@@ -31,121 +28,9 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy-staging:
-    # Only run on manual workflow_dispatch; a push to main runs no job at all.
-    # Skipped by default since 2026-11-22: the Azure staging app layer is removed (stage is self-hosted), and
-    # running this job applies the full Bicep, which recreates App Services, plan and PostgreSQL in staging.
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && github.event.inputs.skip_staging != 'true'
-    runs-on: ubuntu-latest
-    environment: staging
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6.0.2
-        with:
-          # Empty input → triggering commit (main HEAD); a tag/SHA pins the build to that ref.
-          ref: ${{ github.event.inputs.git_ref || github.sha }}
-
-      - name: Build deployment package
-        id: package
-        shell: bash
-        run: |
-          set -euo pipefail
-          package_path="$RUNNER_TEMP/a2-assessment-staging.zip"
-          package_root="$RUNNER_TEMP/a2-assessment-package"
-          rm -rf "$package_root" "$package_path"
-          mkdir -p "$package_root"
-          git archive --format=tar HEAD | tar -x -C "$package_root"
-          cd "$package_root"
-          npm ci --ignore-scripts
-          npm run prisma:generate
-          npm run build
-          npm prune --omit=dev --ignore-scripts
-          zip -r -q "$package_path" .
-          echo "path=$package_path" >> "$GITHUB_OUTPUT"
-
-      - name: Azure login (OIDC)
-        uses: azure/login@v3.0.0
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Deploy staging environment
-        shell: pwsh
-        run: |
-          ./scripts/azure/deploy-environment.ps1 `
-            -SubscriptionId "${{ secrets.AZURE_SUBSCRIPTION_ID }}" `
-            -EnvironmentName "staging" `
-            -Location "${{ vars.AZURE_LOCATION }}" `
-            -ResourceGroupName "${{ vars.AZURE_RESOURCE_GROUP }}" `
-            -AppNamePrefix "${{ vars.AZURE_APP_NAME_PREFIX }}" `
-            -AppServiceSkuName "${{ vars.AZURE_APP_SERVICE_SKU }}" `
-            -CostCenter "${{ vars.AZURE_COST_CENTER }}" `
-            -Owner "${{ vars.AZURE_OWNER }}" `
-            -PostgresAdministratorLogin "${{ vars.POSTGRES_ADMIN_USERNAME || 'a2platformadmin' }}" `
-            -PostgresAdministratorPassword "${{ secrets.POSTGRES_ADMIN_PASSWORD }}" `
-            -PostgresDatabaseName "${{ vars.POSTGRES_DATABASE_NAME || 'a2assessment' }}" `
-            -PostgresVersion "${{ vars.POSTGRES_VERSION || '16' }}" `
-            -PostgresSkuName "${{ vars.POSTGRES_SKU_NAME || 'Standard_B1ms' }}" `
-            -PostgresSkuTier "${{ vars.POSTGRES_SKU_TIER || 'Burstable' }}" `
-            -PostgresStorageSizeGB "${{ vars.POSTGRES_STORAGE_SIZE_GB || '32' }}" `
-            -PostgresBackupRetentionDays "${{ vars.POSTGRES_BACKUP_RETENTION_DAYS || '7' }}" `
-            -PostgresGeoRedundantBackup "${{ vars.POSTGRES_GEO_REDUNDANT_BACKUP || 'Disabled' }}" `
-            -PostgresHighAvailabilityMode "${{ vars.POSTGRES_HIGH_AVAILABILITY_MODE || 'Disabled' }}" `
-            -AuthMode "${{ vars.AUTH_MODE || 'entra' }}" `
-            -EntraTenantId "${{ vars.ENTRA_TENANT_ID }}" `
-            -EntraClientId "${{ vars.ENTRA_CLIENT_ID }}" `
-            -EntraAudience "${{ vars.ENTRA_AUDIENCE }}" `
-            -EntraSyncGroupRoles "${{ vars.ENTRA_SYNC_GROUP_ROLES }}" `
-            -EntraGroupRoleMapJson '${{ vars.ENTRA_GROUP_ROLE_MAP_JSON }}' `
-            -LlmMode "${{ vars.LLM_MODE }}" `
-            -LlmStubModelName "${{ vars.LLM_STUB_MODEL_NAME }}" `
-            -AzureOpenAiEndpoint "${{ vars.AZURE_OPENAI_ENDPOINT }}" `
-            -AzureOpenAiApiKey "${{ secrets.AZURE_OPENAI_API_KEY }}" `
-            -AzureOpenAiDeployment "${{ vars.AZURE_OPENAI_DEPLOYMENT }}" `
-            -AzureOpenAiApiVersion "${{ vars.AZURE_OPENAI_API_VERSION || '2024-10-21' }}" `
-            -AzureOpenAiTimeoutMs "${{ vars.AZURE_OPENAI_TIMEOUT_MS || '120000' }}" `
-            -AzureOpenAiTemperature "${{ vars.AZURE_OPENAI_TEMPERATURE || '0' }}" `
-            -AzureOpenAiMaxTokens "${{ vars.AZURE_OPENAI_MAX_TOKENS || '1200' }}" `
-            -AzureOpenAiTokenLimitParameter "${{ vars.AZURE_OPENAI_TOKEN_LIMIT_PARAMETER || 'auto' }}" `
-            -AzureOpenAiAuthoringTokenLimitParameter "${{ vars.AZURE_OPENAI_AUTHORING_TOKEN_LIMIT_PARAMETER || '' }}" `
-            -AzureOpenAiAssessmentDeployment "${{ vars.AZURE_OPENAI_ASSESSMENT_DEPLOYMENT || '' }}" `
-            -AzureOpenAiAuthoringDeployment "${{ vars.AZURE_OPENAI_AUTHORING_DEPLOYMENT || '' }}" `
-            -SkipRoleAssignments "${{ vars.SKIP_ROLE_ASSIGNMENTS || 'false' }}" `
-            -RoleAssignmentSalt "${{ vars.ROLE_ASSIGNMENT_SALT || '' }}" `
-            -AssessmentJobPollIntervalMs "${{ vars.ASSESSMENT_JOB_POLL_INTERVAL_MS }}" `
-            -AssessmentJobMaxAttempts "${{ vars.ASSESSMENT_JOB_MAX_ATTEMPTS }}" `
-            -ObservabilityAlertEmail "${{ vars.OBSERVABILITY_ALERT_EMAIL }}" `
-            -QueueBacklogAlertThreshold "${{ vars.QUEUE_BACKLOG_ALERT_THRESHOLD || '5' }}" `
-            -LatencyAlertThresholdSeconds "${{ vars.LATENCY_ALERT_THRESHOLD_SECONDS || '3' }}" `
-            -AppealOverdueAlertThreshold "${{ vars.APPEAL_OVERDUE_ALERT_THRESHOLD || '1' }}" `
-            -AppealSlaMonitorIntervalMs "${{ vars.APPEAL_SLA_MONITOR_INTERVAL_MS || '600000' }}" `
-            -ParticipantNotificationChannel "${{ vars.PARTICIPANT_NOTIFICATION_CHANNEL || 'log' }}" `
-            -CourseMajorEmailEnabled "${{ vars.COURSE_MAJOR_EMAIL_ENABLED || 'false' }}" `
-            -WeeklyEmailEnabled "${{ vars.WEEKLY_EMAIL_ENABLED || 'false' }}" `
-            -WeeklyEmailRecipients "${{ vars.WEEKLY_EMAIL_RECIPIENTS || '' }}" `
-            -PublicAppBaseUrl "${{ vars.PUBLIC_APP_BASE_URL || '' }}" `
-            -ParticipantNotificationWebhookUrl "${{ secrets.PARTICIPANT_NOTIFICATION_WEBHOOK_URL }}" `
-            -ParticipantNotificationWebhookTimeoutMs "${{ vars.PARTICIPANT_NOTIFICATION_WEBHOOK_TIMEOUT_MS || '5000' }}" `
-            -AcsEmailSenderDisplayName "${{ vars.ACS_EMAIL_SENDER_DISPLAY_NAME || 'A-2 læringsplattform' }}" `
-            -BudgetContactEmail "${{ vars.BUDGET_CONTACT_EMAIL }}" `
-            -MonthlyBudgetAmount "${{ vars.MONTHLY_BUDGET_AMOUNT }}" `
-            -ParserWorkerAuthKey "${{ secrets.PARSER_WORKER_AUTH_KEY }}" `
-            -DeployPrincipalId "${{ vars.DEPLOY_PRINCIPAL_ID }}" `
-            -PackagePath "${{ steps.package.outputs.path }}" `
-            -AzureFederatedClientId "${{ secrets.AZURE_CLIENT_ID }}" `
-            -AzureFederatedTenantId "${{ secrets.AZURE_TENANT_ID }}"
-
-      - name: Post-deploy /healthz smoke test
-        if: success()
-        shell: bash
-        run: bash ./scripts/azure/post-deploy-smoke.sh "${{ vars.AZURE_RESOURCE_GROUP }}"
-
   deploy-production:
-    # Only runs on manual workflow_dispatch when deploy_production=true AND staging succeeded or was skipped.
-    # Production never deploys automatically on push to main.
-    if: always() && github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && github.event.inputs.deploy_production == 'true' && (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped')
-    needs: deploy-staging
+    # Only runs on manual workflow_dispatch from main when deploy_production=true. Nothing deploys on push.
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && github.event.inputs.deploy_production == 'true'
     runs-on: ubuntu-latest
     environment: production
     steps:
@@ -248,6 +133,7 @@ jobs:
             -BackupVaultResourceGroup "rg-a2-assessment-backup"
 
       - name: Post-deploy /healthz smoke test
-        if: success()
+        # always(), not success(): the smoke test is the proof that the app answers, also when a step above failed.
+        if: always()
         shell: bash
         run: bash ./scripts/azure/post-deploy-smoke.sh "${{ vars.AZURE_RESOURCE_GROUP }}"

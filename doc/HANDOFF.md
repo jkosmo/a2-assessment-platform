@@ -581,7 +581,7 @@ npm run test:stage
 **Utrulling til stage:**
 
 Stage kjører på egen server, ikke i Azure (siden 22.11.2026). Kommandoen står i `doc/ENVIRONMENTS.local.md`. Bruk full SHA.
-⚠️ Start aldri en utrulling i GitHub med `skip_staging=false`: `deploy-azure.yml` oppretter da hele det gamle stage-miljøet på nytt.
+Arbeidsflytene i GitHub ruller bare ut prod (#1205).
 Verifiser alltid med `curl <app>/version` mot appen — kjøringens farge lyver begge veier.
 Vertsnavnene står i `doc/ENVIRONMENTS.local.md` (gitignorert, skal ikke skrives ut).
 

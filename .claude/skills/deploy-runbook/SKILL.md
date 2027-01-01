@@ -20,10 +20,8 @@ one core, and 640 MB shared by web, worker and parser. B1 has 1.75 GB, but the p
   password are in `doc/ENVIRONMENTS.local.md`. Never put the address in a tracked file.
 - **Stage tests:** `npm run test:stage` reads the address from `STAGE_BASE_URL` or `baseUrl` in the gitignored
   `.stage-service.json` (`scripts/test/stage-base-url.mjs`). Run file by file.
-- **Prod deploy with `deploy-app.yml`:** pass `deploy_production=true` and `git_ref`. It deploys only prod. The
+- **Prod deploy:** pass `deploy_production=true`, and `git_ref` with `deploy-app.yml`. Both workflows deploy only prod. The
   `skip_staging` input is gone (#1205), and GitHub rejects a command that still sends it.
-- **Prod deploy with `deploy-azure.yml`: always `skip_staging=true`.** Without the stage job skipped, it would recreate
-  the whole Azure stage, cost included.
 - **Infra changes** (Bicep, workflows, `scripts/azure`) can no longer be tried on an Azure stage first. Run the prod
   what-if (below), deploy outside working hours, and watch `/version` and `/healthz` on web and worker. The Azure stage
   is not coming back (#1205, `doc/DECISIONS.md`).
