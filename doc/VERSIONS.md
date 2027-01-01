@@ -28,6 +28,15 @@ jobben. Driftsboka er oppdatert. Gjennomgangen gjenstår, i april 2027.
 **QA-lesing (Codex): GO** i første runde. Funnet om nattens siste runde er ført over. Gjennomgangen før 14.05.2027 står i #1186, som holdes åpen til den er
 gjort.
 
+**Kjørt:** enhet 3753, DOM 143, integrasjon 1792 og nettleser 1566, alle grønne. CI er grønn.
+
+**Stage:** rullet ut 1.1.2027 kl. 09:52. `release-2-162-slettedato` er grønn (5 av 5), og loggen er uten feil. Alle 59 arkiverte elementer har et svar i
+listene: 11 seksjoner ville blitt slettet innen 20.05.2027, ingen kurs eller moduler. Stage er en kopi av prod fra 26.12.2026, pluss testinnhold.
+
+**Prod:** rullet ut 1.1.2027 kl. 10:15 (kjøring 53116861584). Web og worker svarer 2.236.1, overvåkeren for slettejobben er frisk, og loggen er uten feil.
+
+**Tilbake:** koden til 2.236.0.
+
 ## 2.236.0 - 2026-12-29
 
 Vurderingskriteriene må finnes på alle tre språk før en modul publiseres, og plattformen oversetter dem (#1217). Ingen migrering.
