@@ -18,7 +18,7 @@ const code = source
 
 describe("#1152 4c: slettejobben har ingen egen sletting", () => {
   it("ingen skriving mot en tabell, og ingen raw SQL, i jobbfila", () => {
-    // `<klient>.<tabell>.<skriving>(`: tx.course.delete, reader.module.deleteMany, prisma.x.update … (`keptTonight.delete` er et Map i
+    // `<klient>.<tabell>.<skriving>(`: tx.course.delete, reader.module.deleteMany, prisma.x.update … (`kept.delete` er et Map i
     // minnet og har bare ett ledd, så det treffes ikke).
     expect(code).not.toMatch(/\b\w+\.\w+\.(delete|deleteMany|update|updateMany|upsert|create|createMany)\s*\(/);
     expect(code).not.toMatch(/\$executeRaw|\$queryRaw/);

@@ -4,7 +4,8 @@ import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
 import { ARCHIVED_CONTENT_PURGE_ENABLED_KEY, ARCHIVED_CONTENT_RETENTION_FLOOR_KEY } from "../src/config/retention.js";
 import { ArchivedContentRetentionMonitor } from "../src/modules/content/ArchivedContentRetentionMonitor.js";
-import { deleteUnderLock, previewArchivedRetention, runArchivedRetentionRound, type RetentionRoundOptions } from "../src/modules/content/archivedRetentionJob.js";
+import { createRetentionNightMemory, deleteUnderLock, previewArchivedRetention, runArchivedRetentionRound, type RetentionRoundOptions } from "../src/modules/content/archivedRetentionJob.js";
+import { DomainRuleError } from "../src/errors/AppError.js";
 import { evaluateWorkerHealth } from "../src/observability/workerHealth.js";
 import { withRevision } from "./support/courseRevision.js";
 import { archiveCourseConfirmed } from "./support/courseArchive.js";
@@ -46,6 +47,8 @@ const FLOOR = "2026-01-01T00:00:00.000Z";
 const ARCHIVED_AT = new Date("2026-01-01T12:00:00.000Z");
 /** 03:00 norsk tid (sommertid, UTC+2) 10. juli 2026: i vinduet, etter fristen. */
 const NIGHT = new Date("2026-07-10T01:00:00.000Z");
+/** 03:00 norsk tid natten etter. */
+const NEXT_NIGHT = new Date("2026-07-11T01:00:00.000Z");
 /** 12:00 norsk tid samme dag: utenfor vinduet. */
 const NOON = new Date("2026-07-10T10:00:00.000Z");
 
@@ -119,6 +122,12 @@ const exists = async (x: { course: string; module: string; section: string }) =>
   module: await prisma.module.count({ where: { id: x.module } }),
   section: await prisma.courseSection.count({ where: { id: x.section } }),
 });
+
+/** Direkte: et kursbevis, som holder kurset igjen for alltid. */
+async function giveCertificate(course: string, name: string) {
+  const { versionMajor } = await prisma.course.findUniqueOrThrow({ where: { id: course }, select: { versionMajor: true } });
+  await prisma.courseCompletion.create({ data: { userId: await user(name), courseId: course, versionMajor, moduleSnapshotJson: "[]" } });
+}
 
 async function user(name: string) {
   const id = `ret-4c-${name}-${RUN}-${seq++}`;
@@ -209,16 +218,27 @@ describe("#1152 4c: det vaktene holder igjen, står; «beholdes» skrives én ga
     expect(await auditFor(x.module, "retention_kept")).toEqual([expect.objectContaining({ code: "content_in_archived_course" })]);
   });
 
-  it("samme natt huskes et kurs som beholdes (ingen ny vurdering); et element som holdes av et kurs, huskes ikke", async () => {
+  it("samme natt vurderes kurset som beholdes, og modulen og seksjonen i det, bare én gang; neste natt på nytt (#1186)", async () => {
     const x = await archivedCourse("huskes");
-    const course = await prisma.course.findUniqueOrThrow({ where: { id: x.course }, select: { versionMajor: true } });
-    await prisma.courseCompletion.create({ data: { userId: await user("huskes"), courseId: x.course, versionMajor: course.versionMajor, moduleSnapshotJson: "[]" } });
-    const keptTonight = new Map<string, string>();
-    await round(x.ids, { keptTonight });
-    expect(keptTonight.get(`COURSE:${x.course}`)).toBe("2026-07-10");
-    expect(keptTonight.has(`MODULE:${x.module}`)).toBe(false);
-    const second = await round(x.ids, { keptTonight });
-    expect(second.kept, "kurset vurderes ikke på nytt i natt; modulen og seksjonen gjør").toBe(2);
+    await giveCertificate(x.course, "huskes");
+    const memory = createRetentionNightMemory();
+    expect((await round(x.ids, { memory })).kept).toBe(3);
+    const second = await round(x.ids, { memory });
+    expect(second.kept, "ingen vurderes på nytt i natt").toBe(0);
+    expect(second.candidates, "KONTROLL: de er fortsatt kandidater").toBe(3);
+    expect((await round(x.ids, { memory, clock: () => NEXT_NIGHT })).kept, "natten etter vurderes alt på nytt").toBe(3);
+  });
+
+  it("slettes kurset i en senere runde samme natt, vurderes modulen og seksjonen på nytt og slettes (#1186)", async () => {
+    const x = await archivedCourse("fri senere");
+    const memory = createRetentionNightMemory();
+    // Første runde: kurset kan slettes, men databasen er opptatt. Modulen og seksjonen holdes av kurset, og huskes.
+    const first = await round(x.ids, { memory, deleteItem: async () => { throw new Error("opptatt"); } });
+    expect(first.failed.map((f) => f.kind)).toEqual(["COURSE"]);
+    expect(first.kept).toBe(2);
+    expect((await round(x.ids, { memory })).deleted).toEqual({ COURSE: 1, MODULE: 0, SECTION: 0 });
+    expect((await round(x.ids, { memory })).deleted).toEqual({ COURSE: 0, MODULE: 1, SECTION: 1 });
+    expect(await exists(x)).toEqual({ course: 0, module: 0, section: 0 });
   });
 
   it("en modul med en levert besvarelse: kurset slettes, modulen beholdes (module_has_submissions), besvarelsen står", async () => {
@@ -231,6 +251,54 @@ describe("#1152 4c: det vaktene holder igjen, står; «beholdes» skrives én ga
     expect(summary.deleted).toEqual({ COURSE: 1, MODULE: 0, SECTION: 1 });
     expect(await prisma.submission.count({ where: { id: submission.id } })).toBe(1);
     expect(await auditFor(x.module, "retention_kept")).toEqual([expect.objectContaining({ code: "module_has_submissions" })]);
+  });
+});
+
+// ── 2b. Det som feiler (#1186) ─────────────────────────────────────────────────────────────────────────────────────────────
+
+describe("#1186: det som feiler, stopper ikke resten, og telles ikke som «beholdes»", () => {
+  it("et kurs som feiler og bruker opp budsjettet hver gang: neste runde tar det andre kurset først", async () => {
+    const bad = await archivedCourse("feiler alltid");
+    const good = await archivedCourse("står bak");
+    // Det som feiler, er arkivert først, så det står først i køen.
+    await prisma.course.update({ where: { id: bad.course }, data: { archivedAt: new Date(ARCHIVED_AT.getTime() - 60_000) } });
+    const ids = [bad.course, good.course];
+    const budgetMs = 2_000;
+    const tried: string[] = [];
+    const deleteItem: typeof deleteUnderLock = async (kind, id, now, today) => {
+      tried.push(id);
+      if (id !== bad.course) return deleteUnderLock(kind, id, now, today);
+      await new Promise((resolve) => setTimeout(resolve, budgetMs + 100));
+      throw new Error("feiler hver gang");
+    };
+    const memory = createRetentionNightMemory();
+    const first = await round(ids, { memory, budgetMs, deleteItem });
+    expect(tried, "KONTROLL: det som feiler, sto først og brukte opp budsjettet").toEqual([bad.course]);
+    expect(first.stoppedBy).toBe("budget");
+
+    const second = await round(ids, { memory, budgetMs, deleteItem });
+    expect(tried).toEqual([bad.course, good.course, bad.course]);
+    expect(second.deleted.COURSE).toBe(1);
+    expect(second.failed, "det som feiler, prøves fortsatt, til slutt").toEqual([{ kind: "COURSE", id: bad.course, error: "feiler hver gang" }]);
+  });
+
+  it("en uventet feil med statuskode under 500 er «feilet», ikke «beholdt», og skrives ikke i revisjonsloggen", async () => {
+    const x = await archivedCourse("uventet");
+    const summary = await round([x.course], { deleteItem: async () => { throw new DomainRuleError("noe_uventet", "Uventet."); } });
+    expect(summary.failed).toEqual([{ kind: "COURSE", id: x.course, error: "noe_uventet" }]);
+    expect(summary.kept).toBe(0);
+    expect(await auditFor(x.course, "retention_kept")).toEqual([]);
+  });
+
+  it("KONTROLL: sier en vakt nei først under låsen, er det «beholdt», med vaktens grunn", async () => {
+    const x = await archivedCourse("nei under låsen");
+    const deleteItem: typeof deleteUnderLock = async (kind, id, now, today) => {
+      await giveCertificate(x.course, "sent"); // mellom forhåndssjekken og låsen
+      return deleteUnderLock(kind, id, now, today);
+    };
+    const summary = await round([x.course], { deleteItem });
+    expect(summary).toMatchObject({ kept: 1, failed: [], deleted: { COURSE: 0 } });
+    expect(await auditFor(x.course, "retention_kept")).toEqual([expect.objectContaining({ code: "course_has_completions" })]);
   });
 });
 

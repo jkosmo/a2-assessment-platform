@@ -2,6 +2,32 @@
 
 This document tracks release versions and what each version includes.
 
+## 2.236.1 - 2027-01-01
+
+Tre mangler i slettejobben for arkivert innhold er rettet før den første natten den kan slette noe, 14.05.2027 (#1186). Ingen migrering, og ingen
+endring i hva som kan slettes.
+
+- **Det som beholdes, vurderes én gang per natt.** Moduler og seksjoner i et kurs som skal stå, ble før vurdert på nytt hvert tiende minutt. De
+  vurderes nå på nytt samme natt bare når jobben har slettet et kurs.
+- **Det som feiler, prøves sist i neste runde.** Før sto det først hver gang, og noen få elementer som feilet, kunne bruke opp tiden for resten.
+- **En uventet feil telles som «feilet».** Før ble enhver feil med statuskode under 500 «beholdt». Nå spørres vaktene på nytt, og bare deres svar
+  teller som «beholdt».
+
+**Prøvekjøringen i prod** kan gjøres i listene under «Arkiverte», uten tilgang til databasen. De viser alt arkivert innhold med samme utregning som
+jobben. Driftsboka er oppdatert. Gjennomgangen gjenstår, i april 2027.
+
+**Kjente mangler:**
+
+- Hukommelsen for natten ligger i minnet. Starter workeren på nytt i løpet av natten, vurderes alt én gang til.
+- Slettes et kurs for hånd mellom 02:00 og 05:00, tar jobben modulene og seksjonene i det først natten etter.
+- Det samme skjer hvis et kurs som har feilet, først lar seg slette i nattens siste runde. Alternativet var å la kurs som feiler, stå foran modulene;
+  da kunne de stoppet resten, som før.
+
+**Tester:** `m2-archived-retention-job-1152` (19, fire nye og én skrevet om). Åtte mutasjoner gir alle rød test.
+
+**QA-lesing (Codex): GO** i første runde. Funnet om nattens siste runde er ført over. Gjennomgangen før 14.05.2027 står i #1186, som holdes åpen til den er
+gjort.
+
 ## 2.236.0 - 2026-12-29
 
 Vurderingskriteriene må finnes på alle tre språk før en modul publiseres, og plattformen oversetter dem (#1217). Ingen migrering.

@@ -566,7 +566,12 @@ når fristen er nådd: seks kalendermåneder etter det seneste av `archivedAt` o
 mellom 02:00 og 05:00 norsk tid, ett element per transaksjon, kurs først, og bare det vaktene i «Slett» slipper gjennom. Datoen
 lista viser under «Arkiverte», er datoen jobben bruker.
 
-**Før 14.05.2027, mot stage og så prod: prøvekjøringen.** Bare lesing (tilkoblingen nekter skriving):
+**I april 2027, i stage og prod: se over lista.** Logg inn som administrator og velg «Arkiverte» i kurslista, modulbiblioteket og
+seksjonslista. Hver rad viser «Slettes <dato>» eller «Beholdes: <grunn>», regnet ut av den samme koden som jobben bruker. Listene viser alt
+arkivert innhold, også andres. Dette krever ingen tilgang til databasen. Noe som ikke skal slettes, gjenopprettes før datoen. Er det tvil
+om mer enn enkelte rader, brukes nødstoppen under.
+
+**Skriptet gir det samme samlet, med antall.** Det trenger en tilkobling til databasen i miljøet. Bare lesing (tilkoblingen nekter skriving):
 
 ```
 dotenv -e .env.<env> -- tsx scripts/maintenance/archived-retention-preview.ts --as-of 2027-05-20
@@ -577,6 +582,9 @@ Den lister hva jobben ville slettet natten `--as-of`, hva den beholder og hvorfo
 **Kontroll:** `archivedContentRetentionMonitor` i workerens helsesvar, med `lastSummary`:
 - `skipped`: `startup_grace`, `outside_window`, `stopped` eller `floor_unavailable`;
 - ellers `candidates`, `deleted` per type, `kept`, `notDue`, `gone`, `failed` og `stoppedBy`.
+
+`kept` teller det runden vurderte. Et element som beholdes, vurderes én gang per natt, så senere runder samme natt viser 0. `failed` er
+alt som ikke er et svar fra vaktene: driftsfeil og uventede feil. Det som feilet, prøves igjen i neste runde, etter alt det andre (#1186).
 
 Revisjonsloggen har `course_deleted`, `module_deleted` og `section_deleted` med `source: "retention"`. «Beholdes» står som
 `retention_kept` én gang per element etter siste arkivering.

@@ -1,5 +1,5 @@
 import type { MonitorHealthSnapshot } from "../../observability/workerHealth.js";
-import { runArchivedRetentionRound, type RetentionRoundOptions, type RetentionRoundSummary } from "./archivedRetentionJob.js";
+import { createRetentionNightMemory, runArchivedRetentionRound, type RetentionRoundOptions, type RetentionRoundSummary } from "./archivedRetentionJob.js";
 
 // #1152 skive 4c: overvåkeren for slettejobben (archivedRetentionJob.ts). Samme form som WeeklyDigestMonitor, med to forskjeller fra
 // gjennomlesingen av byggenotatet (21.11.2026):
@@ -25,8 +25,8 @@ export class ArchivedContentRetentionMonitor {
   private lastError: string | null = null;
   private lastSummary: unknown | null = null;
   private readonly startedAt = Date.now();
-  /** «Beholdes» i natt, mellom rundene (archivedRetentionJob.ts). */
-  private readonly keptTonight = new Map<string, string>();
+  /** «Beholdes» og «feilet» i natt, mellom rundene (archivedRetentionJob.ts). */
+  private readonly memory = createRetentionNightMemory();
 
   constructor(
     private readonly pollIntervalMs = ARCHIVED_RETENTION_INTERVAL_MS,
@@ -78,7 +78,7 @@ export class ArchivedContentRetentionMonitor {
     this.running = true;
     this.tickStartedAt = new Date();
     try {
-      const summary = await this.runRound({ keptTonight: this.keptTonight, shouldStop: () => this.stopping });
+      const summary = await this.runRound({ memory: this.memory, shouldStop: () => this.stopping });
       this.lastSummary = summary;
       // Et element som feilet, er ingen feil i overvåkeren, men står i sammendraget og her.
       this.lastError = summary.failed.length > 0 ? `${summary.failed.length} element(er) feilet; se lastSummary.failed` : summary.skipped === "floor_unavailable" ? "floor_unavailable" : null;

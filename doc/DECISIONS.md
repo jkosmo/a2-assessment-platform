@@ -2050,9 +2050,11 @@ byggenotatet (`PLAN_1148`, «Byggenotat for 4c») og ble lest to ganger, av Code
   som slettes samme natt, går samme natt.
 - **Først en sjekk uten lås** (den samme som lista bruker). Bare det som kan slettes, får en låst transaksjon, og der måles alt på nytt.
   Kurs som beholdes for alltid (kursbevis), måles aldri under deltakerlåsene.
-- **«Beholdes» skrives én gang per element etter siste arkivering** (`retention_kept`), og er aldri grunnlag for en avgjørelse. Bare
-  vaktenes svar (en domenefeil under 500) er «beholdes». `content_busy` og driftsfeil prøves igjen i neste runde. Et element som holdes
-  av et kurs, huskes ikke for natten, fordi kurset kan bli slettet senere samme natt.
+- **«Beholdes» skrives én gang per element etter siste arkivering** (`retention_kept`), og er aldri grunnlag for en avgjørelse.
+- **Bare vaktenes svar er «beholdes»** (endret 2027-01-01, #1186). Feiler slettingen, spørres vaktene på nytt. Statuskoden avgjorde før, og
+  en uventet feil under 500 ble da «beholdt». Alt annet er «feilet» og prøves igjen i neste runde, etter alt det andre.
+- **Det som beholdes, vurderes én gang per natt** (endret 2027-01-01, #1186). Det som holdes av et kurs, vurderes på nytt samme natt bare når
+  jobben har slettet et kurs. Forsvinner kurset på annen måte, tas elementet natten etter.
 - **Nødstoppen er en rad i `PlatformConfig`, ikke en appinnstilling.** Workerens appinnstillinger erstattes i sin helhet ved hver
   infrastrukturutrulling, så en stopp satt for hånd ville forsvunnet stille. Raden leses før hvert element, settes av en administrator
   gjennom `PUT /api/admin/platform/archived-content-purge` og står i revisjonsloggen. Ingen side i grensesnittet: den er for en
@@ -2061,7 +2063,8 @@ byggenotatet (`PLAN_1148`, «Byggenotat for 4c») og ble lest to ganger, av Code
   henger, er «wedged». «Usunn» starter workeren på nytt, og da stopper vurderingene.
 - **Prøvekjøringen er et skript, ikke en bryter** (`maint:archived-retention-preview -- --as-of <dato>`). En bryter i jobben ville
   ikke vist noe før mai 2027, fordi overgangsdatoen stopper alt. Skriptet bruker samme vurdering som lista, med kursene som slettes
-  først, og testen krever at det gir samme sluttresultat som jobben.
+  først, og testen krever at det gir samme sluttresultat som jobben. Gjennomgangen i prod gjøres i listene under «Arkiverte» (#1186): samme
+  utregning, uten tilgang til databasen.
 
 **Håndheves:** `archivedRetentionJob.ts`, `ArchivedContentRetentionMonitor.ts`; `test/m2-archived-retention-job-1152.test.ts`,
 `test/unit/archived-retention-job-guard.test.js`.

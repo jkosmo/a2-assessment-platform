@@ -19,8 +19,12 @@
 // Dekningsvakta (test/unit/archived-retention-job-guard.test.js) krever at fila ikke har en egen `delete`/`deleteMany`.
 //
 // «BEHOLDES» skrives i revisjonsloggen (`retention_kept`) én gang per element etter siste arkivering, aldri som grunnlag for en
-// avgjørelse. Bare vaktenes svar (en `AppError` under 500) er «beholdes». `content_busy` og andre driftsfeil prøves igjen neste runde.
-// Et element som holdes igjen av et kurs, huskes ikke for natten: kurset kan bli slettet i en senere runde samme natt.
+// avgjørelse. Bare vaktenes svar er «beholdes» (#1186): kaster slettingen en feil under 500, spørres vaktene på nytt, og sier de at
+// elementet kan slettes, er feilen uventet og teller som «feilet». `content_busy` og andre driftsfeil er alltid «feilet».
+//
+// NATTENS HUKOMMELSE (#1186, `RetentionNightMemory`), mellom rundene samme natt:
+//   - «Beholdes» vurderes én gang per natt. Det som holdes igjen av et kurs, glemmes når jobben sletter et kurs: da kan det være fritt.
+//   - Det som feilet, prøves igjen, men SIST. Ellers kunne noen få elementer som feiler hver gang, bruke opp budsjettet i hver runde.
 import { prisma } from "../../db/prisma.js";
 import { runContentWrite, type ContentWriteTx } from "../../db/contentLock.js";
 import { AppError } from "../../errors/AppError.js";
@@ -49,14 +53,18 @@ export const RETENTION_ROUND_BUDGET_MS = 4 * 60_000;
 /** Ryddingen av bildefiler etter en seksjon venter ikke lenger enn dette (planen, punkt 3). */
 const BLOB_RECLAIM_TIMEOUT_MS = 30_000;
 
-/** Koder som betyr «holdes igjen av et kurs»: kurset kan bli slettet senere samme natt, så elementet huskes ikke. */
-const HELD_BY_COURSE = new Set(["content_in_archived_course", "content_in_use", "module_in_use"]);
-
 const ENTITY: Record<RetentionKind, string> = {
   COURSE: auditEntityTypes.course,
   MODULE: auditEntityTypes.module,
   SECTION: auditEntityTypes.courseSection,
 };
+
+/** Hva jobben har funnet ut i natt (`kind:id`). Overvåkeren holder den mellom rundene; en ny norsk dato tømmer den. */
+export type RetentionNightMemory = { date: string | null; kept: Set<string>; heldByCourse: Set<string>; failed: Set<string> };
+
+export function createRetentionNightMemory(): RetentionNightMemory {
+  return { date: null, kept: new Set(), heldByCourse: new Set(), failed: new Set() };
+}
 
 export type RetentionRoundOptions = {
   /** Klokka (tester og forhåndsvisning flytter den). Leses før hver kandidat. */
@@ -64,14 +72,15 @@ export type RetentionRoundOptions = {
   budgetMs?: number;
   /** Overvåkeren stopper: sjekkes før hver kandidat. */
   shouldStop?: () => boolean;
-  /** Elementene som er funnet «beholdes» i natt (`kind:id` → norsk dato). Overvåkeren holder den mellom rundene. */
-  keptTonight?: Map<string, string>;
+  memory?: RetentionNightMemory;
   reader?: LifecycleReader;
   /**
    * Bare disse id-ene (testene). Testdatabasen er delt med alle andre testfiler, og uten avgrensningen ville en runde med flyttet klokke
    * slettet alt de har lagt igjen. Jobben i workeren sender den aldri.
    */
   onlyIds?: ReadonlySet<string>;
+  /** Slettingen (testene lar den feile). Jobben i workeren sender den aldri. */
+  deleteItem?: typeof deleteUnderLock;
 };
 
 export type RetentionRoundSummary = {
@@ -198,16 +207,13 @@ async function reclaimWithTimeout(blobPaths: string[]): Promise<void> {
   await Promise.race([reclaimAssetBlobs(blobPaths), new Promise((resolve) => setTimeout(resolve, BLOB_RECLAIM_TIMEOUT_MS))]);
 }
 
-/** En vaktfeil («beholdes»), til forskjell fra en driftsfeil (`content_busy`, databasen borte), som prøves igjen. */
-function isGuardRefusal(error: unknown): error is AppError {
-  return error instanceof AppError && error.httpStatus < 500;
-}
-
 export async function runArchivedRetentionRound(options: RetentionRoundOptions = {}): Promise<RetentionRoundSummary> {
   const clock = options.clock ?? (() => new Date());
   const reader = options.reader ?? prisma;
   const budgetMs = options.budgetMs ?? RETENTION_ROUND_BUDGET_MS;
-  const keptTonight = options.keptTonight ?? new Map<string, string>();
+  const memory = options.memory ?? createRetentionNightMemory();
+  const { kept, heldByCourse, failed } = memory;
+  const deleteItem = options.deleteItem ?? deleteUnderLock;
   const startedAt = Date.now();
   const summary: RetentionRoundSummary = { candidates: 0, deleted: { COURSE: 0, MODULE: 0, SECTION: 0 }, kept: 0, notDue: 0, gone: 0, failed: [] };
 
@@ -218,16 +224,26 @@ export async function runArchivedRetentionRound(options: RetentionRoundOptions =
   if (!floor) return { ...summary, skipped: "floor_unavailable" };
   const today = osloDateString(start);
   summary.today = today;
-  // Gårsdagens «beholdes» gjelder ikke i natt.
-  for (const [key, date] of keptTonight) if (date !== today) keptTonight.delete(key);
+  // Gårsdagens funn gjelder ikke i natt.
+  if (memory.date !== today) {
+    memory.date = today;
+    for (const set of [kept, heldByCourse, failed]) set.clear();
+  }
 
   const all = await findDueCandidates(reader, floor, today);
   const candidates = options.onlyIds ? all.filter((candidate) => options.onlyIds!.has(candidate.id)) : all;
   summary.candidates = candidates.length;
 
-  for (const candidate of candidates) {
-    const key = `${candidate.kind}:${candidate.id}`;
-    if (keptTonight.get(key) === today) continue;
+  const keyOf = (candidate: { kind: RetentionKind; id: string }) => `${candidate.kind}:${candidate.id}`;
+  const failedEarlier = new Set(failed);
+  const ordered = [
+    ...candidates.filter((candidate) => !failedEarlier.has(keyOf(candidate))),
+    ...candidates.filter((candidate) => failedEarlier.has(keyOf(candidate))),
+  ];
+
+  for (const candidate of ordered) {
+    const key = keyOf(candidate);
+    if (kept.has(key)) continue;
     if (options.shouldStop?.()) { summary.stoppedBy = "stop"; break; }
     if (Date.now() - startedAt >= budgetMs) { summary.stoppedBy = "budget"; break; }
     const now = clock();
@@ -235,19 +251,29 @@ export async function runArchivedRetentionRound(options: RetentionRoundOptions =
     // Nødstoppen virker før neste element, ikke først neste runde (QA 2.175.0): én indeksert lesing.
     if (!(await isPurgeEnabled(reader))) { summary.stoppedBy = "purge_disabled"; break; }
 
-    const keep = async (code: string) => {
+    const keep = async (check: Extract<DeleteCheck, { status: "blocked" }>) => {
+      await recordKeptOnce(reader, candidate.kind, candidate.id, candidate.archivedAt, check.error.code);
       summary.kept += 1;
-      await recordKeptOnce(reader, candidate.kind, candidate.id, candidate.archivedAt, code);
-      if (!HELD_BY_COURSE.has(code)) keptTonight.set(key, today);
+      kept.add(key);
+      if (check.heldBy) heldByCourse.add(key);
+    };
+    const fail = (error: unknown) => {
+      failed.add(key);
+      summary.failed.push({ kind: candidate.kind, id: candidate.id, error: error instanceof AppError ? error.code : error instanceof Error ? error.message : String(error) });
     };
 
     try {
       const check = await precheck(candidate.kind, candidate.id, reader, now);
       if (check.status === "not_found") { summary.gone += 1; continue; }
-      if (check.status === "blocked") { await keep(check.error.code); continue; }
-      const result = await deleteUnderLock(candidate.kind, candidate.id, now, today);
+      if (check.status === "blocked") { await keep(check); continue; }
+      const result = await deleteItem(candidate.kind, candidate.id, now, today);
       if (result.outcome === "deleted") {
         summary.deleted[candidate.kind] += 1;
+        if (candidate.kind === "COURSE") {
+          // Modulene og seksjonene i kurset kan være frie nå: vurder det som ble holdt igjen av kurs, på nytt.
+          for (const held of heldByCourse) kept.delete(held);
+          heldByCourse.clear();
+        }
         await reclaimWithTimeout(result.blobPaths);
       } else if (result.outcome === "gone") {
         summary.gone += 1;
@@ -255,13 +281,15 @@ export async function runArchivedRetentionRound(options: RetentionRoundOptions =
         summary.notDue += 1;
       }
     } catch (error) {
-      if (isGuardRefusal(error)) {
-        try { await keep(error.code); } catch (inner) {
-          summary.failed.push({ kind: candidate.kind, id: candidate.id, error: inner instanceof Error ? inner.message : String(inner) });
-        }
-        continue;
+      // Sa en vakt nei under låsen, eller er dette en uventet feil? Vaktene svarer selv; statuskoden kan ikke skille dem (#1186).
+      if (!(error instanceof AppError) || error.httpStatus >= 500) { fail(error); continue; }
+      try {
+        const again = await precheck(candidate.kind, candidate.id, reader, now);
+        if (again.status === "blocked") await keep(again);
+        else fail(error);
+      } catch (inner) {
+        fail(inner);
       }
-      summary.failed.push({ kind: candidate.kind, id: candidate.id, error: error instanceof AppError ? error.code : error instanceof Error ? error.message : String(error) });
     }
   }
   return summary;
