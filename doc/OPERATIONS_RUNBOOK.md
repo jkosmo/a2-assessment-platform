@@ -24,7 +24,7 @@ Related documents:
 This section covers the minimum operator runbook for production cutover, post-deploy verification, and rollback decision-making.
 
 Production deploys are executed through GitHub Actions:
-- workflow: `.github/workflows/deploy-azure.yml`
+- workflow: `.github/workflows/deploy-app.yml` (app only) or `.github/workflows/deploy-azure.yml` (infrastructure and app)
 - environment: `production`
 - approval gate: GitHub Environment required reviewers
 
@@ -38,7 +38,7 @@ Production configuration is expected to live in GitHub Environment state, not as
 
 Before approving a production deploy:
 1. Confirm the intended commit/ref is the one being deployed.
-2. Confirm `deploy-staging` completed successfully in the same workflow run.
+2. Confirm the same version is verified on the self-hosted stage (`/version` and `/healthz`). GitHub does not deploy stage.
 3. Confirm the production GitHub Environment still has the intended runtime values:
    - authentication mode and Entra values
    - LLM runtime values

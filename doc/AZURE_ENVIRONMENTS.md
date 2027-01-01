@@ -37,8 +37,8 @@ Storage Blob Data Contributor on that container only), Azure OpenAI, ACS e-mail,
 action group.
 
 - Stage itself runs on a self-hosted server. Its address and access are only in `doc/ENVIRONMENTS.local.md`.
-- **Every prod deploy passes `skip_staging=true`** to `deploy-app.yml` or `deploy-azure.yml`. Without it,
-  `deploy-app.yml` fails in the stage job and skips prod, and `deploy-azure.yml` recreates the Azure stage.
+- **`deploy-app.yml` deploys only prod** and has no `skip_staging` input (#1205). **`deploy-azure.yml` still has it:**
+  always pass `skip_staging=true`, or it recreates the Azure stage.
 - The app layer is not coming back to Azure (decided 2026-12-21, #1205). The workflows that started, stopped and compared
   it are deleted. **Do not delete the resource group or the GitHub environment `staging`:** the self-hosted stage and
   `benchmark-models.yml` use them.
@@ -209,10 +209,10 @@ Without this bootstrap step, the deploy fails with `AuthorizationFailed` partway
 
 ## Deployment flow
 
-Both staging and production require **manual `workflow_dispatch`** — push to `main` does *not* auto-deploy. See `.claude/skills/deploy-runbook/SKILL.md` → "Which deploy workflow to use" for the choice between `deploy-app.yml` (code-only, ~16 min) and `deploy-azure.yml` (full Bicep + app, ~22 min).
+Production requires **manual `workflow_dispatch`** — push to `main` does *not* auto-deploy. See `.claude/skills/deploy-runbook/SKILL.md` → "Which deploy workflow to use" for the choice between `deploy-app.yml` (code-only, ~16 min) and `deploy-azure.yml` (full Bicep + app, ~22 min).
 
-1. **Staging only:** dispatch `deploy-azure.yml` (or `deploy-app.yml`) with defaults. Verify staging `/healthz` green before considering prod.
-2. **Production:** dispatch `deploy-azure.yml` with `deploy_production=true`. If staging is already verified green on the same `main` HEAD, also set `skip_staging=true` to bypass the redundant staging redeploy. The production GitHub environment has the approval gate.
+1. **Stage:** deploy to the self-hosted stage (`doc/ENVIRONMENTS.local.md`), not from GitHub. Verify `/version` and `/healthz` there before considering prod.
+2. **Production:** dispatch `deploy-app.yml` with `deploy_production=true` and `git_ref` (full SHA). For a full deploy, dispatch `deploy-azure.yml` with `deploy_production=true` and `skip_staging=true`. The production GitHub environment has the approval gate.
 
 ### Deploy-window policy (interim, until #808) — production has user-facing downtime on every deploy
 

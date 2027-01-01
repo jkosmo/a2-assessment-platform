@@ -161,7 +161,7 @@ After zip deploy, App Service restarts the container. MSI sidecar must start and
 **Optimization opportunity:** Build once, deploy to both. A single build artifact could be uploaded to GitHub artifacts and downloaded by the prod job, eliminating the second full build.
 
 ### 4. No staging skip for prod-only deploys — fixed in v1.1.35
-Previously, `deploy_production=true` always re-ran the full staging deploy even when staging was already verified. Fixed: `skip_staging=true` input added.
+Previously, `deploy_production=true` always re-ran the full staging deploy even when staging was already verified. Fixed: `skip_staging=true` input added. Since 2027-01-01 `deploy-app.yml` has no stage job and no such input (#1205); `deploy-azure.yml` still has both.
 
 ---
 

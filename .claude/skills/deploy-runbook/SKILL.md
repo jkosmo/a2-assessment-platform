@@ -20,10 +20,10 @@ one core, and 640 MB shared by web, worker and parser. B1 has 1.75 GB, but the p
   password are in `doc/ENVIRONMENTS.local.md`. Never put the address in a tracked file.
 - **Stage tests:** `npm run test:stage` reads the address from `STAGE_BASE_URL` or `baseUrl` in the gitignored
   `.stage-service.json` (`scripts/test/stage-base-url.mjs`). Run file by file.
-- **Prod deploy: always `skip_staging=true`.** Without it `deploy-app.yml` fails in the stage job (prod is skipped),
-  and `deploy-azure.yml` would recreate the whole Azure stage, cost included. It is the default in both workflows from
-  the commit after 4159bf69, but workflows run from `main`: until that commit is on `main`, the default there is still
-  `false`, so keep passing it explicitly.
+- **Prod deploy with `deploy-app.yml`:** pass `deploy_production=true` and `git_ref`. It deploys only prod. The
+  `skip_staging` input is gone (#1205), and GitHub rejects a command that still sends it.
+- **Prod deploy with `deploy-azure.yml`: always `skip_staging=true`.** Without the stage job skipped, it would recreate
+  the whole Azure stage, cost included.
 - **Infra changes** (Bicep, workflows, `scripts/azure`) can no longer be tried on an Azure stage first. Run the prod
   what-if (below), deploy outside working hours, and watch `/version` and `/healthz` on web and worker. The Azure stage
   is not coming back (#1205, `doc/DECISIONS.md`).
@@ -48,8 +48,8 @@ promoted to prod" from "what's currently on `main`" — so feature work can keep
 
 **Flow:**
 1. Tag the stage-verified commit: `git tag v1.3.67 <sha> && git push origin v1.3.67`.
-2. Promote that tag to prod (skipping a redundant stage redeploy):
-   `gh workflow run deploy-app.yml --ref main -f git_ref=v1.3.67 -f deploy_production=true -f skip_staging=true`
+2. Promote that tag to prod:
+   `gh workflow run deploy-app.yml --ref main -f git_ref=v1.3.67 -f deploy_production=true`
 3. `main` keeps moving. A full SHA works as `git_ref` too (a short SHA fails the checkout).
 
 Use `deploy-app.yml` for code-only promotions. For infra, leave `git_ref` empty (pinning an old tag would

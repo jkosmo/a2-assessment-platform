@@ -242,8 +242,8 @@ lærdom inn som en sjekk som kjører, framfor som en setning som skal huskes.
 The Azure stage app layer (App Services, plan, PostgreSQL, alerts, availability tests) was removed to save cost; Blob,
 OpenAI, ACS and Key Vault remain and the self-hosted stage uses them. Stage runs on a self-hosted server and is deployed
 with `srv utrull` over SSH. Its address and access are ONLY in `doc/ENVIRONMENTS.local.md`, never in tracked files
-(`test/environment-identifier-guard.test.js` checks it). Every prod deploy uses `skip_staging=true`: without it
-`deploy-app.yml` fails in the stage job, and `deploy-azure.yml` would recreate the Azure stage.
+(`test/environment-identifier-guard.test.js` checks it). `deploy-app.yml` deploys only prod and has no `skip_staging`
+input (#1205). `deploy-azure.yml` still has it: always pass `skip_staging=true` there, or it would recreate the Azure stage.
 
 ### Promoting a verified version to prod while `main` advances
 
@@ -252,7 +252,7 @@ approval gate intact), but checkout/build uses the pinned ref instead of `main` 
 promoted to a stage-verified tag without dragging unverified `main` commits along:
 
 1. `git tag v1.3.67 <sha> && git push origin v1.3.67`
-2. `gh workflow run deploy-app.yml --ref main -f git_ref=v1.3.67 -f deploy_production=true -f skip_staging=true`
+2. `gh workflow run deploy-app.yml --ref main -f git_ref=v1.3.67 -f deploy_production=true`
 
 `main`/stage keep moving (empty `git_ref` = `main` HEAD). Use `deploy-app.yml` for code-only promotions; for
 infra leave `git_ref` empty (an old tag would re-apply that ref's Bicep). Verify `/version` on prod after.

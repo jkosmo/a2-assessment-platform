@@ -38,7 +38,8 @@ describe("deployen verifiseres av en maskin, uansett utfall", () => {
     });
 
     // ⚠️ Kontrollcase: finner vi ingen steg, måler vakta ingenting og ville stått grønn.
-    expect(steg.length, "ventet røyktesten i både staging- og prod-jobben").toBe(2);
+    // Én jobb siden #1205 del 2: stage rulles ikke ut fra GitHub.
+    expect(steg.length, "ventet røyktesten i prod-jobben").toBe(1);
 
     const feil = steg.filter((s) => s.betingelse !== "if: always()");
     expect(
@@ -46,6 +47,22 @@ describe("deployen verifiseres av en maskin, uansett utfall", () => {
       "`if: success()` gjør at verifiseringen hoppes over nettopp når noe uvanlig skjedde.\n" +
         "Feilet deployen på ekte, feiler røyktesten også — og da sier den det.",
     ).toBe("");
+  });
+
+  it("⚠️ deploy-app.yml har bare prod-jobben, og den starter bare når noen ber om prod fra main", () => {
+    // #1205 del 2: vilkåret mistet sjekken av stage-jobben. De tre som står igjen, er det som hindrer en utilsiktet
+    // utrulling, sammen med godkjenningen i GitHub-miljøet `production`.
+    const yml = les("../../.github/workflows/deploy-app.yml").replace(/\r\n/g, "\n");
+    const jobber = yml.slice(yml.indexOf("\njobs:\n"));
+    expect([...jobber.matchAll(/^ {2}([\w-]+):$/gm)].map((treff) => treff[1])).toEqual(["deploy-production"]);
+    expect(jobber).toMatch(/^ {4}environment: production$/m);
+
+    const vilkår = (jobber.match(/^ {4}if: (.*)$/m) ?? [])[1]?.split(" && ");
+    expect(vilkår).toEqual([
+      "github.event_name == 'workflow_dispatch'",
+      "github.ref_name == github.event.repository.default_branch",
+      "github.event.inputs.deploy_production == 'true'",
+    ]);
   });
 
   it("⚠️ tålmodighetsbudsjettet dekker en kald B1-start med migrasjoner", () => {

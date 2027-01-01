@@ -2938,7 +2938,7 @@ ble stående til neste innlogging. Å spørre Entra krever ny tilgang for appen.
 ## Stage kommer ikke tilbake i Azure (#1205, 2026-12-21)
 
 Stage kjører på egen server. Koden som startet, stoppet, rullet ut og sammenlignet app-laget for stage i Azure, slettes i tre deler: filene ingen
-utrulling bruker (31.12.2026), så `deploy-app.yml`, så `deploy-azure.yml`.
+utrulling bruker (31.12.2026), så `deploy-app.yml` (1.1.2027), så `deploy-azure.yml`.
 
 - **Ressursgruppa for stage og GitHub-miljøet `staging` skal stå.** Stage på egen server bruker lagring, språkmodell, e-post og Key Vault der, og
   `benchmark-models.yml` bruker GitHub-miljøet.

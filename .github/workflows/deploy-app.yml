@@ -15,22 +15,18 @@ name: Deploy App Only (no infra)
 # - Secret rotation that needs KV-ref refresh
 #
 # Workflow inputs:
-# - deploy_production=true: deploy to prod (after the Azure staging job, unless it is skipped)
-# - skip_staging: default true since 2026-11-22. The Azure staging app layer is removed (stage is
-#   self-hosted, see doc/AZURE_ENVIRONMENTS.md), so the staging job would fail and skip prod.
-#   Set false only after the Azure stage has been brought back with activate-staging-app-layer.
+# - deploy_production=true: deploy to prod. Without it, the only job is skipped and nothing happens in Azure.
+# - git_ref: the tag or full SHA to deploy (a short SHA fails the checkout).
+#
+# Production only. Stage is self-hosted and is not deployed from GitHub (#1205, doc/AZURE_ENVIRONMENTS.md).
 
 on:
   workflow_dispatch:
     inputs:
       deploy_production:
-        description: "Deploy production after staging (requires environment approval)"
+        description: "Set to true to deploy production (requires environment approval). Anything else does nothing."
         required: false
         default: "false"
-      skip_staging:
-        description: "Skip the Azure staging job. Default true: Azure stage is passive since 2026-11-22 (stage is self-hosted)"
-        required: false
-        default: "true"
       git_ref:
         description: "Git ref (tag/SHA) to build & deploy. Empty = main HEAD. Use a verified tag (e.g. v1.3.67) to promote a pinned version to prod while main advances."
         required: false
@@ -49,77 +45,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  deploy-staging:
-    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && github.event.inputs.skip_staging != 'true'
-    runs-on: ubuntu-latest
-    environment: staging
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6.0.2
-        with:
-          # Build the requested ref (a verified tag/SHA) instead of always main HEAD, so a pinned
-          # version can ship while main advances. Empty input → the triggering commit (main HEAD).
-          ref: ${{ github.event.inputs.git_ref || github.sha }}
-
-      - name: Build deployment package
-        id: package
-        shell: bash
-        run: |
-          set -euo pipefail
-          package_path="$RUNNER_TEMP/a2-assessment-staging.zip"
-          package_root="$RUNNER_TEMP/a2-assessment-package"
-          rm -rf "$package_root" "$package_path"
-          mkdir -p "$package_root"
-          git archive --format=tar HEAD | tar -x -C "$package_root"
-          cd "$package_root"
-          npm ci --ignore-scripts
-          npm run prisma:generate
-          npm run build
-          npm prune --omit=dev --ignore-scripts
-          zip -r -q "$package_path" .
-          echo "path=$package_path" >> "$GITHUB_OUTPUT"
-
-      - name: Azure login (OIDC)
-        uses: azure/login@v3.0.0
-        with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-
-      - name: Deploy staging app (no infra)
-        shell: pwsh
-        run: |
-          ./scripts/azure/deploy-environment.ps1 `
-            -SubscriptionId "${{ secrets.AZURE_SUBSCRIPTION_ID }}" `
-            -EnvironmentName "staging" `
-            -Location "${{ vars.AZURE_LOCATION }}" `
-            -ResourceGroupName "${{ vars.AZURE_RESOURCE_GROUP }}" `
-            -AppNamePrefix "${{ vars.AZURE_APP_NAME_PREFIX }}" `
-            -AuthMode "${{ vars.AUTH_MODE || 'entra' }}" `
-            -EntraTenantId "${{ vars.ENTRA_TENANT_ID }}" `
-            -EntraClientId "${{ vars.ENTRA_CLIENT_ID }}" `
-            -EntraAudience "${{ vars.ENTRA_AUDIENCE }}" `
-            -PackagePath "${{ steps.package.outputs.path }}" `
-            -AzureFederatedClientId "${{ secrets.AZURE_CLIENT_ID }}" `
-            -AzureFederatedTenantId "${{ secrets.AZURE_TENANT_ID }}" `
-            -SkipInfra "true"
-
-      # ⚠️ always(), IKKE success(). Røyktesten er det eneste maskinelle beviset på at appen faktisk
-      # svarer etter en deploy, og den ble hoppet over 2026-09-09 nettopp da vi trengte den:
-      # stabilitetssjekken ga opp to minutter for tidlig, jobben feilet, og steget under kjørte
-      # aldri. Deployen HADDE lykkes — men ingen maskin bekreftet det, og verifiseringen måtte gjøres
-      # for hånd.
-      #
-      # Å hoppe over verifiseringen når noe uvanlig skjedde er å slå av instrumentet i det øyeblikket
-      # man trenger det. Feilet deployen på ekte, feiler røyktesten også, og da sier den det.
-      - name: Post-deploy /healthz smoke test
-        if: always()
-        shell: bash
-        run: bash ./scripts/azure/post-deploy-smoke.sh "${{ vars.AZURE_RESOURCE_GROUP }}"
-
   deploy-production:
-    if: always() && github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && github.event.inputs.deploy_production == 'true' && (needs.deploy-staging.result == 'success' || needs.deploy-staging.result == 'skipped')
-    needs: deploy-staging
+    if: github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch && github.event.inputs.deploy_production == 'true'
     runs-on: ubuntu-latest
     environment: production
     steps:
