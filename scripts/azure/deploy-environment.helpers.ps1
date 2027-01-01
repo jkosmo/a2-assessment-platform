@@ -100,6 +100,22 @@ function Get-PostgresPasswordFromConnectionString {
   return [System.Uri]::UnescapeDataString($encoded)
 }
 
+# #1207: the repository is public, and so are the logs of its workflow runs. GitHub hides secrets there, but not
+# repository variables or names the script looks up itself. These two hide the rest.
+
+# The six characters Bicep adds to every resource name, or "" when the name does not end that way.
+function Get-ResourceNameSuffix {
+  param([string]$Name)
+  if ($Name -cmatch '-([a-z0-9]{6})$') { return $Matches[1] }
+  return ""
+}
+
+# One workflow command per value. Short values are left out: masking e.g. "*" would make the whole log unreadable.
+function Get-LogMaskCommands {
+  param([string[]]$Values)
+  return @($Values | Where-Object { $_ -and $_.Trim().Length -ge 5 } | ForEach-Object { "::add-mask::$($_.Trim())" } | Select-Object -Unique)
+}
+
 # #410 credential-drift guard (pure decision). Given the skip decision from the PostgreSQL
 # property pre-flight and the passwords involved, returns the FINAL skipPostgresUpdate value.
 # main.bicep writes the DATABASE-URL secret unconditionally but only updates the server when

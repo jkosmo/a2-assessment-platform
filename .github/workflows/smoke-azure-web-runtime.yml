@@ -52,16 +52,16 @@ jobs:
           }
 
           $appHost = az webapp list `
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" `
+            --resource-group "${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}" `
             --query "[?contains(name, '-app-')].defaultHostName | [0]" `
             -o tsv
 
           if (-not $appHost) {
-            throw "Could not resolve app hostname in resource group ${{ vars.AZURE_RESOURCE_GROUP }}."
+            throw "Could not resolve app hostname in resource group ${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}."
           }
 
           $workerHost = az webapp list `
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" `
+            --resource-group "${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}" `
             --query "[?contains(name, '-worker-')].defaultHostName | [0]" `
             -o tsv
 

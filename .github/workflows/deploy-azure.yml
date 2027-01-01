@@ -72,7 +72,7 @@ jobs:
             -SubscriptionId "${{ secrets.AZURE_SUBSCRIPTION_ID }}" `
             -EnvironmentName "production" `
             -Location "${{ vars.AZURE_LOCATION }}" `
-            -ResourceGroupName "${{ vars.AZURE_RESOURCE_GROUP }}" `
+            -ResourceGroupName "${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}" `
             -AppNamePrefix "${{ vars.AZURE_APP_NAME_PREFIX }}" `
             -AppServiceSkuName "${{ vars.AZURE_APP_SERVICE_SKU }}" `
             -CostCenter "${{ vars.AZURE_COST_CENTER }}" `
@@ -110,7 +110,7 @@ jobs:
             -RoleAssignmentSalt "${{ vars.ROLE_ASSIGNMENT_SALT || '' }}" `
             -AssessmentJobPollIntervalMs "${{ vars.ASSESSMENT_JOB_POLL_INTERVAL_MS }}" `
             -AssessmentJobMaxAttempts "${{ vars.ASSESSMENT_JOB_MAX_ATTEMPTS }}" `
-            -ObservabilityAlertEmail "${{ vars.OBSERVABILITY_ALERT_EMAIL }}" `
+            -ObservabilityAlertEmail "${{ secrets.OBSERVABILITY_ALERT_EMAIL || vars.OBSERVABILITY_ALERT_EMAIL }}" `
             -QueueBacklogAlertThreshold "${{ vars.QUEUE_BACKLOG_ALERT_THRESHOLD || '5' }}" `
             -LatencyAlertThresholdSeconds "${{ vars.LATENCY_ALERT_THRESHOLD_SECONDS || '3' }}" `
             -AppealOverdueAlertThreshold "${{ vars.APPEAL_OVERDUE_ALERT_THRESHOLD || '1' }}" `
@@ -123,17 +123,17 @@ jobs:
             -ParticipantNotificationWebhookUrl "${{ secrets.PARTICIPANT_NOTIFICATION_WEBHOOK_URL }}" `
             -ParticipantNotificationWebhookTimeoutMs "${{ vars.PARTICIPANT_NOTIFICATION_WEBHOOK_TIMEOUT_MS || '5000' }}" `
             -AcsEmailSenderDisplayName "${{ vars.ACS_EMAIL_SENDER_DISPLAY_NAME || 'A-2 læringsplattform' }}" `
-            -BudgetContactEmail "${{ vars.BUDGET_CONTACT_EMAIL }}" `
+            -BudgetContactEmail "${{ secrets.BUDGET_CONTACT_EMAIL || vars.BUDGET_CONTACT_EMAIL }}" `
             -MonthlyBudgetAmount "${{ vars.MONTHLY_BUDGET_AMOUNT }}" `
             -ParserWorkerAuthKey "${{ secrets.PARSER_WORKER_AUTH_KEY }}" `
-            -DeployPrincipalId "${{ vars.DEPLOY_PRINCIPAL_ID }}" `
+            -DeployPrincipalId "${{ secrets.DEPLOY_PRINCIPAL_ID || vars.DEPLOY_PRINCIPAL_ID }}" `
             -PackagePath "${{ steps.package.outputs.path }}" `
             -AzureFederatedClientId "${{ secrets.AZURE_CLIENT_ID }}" `
             -AzureFederatedTenantId "${{ secrets.AZURE_TENANT_ID }}" `
-            -BackupVaultResourceGroup "rg-a2-assessment-backup"
+            -BackupVaultResourceGroup "${{ secrets.AZURE_BACKUP_RESOURCE_GROUP }}"
 
       - name: Post-deploy /healthz smoke test
         # always(), not success(): the smoke test is the proof that the app answers, also when a step above failed.
         if: always()
         shell: bash
-        run: bash ./scripts/azure/post-deploy-smoke.sh "${{ vars.AZURE_RESOURCE_GROUP }}"
+        run: bash ./scripts/azure/post-deploy-smoke.sh "${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}"

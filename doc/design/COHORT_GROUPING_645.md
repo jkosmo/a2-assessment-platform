@@ -26,7 +26,7 @@ i gruppe/klasse X», der en bruker kan tilhøre mange kohorter.
 
 Individuell tildeling og selv-påmelding (EN-2) er uberørt av dette notatet; de fungerer som de skal.
 
-## 2. Funn fra prod Active Directory (Entra `a018856e`, lest 2026-06-25)
+## 2. Funn fra prod Active Directory (Entra `<PROD_TENANT_ID>`, lest 2026-06-25)
 Read-only directory-utforskning av prod-tenanten:
 
 - **246 brukere, 198 grupper.**

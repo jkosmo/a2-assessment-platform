@@ -30,10 +30,10 @@ This drill did **not** aim to:
 - perform any production cutover
 
 ## Production Source
-- source server: `a2-assessment-platform-prd-pg-hea5kl`
+- source server: `<PROD_PG_SERVER>`
 - resource group: `<PROD_RESOURCE_GROUP>`
-- vault: `a2-assessment-platform-prd-bkv-hea5kl`
-- backup policy: `a2-assessment-platform-prd-pg-weekly-3m-v1`
+- vault: `<PROD_BACKUP_VAULT>`
+- backup policy: `<PROD_PG_BACKUP_POLICY>`
 
 ## Recovery Point Used
 - recovery point id: `010dbdefc0114da398150b112d3f601b`
@@ -43,9 +43,9 @@ This drill did **not** aim to:
 
 ## Isolated Restore Targets
 File-restore target:
-- storage account: `a2prdrestorehea5kl`
+- storage account: `<PROD_RESTORE_STORAGE_ACCOUNT>`
 - container: `pgrestore-drill-20260415`
-- container URL: `https://a2prdrestorehea5kl.blob.core.windows.net/pgrestore-drill-20260415`
+- container URL: `https://<PROD_RESTORE_STORAGE_ACCOUNT>.blob.core.windows.net/pgrestore-drill-20260415`
 
 Storage target properties:
 - SKU: `Standard_LRS`
@@ -54,8 +54,8 @@ Storage target properties:
 - public blob access: `false`
 
 Phase-2 validation target:
-- PostgreSQL server: `a2-assessment-drill-pg-hea5kl`
-- FQDN: `a2-assessment-drill-pg-hea5kl.postgres.database.azure.com`
+- PostgreSQL server: `<RESTORED_PG_SERVER>`
+- FQDN: `<RESTORED_PG_SERVER>.postgres.database.azure.com`
 - resource group: `<PROD_RESOURCE_GROUP>`
 - version: `16`
 - SKU: `Standard_B1ms`
@@ -77,8 +77,8 @@ Protected datasource and policy:
 ```powershell
 az dataprotection backup-instance show `
   -g <PROD_RESOURCE_GROUP> `
-  --vault-name a2-assessment-platform-prd-bkv-hea5kl `
-  -n a2-assessment-platform-prd-pg-hea5kl-a2-assessment-platform-prd-pg-hea5kl-<PROD_PG_BACKUP_INSTANCE_ID> `
+  --vault-name <PROD_BACKUP_VAULT> `
+  -n <PROD_PG_SERVER>-<PROD_PG_SERVER>-<PROD_PG_BACKUP_INSTANCE_ID> `
   -o yaml
 ```
 
@@ -87,8 +87,8 @@ Recovery point lookup:
 ```powershell
 az dataprotection recovery-point list `
   -g <PROD_RESOURCE_GROUP> `
-  --vault-name a2-assessment-platform-prd-bkv-hea5kl `
-  --backup-instance-name a2-assessment-platform-prd-pg-hea5kl-a2-assessment-platform-prd-pg-hea5kl-<PROD_PG_BACKUP_INSTANCE_ID> `
+  --vault-name <PROD_BACKUP_VAULT> `
+  --backup-instance-name <PROD_PG_SERVER>-<PROD_PG_SERVER>-<PROD_PG_BACKUP_INSTANCE_ID> `
   -o table
 ```
 
@@ -99,7 +99,7 @@ az dataprotection backup-instance restore initialize-for-data-recovery-as-files 
   --datasource-type AzureDatabaseForPostgreSQLFlexibleServer `
   --restore-location norwayeast `
   --source-datastore VaultStore `
-  --target-blob-container-url https://a2prdrestorehea5kl.blob.core.windows.net/pgrestore-drill-20260415 `
+  --target-blob-container-url https://<PROD_RESTORE_STORAGE_ACCOUNT>.blob.core.windows.net/pgrestore-drill-20260415 `
   --target-file-name prod-pg-vaulted-restore-20260415 `
   --recovery-point-id 010dbdefc0114da398150b112d3f601b
 ```
@@ -109,12 +109,12 @@ Restore permission propagation:
 ```powershell
 az dataprotection backup-instance update-msi-permissions `
   --resource-group <PROD_RESOURCE_GROUP> `
-  --vault-name a2-assessment-platform-prd-bkv-hea5kl `
+  --vault-name <PROD_BACKUP_VAULT> `
   --datasource-type AzureDatabaseForPostgreSQLFlexibleServer `
   --operation Restore `
   --permissions-scope Resource `
   --restore-request-object @<restore-request-json> `
-  --target-storage-account-id /subscriptions/<PROD_SUBSCRIPTION_ID>/resourceGroups/<PROD_RESOURCE_GROUP>/providers/Microsoft.Storage/storageAccounts/a2prdrestorehea5kl `
+  --target-storage-account-id /subscriptions/<PROD_SUBSCRIPTION_ID>/resourceGroups/<PROD_RESOURCE_GROUP>/providers/Microsoft.Storage/storageAccounts/<PROD_RESTORE_STORAGE_ACCOUNT> `
   --yes
 ```
 
@@ -123,8 +123,8 @@ Restore trigger:
 ```powershell
 az dataprotection backup-instance restore trigger `
   -g <PROD_RESOURCE_GROUP> `
-  --vault-name a2-assessment-platform-prd-bkv-hea5kl `
-  --backup-instance-name a2-assessment-platform-prd-pg-hea5kl-a2-assessment-platform-prd-pg-hea5kl-<PROD_PG_BACKUP_INSTANCE_ID> `
+  --vault-name <PROD_BACKUP_VAULT> `
+  --backup-instance-name <PROD_PG_SERVER>-<PROD_PG_SERVER>-<PROD_PG_BACKUP_INSTANCE_ID> `
   --restore-request-object @<restore-request-json> `
   --no-wait
 ```
@@ -133,7 +133,7 @@ Replay into isolated PostgreSQL validation target:
 
 ```powershell
 pg_restore `
-  --host=a2-assessment-drill-pg-hea5kl.postgres.database.azure.com `
+  --host=<RESTORED_PG_SERVER>.postgres.database.azure.com `
   --port=5432 `
   --username=restoreadmin `
   --dbname=postgres `
@@ -154,7 +154,7 @@ Restore job:
 - measured duration: `00:02:04.1393397`
 
 Azure-reported restore destination:
-- `https://a2prdrestorehea5kl.blob.core.windows.net/pgrestore-drill-20260415`
+- `https://<PROD_RESTORE_STORAGE_ACCOUNT>.blob.core.windows.net/pgrestore-drill-20260415`
 
 Data transferred:
 - `201469` bytes reported in job details

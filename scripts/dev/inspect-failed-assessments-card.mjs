@@ -16,7 +16,7 @@ const ROWS = [
     errorMessage: "fetch failed",
     failedAt: "2026-08-26T19:43:21.056Z", submissionStatus: "PROCESSING",
     submittedAt: "2026-08-26T19:40:00.000Z",
-    participantName: "Joakim Kosmo", participantEmail: "joakim.kosmo@gmail.com",
+    participantName: "Kari Nordmann", participantEmail: "kari.nordmann@example.com",
     moduleId: "m1", moduleTitle: JSON.stringify({ "en-GB": "Module 3: Short KS2 case", nb: "Modul 3: Kort KS2-case", nn: "Modul 3: Kort KS2-case" }),
   },
   {

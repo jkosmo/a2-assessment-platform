@@ -84,7 +84,7 @@ This document records notable staging/production incidents so symptoms, root cau
     and #856. NB: #795/2.5.1's per-DELIVERY timeout does not help — the hang is in the CLAIM query, before
     delivery.
 - Mitigation:
-  - `az webapp restart` on the stg worker (staging sub `df46af7a-…`, RG `rg-a2-assessment-stg`, host
+  - `az webapp restart` on the stg worker (staging sub `<STAGING_SUBSCRIPTION_ID>`, RG `<STAGING_RESOURCE_GROUP>`, host
     `a2-assessment-platform-stg-worker-x6eyx4`). The restart took ~2–3 min to cycle the process; the fresh
     worker acquired clean DB connections and the blocked queries cleared.
 - Recovery verification:

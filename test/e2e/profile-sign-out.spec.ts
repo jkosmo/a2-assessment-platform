@@ -2,8 +2,8 @@ import { test, expect, type Page, type Route } from "@playwright/test";
 
 // 2.104.0 — «Logg ut».
 //
-// Produkteier, 2026-10-25: «Hvordan får jeg logget meg ut, jeg er inne med jko@a-2.no … og det er ikke
-// noe konsistent måte å bytte til joakim.kosmo@gmail.com». Appen hadde ingen «Logg ut» utenom
+// Produkteier, 2026-10-25: «Hvordan får jeg logget meg ut, jeg er inne med [jobbkontoen] … og det er ikke
+// noe konsistent måte å bytte til [den private kontoen]». Appen hadde ingen «Logg ut» utenom
 // samtykkevinduet, og den knappen sendte bare til forsiden — der man ble logget inn igjen.
 //
 // Lokalt kjører appen uten Entra, så Microsoft-utloggingen kan ikke prøves her. Det som måles: knappen

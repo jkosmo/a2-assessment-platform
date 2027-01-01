@@ -16859,7 +16859,7 @@ Tre vern mot May-2026-incidentklassen (staging-workflow traff prod og slettet de
 - **Del 1 — CanNotDelete-lås (verifisert):** `rg-production-do-not-delete` er aktiv i prod (lå
   allerede i Bicep; nå bekreftet live via `az lock list`). Blokkerer all sletting i prod-RG-en.
 - **Del 2 — subscription-guard:** `activate-`/`deactivate-staging-app-layer.yml` avbryter hardt
-  etter Azure-login hvis konteksten er prod-subscription (5b3f760b), før noen Azure-mutasjon.
+  etter Azure-login hvis konteksten er prod-subscription (<PROD_SUBSCRIPTION_ID>), før noen Azure-mutasjon.
 - **Del 3 — ekstern oppetids-ping:** Application Insights standard availability-test mot `/healthz`
   fra West Europe + North Europe hvert 5. min, + `metricAlert` (begge lokasjoner nede) →
   observability action group. Ekstern → fyrer **selv om** App Service slettes (ulikt dagens
@@ -18721,13 +18721,13 @@ Deploy-SP-en har User Access Administrator → oppretter assignment for seg selv
 
 Plumbing: `deployPrincipalId` param i Bicep ← `-DeployPrincipalId` i deploy-environment.ps1 ←
 `${{ vars.DEPLOY_PRINCIPAL_ID }}` i deploy-azure.yml (begge miljø-jobber). GitHub env-vars satt:
-staging=36b2fabb…, production=cba285e6…. What-if-workflowene passer også param-et.
+staging=<STAGING_DEPLOY_SP_OBJECT_ID>, production=<DEPLOY_SP_OBJECT_ID>. What-if-workflowene passer også param-et.
 
 Selvheling: pre-flighten kjører FØR Bicep, så første deploy med dette tvinger fortsatt update
 (rollen finnes ikke ennå); Bicep oppretter den; påfølgende deploys leser og skipper. Idempotent
 re-deploy dekkes av eksisterende RoleAssignmentExists-toleranse. Dekker både staging og prod.
 
-Oppfølging: fjern den manuelle staging-assignmenten (guid 23be1dd0…) når Bicep eier grant-en.
+Oppfølging: fjern den manuelle staging-assignmenten (opprettet for hånd) når Bicep eier grant-en.
 
 Rollback: revert commit (grant forsvinner → guard over-fyrer igjen, men trygt — ingen drift).
 

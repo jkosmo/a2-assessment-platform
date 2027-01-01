@@ -6,6 +6,9 @@ name: Bicep what-if (production, manual)
 #
 # Usage: before merging a PR that touches Bicep or the deploy script, trigger this
 # workflow manually with the PR number. The diff is posted as a PR comment.
+#
+# The repository is public, and so are its comments and its logs. Only the masked file is ever published (#1207):
+# the mask step fails, and nothing is posted or logged, if an ID or a resource name is still readable.
 
 on:
   workflow_dispatch:
@@ -30,6 +33,11 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6.0.2
+
+      # The next checkout replaces the files with those of the pull request. What decides if the result is safe to
+      # publish must come from the branch the workflow runs from, not from the change it is checking.
+      - name: Keep the masking script from this branch
+        run: mkdir -p "$RUNNER_TEMP/mask" && cp scripts/azure/mask-public-output.mjs scripts/azure/public-identifiers.mjs "$RUNNER_TEMP/mask/"
 
       - name: Resolve PR ref (if pr_number given)
         id: ref
@@ -60,7 +68,7 @@ jobs:
         id: whatif
         run: |
           output=$(az deployment group what-if \
-            --resource-group "${{ vars.AZURE_RESOURCE_GROUP }}" \
+            --resource-group "${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}" \
             --template-file infra/azure/main.bicep \
             --mode Incremental \
             --no-pretty-print \
@@ -76,14 +84,24 @@ jobs:
               postgresSkuName="${{ vars.POSTGRES_SKU_NAME }}" \
               postgresSkuTier="${{ vars.POSTGRES_SKU_TIER }}" \
               parserWorkerAuthKey="whatif-only-placeholder-not-deployed" \
-              deployPrincipalId="${{ vars.DEPLOY_PRINCIPAL_ID }}" \
+              deployPrincipalId="${{ secrets.DEPLOY_PRINCIPAL_ID || vars.DEPLOY_PRINCIPAL_ID }}" \
               skipRoleAssignments="${{ vars.SKIP_ROLE_ASSIGNMENTS || 'false' }}" \
-              observabilityAlertEmail="${{ vars.OBSERVABILITY_ALERT_EMAIL }}" \
+              observabilityAlertEmail="${{ secrets.OBSERVABILITY_ALERT_EMAIL || vars.OBSERVABILITY_ALERT_EMAIL }}" \
               publicAppBaseUrl="${{ vars.PUBLIC_APP_BASE_URL || '' }}" \
             2>&1 || true)
           # #472: large diffs (hundreds of KB) blow the E2BIG limit when passed via env to
           # github-script. Write to a file; the comment/log steps read it instead.
-          printf '%s' "$output" > "$RUNNER_TEMP/whatif-prod.txt"
+          printf '%s' "$output" > "$RUNNER_TEMP/whatif-prod.raw.txt"
+
+      - name: Mask IDs and resource names (stops here if something is left)
+        env:
+          MASK_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          MASK_RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}
+          MASK_EXTRA: |
+            ${{ secrets.AZURE_TENANT_ID }}
+            ${{ secrets.AZURE_BACKUP_RESOURCE_GROUP }}
+            ${{ secrets.OBSERVABILITY_ALERT_EMAIL || vars.OBSERVABILITY_ALERT_EMAIL }}
+        run: node "$RUNNER_TEMP/mask/mask-public-output.mjs" "$RUNNER_TEMP/whatif-prod.raw.txt" "$RUNNER_TEMP/whatif-prod.public.txt"
 
       - name: Post what-if result as PR comment
         if: inputs.pr_number != ''
@@ -91,7 +109,7 @@ jobs:
         # #472: read the diff from a file (not env/template-literal) — avoids both control-char
         # breakage and E2BIG "Argument list too long" on large diffs.
         env:
-          WHATIF_FILE: ${{ runner.temp }}/whatif-prod.txt
+          WHATIF_FILE: ${{ runner.temp }}/whatif-prod.public.txt
         with:
           script: |
             const fs = require('fs');
@@ -101,13 +119,13 @@ jobs:
             const body = [
               '## Bicep what-if — production (manual)',
               '',
-              `Changes that would be applied to \`${process.env.AZURE_RG_PROD || 'rg-a2-assessment-production'}\` if this PR is deployed:`,
+              'Changes that would be applied to the production resource group if this PR is deployed (IDs and names are masked):',
               '',
               '```',
               result.slice(0, 60000),
               '```',
               '',
-              '_Informational only. A green what-if does NOT guarantee runtime correctness — verify staging `/healthz` first (CLAUDE.md invariant #10), then deploy to prod via `deploy-azure.yml` with manual approval._',
+              '_Informational only. A green what-if does NOT guarantee runtime correctness — check `/version` and `/healthz` on web and worker after the deploy via `deploy-azure.yml`._',
             ].join('\n');
 
             const prNumber = parseInt('${{ inputs.pr_number }}', 10);
@@ -141,4 +159,4 @@ jobs:
         # #472: read from the file written by the what-if step (avoids oversized-env issues).
         run: |
           echo "Production what-if output:"
-          cat "$RUNNER_TEMP/whatif-prod.txt"
+          cat "$RUNNER_TEMP/whatif-prod.public.txt"

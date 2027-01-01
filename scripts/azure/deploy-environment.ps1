@@ -69,7 +69,8 @@
   [string]$AzureFederatedClientId = "",
   [string]$AzureFederatedTenantId = "",
   [int]$DeploymentPollIntervalSeconds = 30,
-  [string]$BackupVaultResourceGroup = "rg-a2-assessment-backup",
+  # Required for a full production deploy. No default: the name is not published (#1207).
+  [string]$BackupVaultResourceGroup = "",
   # SkipInfra="true" skips ARM/Bicep deploy and goes straight to zip-deploy + verify.
   # Used by deploy-app.yml workflow when only application code changes (#425).
   # Existing infrastructure must be present and KV refs already resolved.
@@ -95,8 +96,8 @@ if (-not ($IsLinux -or $IsMacOS)) {
         "Trigger a deploy via GitHub Actions workflow_dispatch instead."
 }
 
-if (-not $ResourceGroupName) {
-  $ResourceGroupName = "rg-a2-assessment-$EnvironmentName"
+if ([string]::IsNullOrWhiteSpace($ResourceGroupName)) {
+  throw "ResourceGroupName is missing. In GitHub Actions it comes from AZURE_RESOURCE_GROUP in the environment settings (doc/ENVIRONMENTS.example.md)."
 }
 
 if ([string]::IsNullOrWhiteSpace($AuthMode)) {
@@ -118,7 +119,19 @@ if ($skipInfraBool) {
   if ([string]::IsNullOrWhiteSpace($PostgresAdministratorPassword)) {
     throw "PostgresAdministratorPassword is required for full deploy. For app-only deploys, pass -SkipInfra true."
   }
+  if ($EnvironmentName -eq "production" -and [string]::IsNullOrWhiteSpace($BackupVaultResourceGroup)) {
+    throw "BackupVaultResourceGroup is missing. In GitHub Actions it comes from the secret AZURE_BACKUP_RESOURCE_GROUP in the production environment (doc/ENVIRONMENTS.example.md)."
+  }
 }
+
+# Hides values from the public log of a workflow run (#1207). Does nothing outside GitHub Actions.
+function Hide-InPublicLog {
+  param([string[]]$Values)
+  if ($env:GITHUB_ACTIONS -ne "true") { return }
+  foreach ($command in (Get-LogMaskCommands -Values $Values)) { Write-Host $command }
+}
+
+Hide-InPublicLog @($ResourceGroupName, $BackupVaultResourceGroup, $DeployPrincipalId, $ObservabilityAlertEmail, $BudgetContactEmail)
 
 if (-not $ParserWorkerAuthKey) {
   $randomBytes = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
@@ -553,6 +566,8 @@ $existingWorkerApp = if ($existingWorkerApp) { ($existingWorkerApp -split "`n")[
 $existingPgServer = (az postgres flexible-server list -g $ResourceGroupName --query "[0].name" -o tsv 2>$null)
 $existingPgServer = if ($existingPgServer) { ($existingPgServer -split "`n")[0].Trim() } else { "" }
 
+Hide-InPublicLog @((Get-ResourceNameSuffix $existingWebApp), (Get-ResourceNameSuffix $existingPgServer))
+
 $dbAllowedIpAddresses = @()
 $skipPostgresUpdate = $false
 if ($existingWebApp -and $existingWorkerApp) {
@@ -693,7 +708,7 @@ if ($ParticipantNotificationChannel -eq "acs_email") {
 
 # Production: trigger pre-deploy backup on any existing vault before changing infra.
 # This is best-effort - a failure here is logged as a warning and does not abort the deploy.
-# Vault lives in $BackupVaultResourceGroup (default: rg-a2-assessment-backup), NOT in the
+# Vault lives in $BackupVaultResourceGroup, NOT in the
 # main app RG. Adhoc backup needs the backup-rule (AzureBackupRule), not the retention-rule. #412
 if ($EnvironmentName -eq "production") {
   Write-Host "Checking for existing backup vault in $BackupVaultResourceGroup (pre-deploy snapshot)..."
@@ -703,6 +718,7 @@ if ($EnvironmentName -eq "production") {
     $preDeployInstance = (az dataprotection backup-instance list --vault-name $preDeployVaultName --resource-group $BackupVaultResourceGroup --query "[0].name" -o tsv 2>$null)
     if ($preDeployInstance -and $preDeployInstance.Trim()) {
       $preDeployInstance = $preDeployInstance.Trim()
+      Hide-InPublicLog @($preDeployInstance)
       $preDeployRuleName = (az dataprotection backup-policy list --vault-name $preDeployVaultName --resource-group $BackupVaultResourceGroup --query "[0].properties.policyRules[?objectType=='AzureBackupRule'].name | [0]" -o tsv 2>$null)
       if (-not $preDeployRuleName -or -not $preDeployRuleName.Trim()) { $preDeployRuleName = "BackupDaily" }
       $preDeployRuleName = $preDeployRuleName.Trim()
@@ -819,6 +835,8 @@ $workerAppName = Get-DeploymentOutputValue $deployment 'workerAppName'
 $parserAppName = Get-DeploymentOutputValue $deployment 'parserAppName'
 $postgresServerName = Get-DeploymentOutputValue $deployment 'postgresServerName'
 $postgresDatabaseName = Get-DeploymentOutputValue $deployment 'postgresDatabaseName'
+# A new environment had no apps to take the suffix from above.
+Hide-InPublicLog @((Get-ResourceNameSuffix $webAppName), (Get-ResourceNameSuffix $postgresServerName))
 
 if (-not $webAppName -or -not $workerAppName -or -not $parserAppName) {
   Write-Host "ARM outputs missing or incomplete (likely because deployment ended in Failed state with RoleAssignmentExists-only errors). Falling back to resource-group enumeration."
@@ -1166,6 +1184,7 @@ if ($EnvironmentName -eq "production" -and -not $skipInfraBool) {
   $backupVaultName = $vaultDeployment.vaultName.value
   $vaultPrincipalId = $vaultDeployment.vaultPrincipalId.value
   $backupPolicyId = $vaultDeployment.policyId.value
+  Hide-InPublicLog @($vaultPrincipalId)
 
   $pgServerId = "/subscriptions/$SubscriptionId/resourceGroups/$ResourceGroupName/providers/Microsoft.DBforPostgreSQL/flexibleServers/$postgresServerName"
   Write-Host "Assigning backup roles to vault MSI $vaultPrincipalId on $postgresServerName..."

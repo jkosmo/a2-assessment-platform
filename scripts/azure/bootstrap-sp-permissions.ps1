@@ -11,7 +11,7 @@ param(
   [Parameter(Mandatory = $true)][string]$ResourceGroupName,
   [Parameter(Mandatory = $true)][string]$TenantId,
   [Parameter(Mandatory = $true)][string]$ServicePrincipalObjectId,
-  [string]$BackupResourceGroupName = "rg-a2-assessment-backup",
+  [Parameter(Mandatory = $true)][string]$BackupResourceGroupName,
   [string]$Location = "norwayeast"
 )
 
@@ -22,7 +22,7 @@ param(
 # What this grants:
 #   - Main RG (e.g. <PROD_RESOURCE_GROUP>): Role Based Access Control Administrator
 #     (lets Bicep create Key Vault role assignments for managed identities -- #404).
-#   - Backup RG (e.g. rg-a2-assessment-backup): Contributor (lets deploy create the backup
+#   - Backup RG (<PROD_BACKUP_RESOURCE_GROUP>): Contributor (lets deploy create the backup
 #     vault and PostgreSQL backup policy -- #439). Backup vault must live in a DIFFERENT RG
 #     from the workloads it protects (Azure Backup Vault constraint).
 #
@@ -68,7 +68,7 @@ function Grant-RoleOnScope {
   # GUID generation. The previous `az rest --method PUT --body $body` form (used
   # in earlier versions of this script) failed with "Unsupported Media Type"
   # because az rest does not auto-set Content-Type for the body — verified
-  # against rg-a2-assessment-backup on 2026-05-19.
+  # against the backup resource group on 2026-05-19.
   $result = az role assignment create `
     --assignee $PrincipalObjectId `
     --role $RoleDefinitionId `

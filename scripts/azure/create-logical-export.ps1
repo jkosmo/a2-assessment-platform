@@ -1,12 +1,12 @@
 [CmdletBinding()]
 param(
   [string]$EnvironmentName = "production",
-  [string]$ResourceGroup = "rg-a2-assessment-production",
-  [string]$ServerName = "a2-assessment-platform-prd-pg-hea5kl",
+  [string]$ResourceGroup,
+  [string]$ServerName,
   [string]$DatabaseName = "a2assessment",
   [string]$AdminUsername = "a2platformadmin",
   [string]$AdminPassword,
-  [string]$StorageAccountName = "a2prdrestorehea5kl",
+  [string]$StorageAccountName,
   [string]$ContainerName = "logical-exports",
   [string]$ChangeLabel,
   [string]$IncidentOrChangeReference,
@@ -15,6 +15,16 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
+
+# No default names: the repository is public (#1207). Checked here and not with Mandatory, which would only ask for a
+# value without saying where it is.
+$missing = @()
+if ([string]::IsNullOrWhiteSpace($ResourceGroup)) { $missing += "-ResourceGroup" }
+if ([string]::IsNullOrWhiteSpace($ServerName)) { $missing += "-ServerName" }
+if (-not $SkipUpload -and [string]::IsNullOrWhiteSpace($StorageAccountName)) { $missing += "-StorageAccountName" }
+if ($missing.Count -gt 0) {
+  throw "Missing: $($missing -join ', '). The names are in doc/ENVIRONMENTS.local.md (see doc/ENVIRONMENTS.example.md)."
+}
 
 function Require-Command {
   param([string]$Name)

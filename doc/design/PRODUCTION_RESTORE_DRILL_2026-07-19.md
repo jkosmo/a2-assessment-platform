@@ -27,16 +27,16 @@ fixed (below).
 ## Path 1 — Native PITR (executed)
 
 **Inputs captured**
-- Source server: `a2-assessment-platform-prd-pg-hea5kl` (RG `rg-a2-assessment-production`, Norway East, v16)
+- Source server: `<PROD_PG_SERVER>` (RG `<PROD_RESOURCE_GROUP>`, Norway East, v16)
 - Restore point: latest available (restore-to-now)
 - Backup window at drill time: earliest restore `2026-07-12`, retention **7 days**
-- Target (throwaway) server: `a2-assessment-platform-prd-pg-restore-202607190625`
+- Target (throwaway) server: `<RESTORED_PG_SERVER>`
 
 **Command** (PowerShell — see finding F3 on why not Git Bash)
 ```powershell
-az postgres flexible-server restore -g rg-a2-assessment-production `
-  -n a2-assessment-platform-prd-pg-restore-202607190625 `
-  --source-server a2-assessment-platform-prd-pg-hea5kl --yes
+az postgres flexible-server restore -g <PROD_RESOURCE_GROUP> `
+  -n <RESTORED_PG_SERVER> `
+  --source-server <PROD_PG_SERVER> --yes
 ```
 
 **Infrastructure checks**
@@ -68,7 +68,7 @@ with a pilot-stage production dataset.
 
 ## Path 2 — Vaulted backup (table-top)
 
-- Vault `a2-assessment-platform-prd-bkv-hea5kl` present.
+- Vault `<PROD_BACKUP_VAULT>` present.
 - Recovery points confirmed: weekly cadence, newest `2026-07-12`, oldest observed `2026-06-14`
   (≥5 points), policy retention `P3M`.
 - Full restore-as-files + PostgreSQL reconstruction **not executed this drill** — this is the primary

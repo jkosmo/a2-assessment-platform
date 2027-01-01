@@ -50,4 +50,4 @@ worker-havari var i praksis usynlig til noen tilfeldigvis fikk en e-post.
 1. Bekreft web vs. worker: `/healthz`-availability på web grønn, men worker-alerten fyrer.
 2. Verifiser DB er «Ready» (`az postgres flexible-server list`), så `az webapp restart` på worker.
 3. Verifiser oppstart i loggene: «workers started [role=worker]», ingen `Bus error`/exit 135.
-   (Prod-tenant: `az account set --subscription 5b3f760b-…` først.)
+   (Prod-tenant: `az account set --subscription <PROD_SUBSCRIPTION_ID>` først.)

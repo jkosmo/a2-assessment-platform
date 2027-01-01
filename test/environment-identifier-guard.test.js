@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { findResourceNames, RESOURCE_NAME_PATTERNS } from "../scripts/azure/public-identifiers.mjs";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DEKNINGSVAKT: A-2s miljøidentifikatorer skal ikke ligge i et OFFENTLIG repo.
@@ -20,6 +21,10 @@ import { describe, expect, it } from "vitest";
 // teater — verdien ligger i historikken.
 //
 // Verdiene bor i `doc/ENVIRONMENTS.local.md` (gitignorert), malen i `doc/ENVIRONMENTS.example.md`.
+//
+// Navn på ressurser finnes på to måter (#1207): etter formen på navnet, som virker i CI, og etter de ekte verdiene i
+// den lokale fila, når den finnes. Vakta ser bare filer. Det arbeidsflytene publiserer, tar
+// `scripts/azure/mask-public-output.mjs`, med de samme mønstrene.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -61,7 +66,8 @@ const SKIP = [
 // arbeidskopien eller i hovedarbeidskopien (git worktree), og hopper over sjekken der fila mangler, som i CI.
 const SHARED_DOMAINS = new Set(["azurewebsites.net", "azure.com", "windows.net", "localhost"]);
 
-function localStageHost() {
+/** Denne arbeidskopien, og hovedarbeidskopien når dette er en git worktree: der ligger de lokale filene. */
+function localRoots() {
   const roots = [ROOT];
   try {
     const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: ROOT, encoding: "utf8" }).trim();
@@ -69,7 +75,11 @@ function localStageHost() {
   } catch {
     // Ikke en git-arbeidskopi: bare ROOT.
   }
-  for (const root of roots) {
+  return roots;
+}
+
+function localStageHost() {
+  for (const root of localRoots()) {
     try {
       const { baseUrl } = JSON.parse(readFileSync(`${root}.stage-service.json`, "utf8"));
       if (typeof baseUrl === "string" && baseUrl.trim()) return new URL(baseUrl.trim()).hostname.toLowerCase();
@@ -80,14 +90,46 @@ function localStageHost() {
   return null;
 }
 
+/** Verdiene i tabellene i den lokale fila, som { name, value }. En GUID gir også de åtte første tegnene. */
+function parseLocalValues(markdown) {
+  const values = [];
+  for (const [, name, cell] of markdown.matchAll(/^\|\s*`<([A-Z0-9_]+)>`\s*\|([^|]*)\|/gm)) {
+    const value = (/`([^`]+)`/.exec(cell)?.[1] ?? cell).trim();
+    if (value.length < 6) continue; // tom eller «—»
+    values.push({ name, value });
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(value)) values.push({ name: `${name} (avkortet)`, value: value.slice(0, 8) });
+  }
+  return values;
+}
+
+function localValues() {
+  for (const root of localRoots()) {
+    try {
+      return parseLocalValues(readFileSync(`${root}doc/ENVIRONMENTS.local.md`, "utf8"));
+    } catch {
+      // Ingen fil her; prøv neste.
+    }
+  }
+  return [];
+}
+
+const lineOf = (src, index) => src.slice(0, index).split("\n").length;
+
 /** Kun SPOREDE filer. En lokal, ignorert fil er nettopp der verdiene skal ligge. */
 function trackedFiles() {
   const out = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
   return out.split("\0").filter(Boolean);
 }
 
+// Alle sporede tekstfiler, også kildekode og tester: et navn havner like gjerne som standardverdi i et skript.
+const BINARY = /\.(png|jpe?g|gif|webp|ico|pdf|zip|woff2?|ttf|pptx|docx|xlsx)$/i;
+
 describe("miljøidentifikatorer lekker ikke ut i det offentlige repoet", () => {
   const files = trackedFiles().filter((f) => SCANNED.test(f) && !SKIP.includes(f));
+  const sources = [];
+  for (const file of trackedFiles().filter((f) => !SKIP.includes(f) && !BINARY.test(f))) {
+    try { sources.push({ file, src: readFileSync(`${ROOT}${file}`, "utf8") }); } catch { /* slettet, ikke committet ennå */ }
+  }
 
   it("KONTROLLASSERTION: vakta finner faktisk filer å skanne", () => {
     // ⚠️ Uten denne blir forbudet under grønt av å måle NULL — feiler `git ls-files`, eller endres
@@ -95,6 +137,61 @@ describe("miljøidentifikatorer lekker ikke ut i det offentlige repoet", () => {
     // «47 av 47 er lokalisert» før.
     expect(files.length, "fant ingen sporede filer å skanne — leter vakta riktig sted?")
       .toBeGreaterThan(50);
+    expect(sources.length).toBeGreaterThan(500);
+  });
+
+  // Oppdiktede navn, med samme form som de ekte.
+  const INVENTED = {
+    "ressursgruppe": ["rg-eksempel-app-production", "rg-eksempel-app-stg", "rg-eksempel-backup"],
+    "Key Vault": ["ek-prd-kv-abc234", "ek-stg-kv-abcdef"],
+    "databaseserver": ["eksempel-app-prd-pg-abc234", "eksempel-drill-pg-abcdef", "eksempel-app-prd-pg-restore-202601010000"],
+    "lagringskonto": ["ekprdrestoreabc234", "ekstgassetsabcdef"],
+    "hvelv for sikkerhetskopi": ["eksempel-app-prd-bkv-abc234"],
+    "avkortet ID": ["1a2b3c4d-…", "1a2b3c4d…", "1a2b3c4d-..."],
+  };
+
+  it("kjenner igjen hver type navn, og lar plassholdere og vanlige ord være", () => {
+    expect(Object.keys(INVENTED).sort()).toEqual(RESOURCE_NAME_PATTERNS.map((p) => p.kind).sort());
+    for (const [kind, names] of Object.entries(INVENTED)) {
+      for (const name of names) expect(findResourceNames(`tekst \`${name}\` tekst`).map((h) => h.kind), name).toEqual([kind]);
+    }
+    for (const ok of ["<PROD_PG_SERVER>", "daily-pg-policy", "plattform-kv-config", "${appNamePrefix}-${envCode}-pg-${suffix}", "rg-production-do-not-delete", "commit 1a2b3c4d.", "12345678…"]) {
+      expect(findResourceNames(ok), ok).toEqual([]);
+    }
+  });
+
+  it("ingen ressursnavn eller avkortede ID-er i sporede filer", () => {
+    // Den ene fila har oppdiktede navn som prøver maskeringen. De ekte verdiene letes det etter der også, i testen under.
+    const hits = sources.filter(({ file }) => file !== "test/unit/mask-public-output.test.ts").flatMap(({ file, src }) => findResourceNames(src).map((h) => `${file}:${lineOf(src, h.index)}  ${h.kind}: bruk ${h.placeholder}`));
+    expect(hits, `\nNavn på Azure-ressurser i sporede filer:\n${hits.join("\n")}\n\nVerdien hører hjemme i doc/ENVIRONMENTS.local.md.\n`).toEqual([]);
+  });
+
+  it("leser navn, verdi og avkortet ID fra tabellene i den lokale fila", () => {
+    const text = "| `<A_NAME>` | `rg-noe` |\n| `<AN_ID>` | `1a2b3c4d-0000-0000-0000-000000000000` — merknad |\n| `<PLAIN>` | Uten kode |\n| `<EMPTY>` | — |\n";
+    expect(parseLocalValues(text).map((v) => `${v.name}=${v.value}`)).toEqual([
+      "A_NAME=rg-noe", "AN_ID=1a2b3c4d-0000-0000-0000-000000000000", "AN_ID (avkortet)=1a2b3c4d", "PLAIN=Uten kode",
+    ]);
+  });
+
+  const values = localValues();
+  it.skipIf(values.length === 0)("ingen av verdiene i den lokale ENVIRONMENTS.local.md står i sporede filer", () => {
+    expect(values.length).toBeGreaterThan(20);
+    const hits = [];
+    for (const { file, src } of sources) {
+      const lower = src.toLowerCase();
+      for (const { name, value } of values) {
+        const i = lower.indexOf(value.toLowerCase());
+        if (i >= 0) hits.push(`${file}:${lineOf(src, i)}  <${name}>`);
+      }
+    }
+    expect(hits, `\nVerdier fra doc/ENVIRONMENTS.local.md i sporede filer. Bruk plassholderen som står bak:\n${hits.join("\n")}\n`).toEqual([]);
+  });
+
+  it("hver plassholder i bruk er forklart i malen", () => {
+    const example = readFileSync(`${ROOT}doc/ENVIRONMENTS.example.md`, "utf8");
+    const used = new Set(sources.flatMap(({ src }) => src.match(/<(?:PROD|STAGING|RESTORED|DEPLOY_SP|ENTRA_SYNC|APP_ROLE)_[A-Z0-9_]+>/g) ?? []));
+    expect(used.size).toBeGreaterThan(15);
+    expect([...used].filter((name) => !example.includes(`| \`${name}\` |`))).toEqual([]);
   });
 
   it("ingen ukjente GUID-er i sporede filer", () => {
@@ -120,8 +217,7 @@ describe("miljøidentifikatorer lekker ikke ut i det offentlige repoet", () => {
 
   it("ingen navngitte driftskontoer i sporede filer", () => {
     const hits = [];
-    for (const file of files) {
-      const src = readFileSync(`${ROOT}${file}`, "utf8");
+    for (const { file, src } of sources) {
       for (const pattern of OPERATOR_ACCOUNTS) {
         const m = pattern.exec(src);
         if (!m) continue;
@@ -144,16 +240,11 @@ describe("miljøidentifikatorer lekker ikke ut i det offentlige repoet", () => {
     // domener, der domenet alene ikke sier noe om oss.
     const domain = stageHost.split(".").slice(-2).join(".");
     const needles = SHARED_DOMAINS.has(domain) ? [stageHost] : [stageHost, domain];
-    // Alle sporede tekstfiler, også kildekode og tester: en adresse havner like gjerne som standardverdi i et skript.
-    const textFiles = trackedFiles().filter((f) => !SKIP.includes(f) && !/\.(png|jpe?g|gif|webp|ico|pdf|zip|woff2?|ttf|pptx|docx|xlsx)$/i.test(f));
-    // KONTROLLASSERTION: vakta skanner faktisk noe.
-    expect(textFiles.length).toBeGreaterThan(500);
     const hits = [];
-    for (const file of textFiles) {
-      let src;
-      try { src = readFileSync(`${ROOT}${file}`, "utf8").toLowerCase(); } catch { continue; }
+    for (const { file, src } of sources) {
+      const lower = src.toLowerCase();
       for (const needle of needles) {
-        const i = src.indexOf(needle);
+        const i = lower.indexOf(needle);
         if (i >= 0) hits.push(`${file}:${src.slice(0, i).split("\n").length}`);
       }
     }

@@ -32,18 +32,39 @@ credential ever lands in the repo, rotate it. Scrubbing is not rotation.
 | `<PROD_SUBSCRIPTION_NAME>` | Its display name | same |
 | `<PROD_RESOURCE_GROUP>` | Production resource group | `az group list -o table` |
 | `<STAGING_RESOURCE_GROUP>` | Staging resource group | same |
+| `<PROD_BACKUP_RESOURCE_GROUP>` | Resource group for the backup vault, separate from the one it protects | same |
+| `<PROD_KEY_VAULT>` | Production Key Vault | `az keyvault list -g <PROD_RESOURCE_GROUP> -o table` |
+| `<STAGING_KEY_VAULT>` | Staging Key Vault | as above, on the staging context |
+| `<PROD_PG_SERVER>` | Production PostgreSQL server | `az postgres flexible-server list -g <PROD_RESOURCE_GROUP> -o table` |
+| `<STAGING_PG_SERVER>` | Staging PostgreSQL server (deleted 2026-11-22) | as above, on the staging context |
+| `<RESTORED_PG_SERVER>` | New, temporary server a restore is made to. You choose the name: the production name with `-restore-<yyyymmddhhmm>` in place of the last part | — |
+| `<PROD_RESTORE_STORAGE_ACCOUNT>` | Storage account for logical exports and vault restores | `az storage account list -g <PROD_RESOURCE_GROUP> -o table` |
+| `<PROD_BACKUP_VAULT>` | Azure Backup vault. The same name exists in both production resource groups; the one in `<PROD_RESOURCE_GROUP>` protects the database | `az dataprotection backup-vault list -g <PROD_RESOURCE_GROUP> -o table` |
+| `<PROD_PG_BACKUP_POLICY>` | Backup policy for the production server | `az dataprotection backup-policy list` |
 | `<PROD_ADMIN_UPN>` | The human operator account used for production | — |
 | `<STAGING_ADMIN_UPN>` | The account used for staging/personal work | — |
 | `<ENTRA_SYNC_APP_OBJECT_ID>` | Object ID of the org-sync app registration (#690) | `az ad app show` |
 | `<ENTRA_SYNC_SP_OBJECT_ID>` | Its service principal object ID | `az ad sp show` |
 | `<ENTRA_SYNC_EXTRA_OBJECT_ID>` | Second object ID used by the sync runbook | same |
 | `<DEPLOY_SP_OBJECT_ID>` | Object ID of the GitHub Actions service principal | `az ad sp show` |
+| `<STAGING_DEPLOY_SP_OBJECT_ID>` | The same for staging | as above, on the staging context |
 | `<PROD_CLIENT_APP_ID>` | SPA app registration (browser sign-in) | Entra → App registrations |
 | `<PROD_API_APP_ID>` | API app registration | same |
 | `<PROD_API_SP_OBJECT_ID>` | Its enterprise-application object ID — the `resourceId` in app-role assignments | same |
 | `<APP_ROLE_ID_ADMINISTRATOR>` | App-role GUID for ADMINISTRATOR, defined on the API app | `az ad app show --id <api> --query appRoles` |
 | `<APP_ROLE_ID_SUBJECT_MATTER_OWNER>` | Same, for SUBJECT_MATTER_OWNER | same |
 | `<PROD_PG_BACKUP_INSTANCE_ID>` | Backup-instance ID for the production PostgreSQL server | `az dataprotection backup-instance list` |
+
+**Shortened IDs count as the ID.** The first eight characters of a subscription, tenant or object ID are enough to recognise it, so
+write the placeholder there too.
+
+## Output published by a workflow
+
+The guard reads files. It never sees a comment on a pull request or the log of a run, and both are public:
+
+- `bicep-whatif-prod.yml` masks its result with `scripts/azure/mask-public-output.mjs` and fails if something is left.
+- GitHub hides **secrets** in logs, not variables. That is why resource-group names are stored as secrets (below).
+- Editing a comment does not remove the old text: GitHub shows the edit history. Delete the comment.
 
 ## What is deliberately still committed
 
@@ -79,6 +100,15 @@ Workflows read these from repository **variables**, not from files:
 | Variable | Placeholder it replaces |
 |---|---|
 | `PROD_SUBSCRIPTION_ID` | `<PROD_SUBSCRIPTION_ID>` |
+
+And from **secrets** in the `production` environment, so that they are hidden in the public logs:
+
+| Secret | Placeholder it replaces |
+|---|---|
+| `AZURE_RESOURCE_GROUP` | `<PROD_RESOURCE_GROUP>` |
+| `AZURE_BACKUP_RESOURCE_GROUP` | `<PROD_BACKUP_RESOURCE_GROUP>` |
+| `DEPLOY_PRINCIPAL_ID` | `<DEPLOY_SP_OBJECT_ID>` |
+| `OBSERVABILITY_ALERT_EMAIL` | `<PROD_ADMIN_UPN>` |
 
 Repository variables and secrets live in repository *settings*, not in the tree, and are not visible
 to anyone without write access — including on a public repo. Nothing about this change makes the

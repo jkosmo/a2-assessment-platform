@@ -6,8 +6,8 @@
 
 | Environment | Azure Tenant ID | Subscription ID | Subscription Name |
 |-------------|-----------------|-----------------|-------------------|
-| **staging** | `<STAGING_TENANT_ID>` | `<STAGING_SUBSCRIPTION_ID>` | Betale for forbruk |
-| **production** | `<PROD_TENANT_ID>` | `<PROD_SUBSCRIPTION_ID>` | <PROD_SUBSCRIPTION_NAME> |
+| **staging** | `<STAGING_TENANT_ID>` | `<STAGING_SUBSCRIPTION_ID>` | `<STAGING_SUBSCRIPTION_NAME>` |
+| **production** | `<PROD_TENANT_ID>` | `<PROD_SUBSCRIPTION_ID>` | `<PROD_SUBSCRIPTION_NAME>` |
 
 Switch before querying production:
 ```bash
@@ -41,7 +41,8 @@ action group.
 - The app layer is not coming back to Azure (decided 2026-12-21, #1205). The workflows that started, stopped and compared
   it are deleted. **Do not delete the resource group or the GitHub environment `staging`:** the self-hosted stage and
   `benchmark-models.yml` use them.
-- The only Bicep what-if is the manual `bicep-whatif-prod.yml`. Nothing runs on PRs.
+- The only Bicep what-if is the manual `bicep-whatif-prod.yml`. Nothing runs on PRs. IDs and resource names are masked before
+  the result is published, and the run fails if something is left (#1207).
 
 ## Artifacts
 - Infrastructure template: `infra/azure/main.bicep`
@@ -72,14 +73,15 @@ Current baseline note:
 - Production backup and recovery target architecture is documented in `doc/design/PRODUCTION_POSTGRES_BACKUP_AND_RECOVERY.md`.
 - Current production decision: prioritize backup/recovery hardening ahead of PostgreSQL HA; HA is intentionally deferred while the service remains a non-critical internal application.
 - Current production PostgreSQL profile should be represented explicitly in environment variables/IaC rather than portal-only drift.
-- Production Azure Backup vault is now codified in `infra/azure/backup-vault.bicep` and deployed to the isolated resource group `rg-a2-assessment-backup` (separate from `<PROD_RESOURCE_GROUP>` so it survives app infra teardown). The vault uses a daily backup policy (`P1D`) with 3-month retention and `LocallyRedundant` storage.
-- Current production logical pre-change exports use storage account `a2prdrestorehea5kl` and container `logical-exports`; this is an operator-run fallback path, not an automatic backup layer.
+- Production Azure Backup vault is now codified in `infra/azure/backup-vault.bicep` and deployed to the isolated resource group `<PROD_BACKUP_RESOURCE_GROUP>` (separate from `<PROD_RESOURCE_GROUP>` so it survives app infra teardown). The vault uses a daily backup policy (`P1D`) with 3-month retention and `LocallyRedundant` storage.
+- Current production logical pre-change exports use storage account `<PROD_RESTORE_STORAGE_ACCOUNT>` and container `logical-exports`; this is an operator-run fallback path, not an automatic backup layer.
 - `PROCESS_ROLE`, `PORT`, and `DATABASE_URL` are platform-managed at deploy/runtime and are not expected as user-managed GitHub Environment variables.
 
 ## Environment separation
 - Staging resource group example: `<STAGING_RESOURCE_GROUP>`
 - Production resource group example: `<PROD_RESOURCE_GROUP>`
-- Production backup vault resource group: `rg-a2-assessment-backup` (persistent; not torn down with app infra)
+- Production backup vault resource group: `<PROD_BACKUP_RESOURCE_GROUP>` (persistent; not torn down with app infra). ⚠️ Checked in Azure
+  2027-01-01: this vault has no protected database. The vault that does is an older one with the same name in `<PROD_RESOURCE_GROUP>`.
 - No shared resource group between environments.
 
 ## GitHub setup requirements
@@ -92,12 +94,14 @@ For each environment, define variables/secrets used by workflow:
 - `AZURE_CLIENT_ID`
 - `AZURE_TENANT_ID`
 - `AZURE_SUBSCRIPTION_ID`
+- `AZURE_RESOURCE_GROUP`, `DEPLOY_PRINCIPAL_ID`, `OBSERVABILITY_ALERT_EMAIL`, `BUDGET_CONTACT_EMAIL` — not credentials, but the
+  logs are public and GitHub hides only secrets there (#1207). The workflows fall back to a variable of the same name.
+- `AZURE_BACKUP_RESOURCE_GROUP` (production, full deploy only; no fallback, the deploy stops without it)
 - `POSTGRES_ADMIN_PASSWORD`
 - `PARTICIPANT_NOTIFICATION_WEBHOOK_URL` (optional; required when channel=`webhook`)
 - `AZURE_OPENAI_API_KEY` (required when `LLM_MODE=azure_openai`)
 - Variables:
 - `AZURE_LOCATION`
-- `AZURE_RESOURCE_GROUP`
 - `AZURE_APP_NAME_PREFIX`
 - `AZURE_APP_SERVICE_SKU`
 - `AZURE_COST_CENTER`
@@ -138,7 +142,6 @@ For each environment, define variables/secrets used by workflow:
 - `APPEAL_FIRST_RESPONSE_SLA_HOURS` (optional, default `24`)
 - `APPEAL_RESOLUTION_SLA_HOURS` (optional, default `72`)
 - `APPEAL_AT_RISK_RATIO` (optional, default `0.75`)
-- `OBSERVABILITY_ALERT_EMAIL` (optional)
 - `QUEUE_BACKLOG_ALERT_THRESHOLD` (optional, default `5`)
 - `LATENCY_ALERT_THRESHOLD_SECONDS` (optional, default `3`)
 - `APPEAL_OVERDUE_ALERT_THRESHOLD` (optional, default `1`)
@@ -150,7 +153,6 @@ For each environment, define variables/secrets used by workflow:
 - `PARTICIPANT_CONSOLE_CONFIG_FILE` (optional, default `config/participant-console.json`)
 - `PARTICIPANT_CONSOLE_DEBUG_MODE` (optional, `auto` | `true` | `false`, default `auto`)
 - `PARTICIPANT_COURSE_ONLY` (optional, `true` | `false`, default `true`) — når `true` når deltakere moduler KUN gjennom kurs; den frittstående modul-lista og -innleveringen er gated av (SMO/ADMIN unntatt). Sett `false` for å gjenåpne frittstående modul-tilgang for deltakere.
-- `BUDGET_CONTACT_EMAIL`
 - `MONTHLY_BUDGET_AMOUNT`
 
 Worker-only settings that are **not** in the Bicep template yet (set by hand on the worker App Service; an infra
@@ -192,7 +194,7 @@ environment is a no-op.
 ./scripts/azure/bootstrap-sp-permissions.ps1 `
   -SubscriptionId <PROD_SUBSCRIPTION_ID> `
   -ResourceGroupName <PROD_RESOURCE_GROUP> `
-  -BackupResourceGroupName rg-a2-assessment-backup `
+  -BackupResourceGroupName <PROD_BACKUP_RESOURCE_GROUP> `
   -ServicePrincipalObjectId <DEPLOY_SP_OBJECT_ID> `
   -TenantId <PROD_TENANT_ID>
 ```
@@ -237,7 +239,7 @@ The full deploy (`deploy-azure.yml` → `deploy-environment.ps1`) does several *
 
 **App Service settings as child resources (#416).** `appSettings` for web, worker, and parser are deployed as separate `Microsoft.Web/sites/config@2023-12-01` ('appsettings') resources with explicit `dependsOn` on the bundled KV secret + the app's MSI read-role assignment. This is what makes KV references resolvable at first boot — the May 2026 incident root cause. Do *not* re-introduce inline `appSettings` in `siteConfig`; the child resource is authoritative and any inline list would race-conflict.
 
-**Deploy-SP Key Vault Secrets User grant (#470).** Bicep creates a `Microsoft.Authorization/roleAssignments` granting the deploy service principal `Key Vault Secrets User` on the `DATABASE-URL` secret (least-privilege). Driven by the `DEPLOY_PRINCIPAL_ID` environment variable per env (staging `36b2fabb-…`, production `cba285e6-…`). Self-heals: on the *first* deploy of a new RG the grant doesn't exist yet when the pre-flight runs, so the credential guard forces a PG update that deploy; subsequent deploys read and skip. If the env var is unset the grant is silently skipped and #410 falls back to safe-but-noisier behavior (forces PG update every deploy).
+**Deploy-SP Key Vault Secrets User grant (#470).** Bicep creates a `Microsoft.Authorization/roleAssignments` granting the deploy service principal `Key Vault Secrets User` on the `DATABASE-URL` secret (least-privilege). Driven by the `DEPLOY_PRINCIPAL_ID` environment variable per env (staging `<STAGING_DEPLOY_SP_OBJECT_ID>`, production `<DEPLOY_SP_OBJECT_ID>`). Self-heals: on the *first* deploy of a new RG the grant doesn't exist yet when the pre-flight runs, so the credential guard forces a PG update that deploy; subsequent deploys read and skip. If the env var is unset the grant is silently skipped and #410 falls back to safe-but-noisier behavior (forces PG update every deploy).
 
 ## Redeploy runbook
 Redeploy production:

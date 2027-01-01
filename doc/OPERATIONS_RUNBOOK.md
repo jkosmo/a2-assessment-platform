@@ -323,7 +323,7 @@ dotenv -e .env.<env> -- npm run maint:scrub-audit-pii
 **Running these against PRODUCTION** needs a temporary Postgres firewall rule for your IP, and the prod RG
 has a `CanNotDelete` lock that blocks *deleting* the temp rule. See the operator memory
 `prod-db-firewall-lock-gotcha` for the exact create → run → remove-lock → delete-rule → **re-create-lock**
-→ verify recipe (and switch subscription: prod sub `5b3f760b-…`, KV `a2-prd-kv-hea5kl`). Always re-verify
+→ verify recipe (and switch subscription: prod sub `<PROD_SUBSCRIPTION_ID>`, KV `<PROD_KEY_VAULT>`). Always re-verify
 the RG lock is restored afterward. As of 2026-07-25 the prod scrub found 0 rows.
 
 ### Collapse duplicated localized titles (#892)
@@ -354,14 +354,14 @@ day an Azure stage is brought back. That resource group has no lock, so the fire
 
 ```powershell
 az account set --subscription <STAGING_SUBSCRIPTION_ID>
-az postgres flexible-server firewall-rule create -g rg-a2-assessment-stg `
-  --server-name a2-assessment-platform-stg-pg-x6eyx4 --name tmp-<you> `
+az postgres flexible-server firewall-rule create -g <STAGING_RESOURCE_GROUP> `
+  --server-name <STAGING_PG_SERVER> --name tmp-<you> `
   --start-ip-address <your-ip> --end-ip-address <your-ip>
-$env:DATABASE_URL = az keyvault secret show --vault-name a2-stg-kv-x6eyx4 --name DATABASE-URL --query value -o tsv
+$env:DATABASE_URL = az keyvault secret show --vault-name <STAGING_KEY_VAULT> --name DATABASE-URL --query value -o tsv
 npx tsx scripts/maintenance/collapse-duplicated-titles.ts            # dry run
 npx tsx scripts/maintenance/collapse-duplicated-titles.ts --apply    # write
-az postgres flexible-server firewall-rule delete -g rg-a2-assessment-stg `
-  --server-name a2-assessment-platform-stg-pg-x6eyx4 --name tmp-<you> --yes
+az postgres flexible-server firewall-rule delete -g <STAGING_RESOURCE_GROUP> `
+  --server-name <STAGING_PG_SERVER> --name tmp-<you> --yes
 ```
 
 **Against production** the RG carries a `CanNotDelete` lock that blocks *deleting* the temp rule — follow the
@@ -866,7 +866,7 @@ Check (see `doc/AZURE_ENVIRONMENTS.md` → "Deploy mechanics" for the underlying
 2. Deploy log: what did the credential guard (#410) say? Look for the `Credential-drift check (#410): …` line and the `kvRead=` tag:
    - `kvRead=secret-read` + "skip is safe" → ordinary unchanged deploy; the server update *was* skipped.
    - `kvRead=secret-read` + "DIFFERS … password rotation intended" → the deploy SP read the secret and a rotation is in progress; PG update is expected.
-   - `kvRead=secret-read-failed` / `secret-unparseable` / `kv-name-unresolved` → the deploy SP cannot read DATABASE-URL; guard forces the update conservatively. Expected once after a fresh env recreate (#470 grant doesn't exist yet, self-heals on next deploy). If it recurs every deploy, verify the env's `DEPLOY_PRINCIPAL_ID` GitHub variable is set to the deploy SP objectId (staging `36b2fabb-…`, production `cba285e6-…`) and that `Microsoft.Authorization/roleAssignments` for the SP on `DATABASE-URL` was actually created — `az rest` GET at `…/vaults/<kv>/secrets/DATABASE-URL/providers/Microsoft.Authorization/roleAssignments?$filter=atScope()`.
+   - `kvRead=secret-read-failed` / `secret-unparseable` / `kv-name-unresolved` → the deploy SP cannot read DATABASE-URL; guard forces the update conservatively. Expected once after a fresh env recreate (#470 grant doesn't exist yet, self-heals on next deploy). If it recurs every deploy, verify the env's `DEPLOY_PRINCIPAL_ID` GitHub variable is set to the deploy SP objectId (staging `<STAGING_DEPLOY_SP_OBJECT_ID>`, production `<DEPLOY_SP_OBJECT_ID>`) and that `Microsoft.Authorization/roleAssignments` for the SP on `DATABASE-URL` was actually created — `az rest` GET at `…/vaults/<kv>/secrets/DATABASE-URL/providers/Microsoft.Authorization/roleAssignments?$filter=atScope()`.
 
 ## Correlation IDs
 

@@ -1,5 +1,9 @@
 # Production Logical Export Runbook
 
+> **The names and IDs are placeholders.** `<PROD_PG_SERVER>` and the others stand for values in `doc/ENVIRONMENTS.local.md` on the
+> operator's machine (in the main checkout, not in a git worktree). Open that file first. `doc/ENVIRONMENTS.example.md` explains each
+> placeholder, and how to look the value up in Azure if the file is missing.
+
 This document describes the human-controlled pre-change logical export process for risky production operations.
 
 It is not a replacement for:
@@ -58,7 +62,7 @@ Required companion artifacts:
 ## Storage Location
 
 Current production storage location:
-- storage account: `a2prdrestorehea5kl`
+- storage account: `<PROD_RESTORE_STORAGE_ACCOUNT>`
 - container: `logical-exports`
 
 Blob naming convention:
@@ -100,24 +104,25 @@ Before running the export, capture:
 - database name
 - operator identity
 
-Current production defaults:
-- server: `a2-assessment-platform-prd-pg-hea5kl`
+Current production values (the script has no default names; it stops and says which ones are missing):
+- server: `<PROD_PG_SERVER>`
 - database: `a2assessment`
-- storage account: `a2prdrestorehea5kl`
+- storage account: `<PROD_RESTORE_STORAGE_ACCOUNT>`
 - container: `logical-exports`
 
 ### Scripted path
 
 Use:
-- [scripts/azure/create-logical-export.ps1](/C:/Users/JoakimKosmo/a2-assessment-platform/scripts/azure/create-logical-export.ps1)
+- [scripts/azure/create-logical-export.ps1](../scripts/azure/create-logical-export.ps1)
 
 Example:
 
 ```powershell
 .\scripts\azure\create-logical-export.ps1 `
   -EnvironmentName production `
-  -ResourceGroup rg-a2-assessment-production `
-  -ServerName a2-assessment-platform-prd-pg-hea5kl `
+  -ResourceGroup <PROD_RESOURCE_GROUP> `
+  -ServerName <PROD_PG_SERVER> `
+  -StorageAccountName <PROD_RESTORE_STORAGE_ACCOUNT> `
   -DatabaseName a2assessment `
   -AdminUsername a2platformadmin `
   -ChangeLabel "schema-fix" `

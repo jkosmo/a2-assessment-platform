@@ -2069,7 +2069,7 @@ against all 5.
 Despite the workflow reporting "failure", production reached the desired
 state before the tail-end backup-vault failure:
 
-- KV `a2-prd-kv-hea5kl` `enableRbacAuthorization: true` (flipped from false)
+- KV `<PROD_KEY_VAULT>` `enableRbacAuthorization: true` (flipped from false)
 - 10 stable-GUID role assignments at secret scope
 - web /healthz: 200
 - worker /healthz: 200 (all 4 monitors cycling)
@@ -2079,7 +2079,7 @@ state before the tail-end backup-vault failure:
 
 ### Remaining work tracked in issues
 
-- #439: deploy SP cannot create `rg-a2-assessment-backup` — pre-create + grant
+- #439: deploy SP cannot create `<PROD_BACKUP_RESOURCE_GROUP>` — pre-create + grant
 - #434: Pester unit tests for deploy-environment.ps1 (would have caught all 3
   patch iterations before push)
 - #435: Document this incident in DEPLOY_OPTIMIZATION.md
@@ -2124,8 +2124,8 @@ so the v1.1.58 deploy will create all 12 with stable GUIDs from the start.
 fix(infra): stable role assignment GUIDs (#406) — unblocks #404 Steps 2-4
 
 Prerequisite for removing the `SKIP_ROLE_ASSIGNMENTS=true` workaround in production.
-With #404 Step 1 done (SP `cba285e6-…` now has `User Access Administrator` on
-`rg-a2-assessment-production`), the SP could create role assignments — but the
+With #404 Step 1 done (SP `<DEPLOY_SP_OBJECT_ID>` now has `User Access Administrator` on
+`<PROD_RESOURCE_GROUP>`), the SP could create role assignments — but the
 Bicep was deriving each role assignment GUID from mutable inputs (`webApp.id`,
 `kvSecret*.id`). When the production environment was deleted and recreated in
 May 2026, those resource IDs changed, so the next deploy would compute new GUIDs
@@ -2325,7 +2325,7 @@ Two production-safety fixes ready for next prod deploy (after #404 SP grant unbl
 
 2. **Backup pre-flight fix** (#412): the pre-deploy backup snapshot was querying
    the wrong resource group (`rg-a2-assessment-{env}` instead of
-   `rg-a2-assessment-backup`) and the wrong rule type (`AzureRetentionRule`
+   `<PROD_BACKUP_RESOURCE_GROUP>`) and the wrong rule type (`AzureRetentionRule`
    instead of `AzureBackupRule`). This silently disabled the pre-deploy snapshot
    for months. Both fixed in `scripts/azure/deploy-environment.ps1`.
 
@@ -2747,13 +2747,13 @@ feat(content): rename guidanceText→assessorExpectedContent, add complexity bud
 feat(infra): harden production backup with isolated vault and daily policy (#402)
 
 - `infra/azure/backup-vault.bicep`: New Bicep module that deploys an Azure Backup
-  vault in a dedicated resource group (`rg-a2-assessment-backup`) isolated from the
+  vault in a dedicated resource group (`<PROD_BACKUP_RESOURCE_GROUP>`) isolated from the
   main application resource group. Uses `LocallyRedundant` storage, `AlwaysOn`
   soft-delete (14-day retention), and a daily full backup policy (`P1D`) with 3-month
   vault retention. Vault naming follows the same `${appNamePrefix}-${envCode}-bkv-${suffix}`
   convention as main.bicep resources.
 - `scripts/azure/deploy-environment.ps1`: Added `-BackupVaultResourceGroup` param
-  (default `rg-a2-assessment-backup`). For production deploys: (1) triggers an
+  (default `<PROD_BACKUP_RESOURCE_GROUP>`). For production deploys: (1) triggers an
   on-demand backup on any existing vault before the ARM deployment (non-blocking
   warning on failure); (2) after deployment, creates the backup RG, deploys the
   vault Bicep, assigns `Reader` and `PostgreSQL Flexible Server Long Term Retention

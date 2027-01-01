@@ -278,3 +278,46 @@ Describe 'Test-RoleAssignmentSucceeded' {
     Test-RoleAssignmentSucceeded -ExitCode 1 -Output $null | Should -BeFalse
   }
 }
+
+# #1207: loggen til en utrulling er aapen for alle. Navnene her er oppdiktede.
+Describe 'Get-ResourceNameSuffix' {
+  It 'gir de seks tegnene Bicep legger bakerst i navnet' {
+    Get-ResourceNameSuffix 'eksempel-navn-abc234' | Should -Be 'abc234'
+  }
+
+  It 'gir tom tekst uten en slik ende' {
+    Get-ResourceNameSuffix '' | Should -Be ''
+    Get-ResourceNameSuffix 'eksempel-prd-app' | Should -Be ''
+  }
+}
+
+Describe 'Get-LogMaskCommands' {
+  It 'gir en kommando per verdi, uten gjentakelser' {
+    $commands = @(Get-LogMaskCommands -Values @('rg-eksempel', 'abc234', 'abc234'))
+    $commands | Should -Be @('::add-mask::rg-eksempel', '::add-mask::abc234')
+  }
+
+  It 'hopper over tomme og korte verdier, som ville skjult vanlige ord i hele loggen' {
+    @(Get-LogMaskCommands -Values @('', $null, '*', ' ab ')).Count | Should -Be 0
+  }
+}
+
+Describe 'Skript uten navn paa ressurser stopper og sier hva som mangler' {
+  It 'create-logical-export.ps1' {
+    { & "$PSScriptRoot/../../scripts/azure/create-logical-export.ps1" } | Should -Throw '*-ResourceGroup, -ServerName, -StorageAccountName*ENVIRONMENTS.local.md*'
+  }
+
+  It 'create-logical-export.ps1 uten opplasting trenger ikke lagringskontoen' {
+    { & "$PSScriptRoot/../../scripts/azure/create-logical-export.ps1" -SkipUpload } | Should -Throw 'Missing: -ResourceGroup, -ServerName. *'
+  }
+
+  # Skriptet stopper med en gang paa Windows, foer det ser paa navnene.
+  It 'deploy-environment.ps1 uten ressursgruppe' -Skip:(-not ($IsLinux -or $IsMacOS)) {
+    { & "$PSScriptRoot/../../scripts/azure/deploy-environment.ps1" -SubscriptionId 'x' -EnvironmentName 'production' -Location 'x' } | Should -Throw '*ResourceGroupName is missing*'
+  }
+
+  It 'deploy-environment.ps1 uten ressursgruppe for sikkerhetskopi, ved full utrulling av prod' -Skip:(-not ($IsLinux -or $IsMacOS)) {
+    { & "$PSScriptRoot/../../scripts/azure/deploy-environment.ps1" -SubscriptionId 'x' -EnvironmentName 'production' -Location 'x' -ResourceGroupName 'rg-x' `
+        -EntraTenantId 'x' -EntraClientId 'x' -EntraAudience 'x' -PostgresAdministratorPassword 'x' } | Should -Throw '*AZURE_BACKUP_RESOURCE_GROUP*'
+  }
+}

@@ -25,4 +25,4 @@ jobs:
       - name: Verify target resource group exists
         shell: bash
         run: |
-          az group show --name "${{ vars.AZURE_RESOURCE_GROUP }}" --output table
+          az group show --name "${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}" --output table

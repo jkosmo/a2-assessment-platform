@@ -2948,3 +2948,17 @@ utrulling bruker (31.12.2026), så `deploy-app.yml` og `deploy-azure.yml` (begge
 - **Konsekvens:** en endring i Bicep sammenlignes ikke lenger automatisk med noe miljø. `bicep-whatif-prod.yml` må startes for hånd før utrulling.
 
 **Hvorfor:** app-laget kostet om lag 560 kr i måneden, og én feil bryter kunne opprette det på nytt. · **Status:** avgjort av produkteier
+
+## Navn på Azure-ressurser holdes ute av alt som er åpent (#1207, 2027-01-01)
+
+Repoet er åpent, og det er kommentarene på pull requester og loggene fra arbeidsflytene også. Regelen gjelder alle tre stedene.
+
+- **Holdes ute:** ressursgrupper, Key Vault, databaseserver, lagringskonto og hvelv for sikkerhetskopi, og alle ID-er, også de åtte første
+  tegnene. Ingen av dem gir tilgang alene. Samlet beskriver de miljøet for godt.
+- **Kan stå:** vertsnavn under `azurewebsites.net` (de står i offentlig DNS) og ID-ene til innlogging, som nettleseren uansett får.
+- **Navnene er GitHub-hemmeligheter**, selv om de ikke er hemmelige: GitHub skjuler bare hemmeligheter i loggene, ikke variabler.
+- **Skript har ikke standardnavn.** De stopper og sier hva som mangler.
+- **Gamle kommentarer slettes, de redigeres ikke.** GitHub viser redigeringshistorikken.
+- **Git-historikken skrives ikke om.** Verdiene ligger i eldre commits og blir liggende.
+
+Mønstrene står ett sted, `scripts/azure/public-identifiers.mjs`. Testen som leser filene, og maskeringen av what-if bruker de samme.

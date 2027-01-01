@@ -6,7 +6,7 @@
 
 > ✅ **#431 fully resolved 2026-05-18.** Bundled-secret path validated end-to-end in production via v1.1.49 (`startup.mjs` now parses APP_RUNTIME_SECRETS before spawning Prisma subprocess). Prod's `Wait-Stable` confirmed 6/6 clean on `/version == 1.1.49`. Cold-start time on prod with bundled secrets + cloud-certs-off: ~5 min.
 >
-> ⚠️ **Pre-existing issue surfaced by v1.1.49 prod deploy:** the deploy SP lacks permission to create the backup vault resource group (`rg-a2-assessment-backup`). The app deploy itself succeeded cleanly — only the post-deploy backup vault step failed. This is **separate from #431** and relates to #404 (deploy SP role grant). Until granted, `deploy-azure.yml` to prod will report failure even when app deploy is clean.
+> ⚠️ **Pre-existing issue surfaced by v1.1.49 prod deploy:** the deploy SP lacks permission to create the backup vault resource group (`<PROD_BACKUP_RESOURCE_GROUP>`). The app deploy itself succeeded cleanly — only the post-deploy backup vault step failed. This is **separate from #431** and relates to #404 (deploy SP role grant). Until granted, `deploy-azure.yml` to prod will report failure even when app deploy is clean.
 
 ---
 
@@ -64,7 +64,7 @@ Sequenced to minimize deploy cycles. Each wave waits for the previous to stabili
 | 2026-05-19 | 26082016139 | staging | 4m (early fail) | failure | v1.1.57 #406 stable GUIDs — staging KV already had 10 role assignments from 2026-05-15 with OLD unstable-GUID seeds; ARM blocked with 10× `RoleAssignmentExists` (PUT not idempotent for principal+role+scope tuple). Prod job skipped (gated on staging) |
 | 2026-05-19 | 26082568457 | staging | 4m (early fail) | failure | v1.1.58 patch 1 (Wait-GroupDeployment idempotency) — WARN fired correctly for the 10 RAE failures, but immediately after, ARM emits no outputs when state=Failed → script threw on `webAppName output missing` |
 | 2026-05-19 | 26082842024 | staging | 4m (early fail) | failure | v1.1.58 patch 2 (b579618 outputs-fallback) — SAME error, the fallback `if (-not $webAppName)` check never ran because `$deployment.webAppName.value` threw FIRST under `Set-StrictMode -Version Latest` (line 70) when $deployment was null |
-| 2026-05-19 | 26083148230 | staging+prod | staging 18m success, prod 31m (clean app deploy + backup-vault permission failure) | mixed | v1.1.58 patch 3 (f9b39f0 `Get-DeploymentOutputValue` StrictMode-safe helper) — full v1.1.58 trio working. Staging WARN succeeded; **prod KV flipped to RBAC, 10 stable-GUID role assignments created, web 200, worker 200 (4 monitors cycling), parser 401**. Tail-end fail on `az group create rg-a2-assessment-backup` — SP can't create RGs at subscription scope. See #439 |
+| 2026-05-19 | 26083148230 | staging+prod | staging 18m success, prod 31m (clean app deploy + backup-vault permission failure) | mixed | v1.1.58 patch 3 (f9b39f0 `Get-DeploymentOutputValue` StrictMode-safe helper) — full v1.1.58 trio working. Staging WARN succeeded; **prod KV flipped to RBAC, 10 stable-GUID role assignments created, web 200, worker 200 (4 monitors cycling), parser 401**. Tail-end fail on `az group create <PROD_BACKUP_RESOURCE_GROUP>` — SP can't create RGs at subscription scope. See #439 |
 
 ---
 
@@ -104,9 +104,9 @@ The fallback from layer 2 was logically correct but never ran. The line `$webApp
 
 ### Layer 4 (still open as #439): backup vault RG permission gap
 
-Run 26083148230 reached the END of the prod deploy: web /healthz 200 at 08:16, worker /healthz 200 at 08:23. Then failed at 08:24 with `AuthorizationFailed` on `rg-a2-assessment-backup` — the deploy SP only has Contributor on `rg-a2-assessment-production`, not at subscription scope, so it can't create the backup RG. Functionally, prod is in the desired state; this last permission gap blocks the deploy from reporting clean success.
+Run 26083148230 reached the END of the prod deploy: web /healthz 200 at 08:16, worker /healthz 200 at 08:23. Then failed at 08:24 with `AuthorizationFailed` on `<PROD_BACKUP_RESOURCE_GROUP>` — the deploy SP only has Contributor on `<PROD_RESOURCE_GROUP>`, not at subscription scope, so it can't create the backup RG. Functionally, prod is in the desired state; this last permission gap blocks the deploy from reporting clean success.
 
-**Fix path (tracked in #439):** Pre-create `rg-a2-assessment-backup` and grant the SP Contributor on it. Should also be part of #437's bootstrap script.
+**Fix path (tracked in #439):** Pre-create `<PROD_BACKUP_RESOURCE_GROUP>` and grant the SP Contributor on it. Should also be part of #437's bootstrap script.
 
 ### Why this cost 3 deploy cycles
 

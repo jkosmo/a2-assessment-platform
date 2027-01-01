@@ -1,5 +1,9 @@
 # Production Restore Runbook
 
+> **The names and IDs are placeholders.** `<PROD_PG_SERVER>` and the others stand for values in `doc/ENVIRONMENTS.local.md` on the
+> operator's machine (in the main checkout, not in a git worktree). Open that file first. `doc/ENVIRONMENTS.example.md` explains each
+> placeholder, and how to look the value up in Azure if the file is missing.
+
 This document is the production database recovery and restore runbook for the A2 Assessment Platform.
 
 It answers four practical questions:
@@ -21,8 +25,8 @@ Related documents:
 
 Current production PostgreSQL runtime:
 - resource group: `<PROD_RESOURCE_GROUP>`
-- server: `a2-assessment-platform-prd-pg-hea5kl`
-- FQDN: `a2-assessment-platform-prd-pg-hea5kl.postgres.database.azure.com`
+- server: `<PROD_PG_SERVER>`
+- FQDN: `<PROD_PG_SERVER>.postgres.database.azure.com`
 - location: `Norway East`
 - version: `16`
 - backup retention: `7` days (verified 2026-07-19 drill; earliest PITR point tracks a rolling 7-day window)
@@ -40,9 +44,9 @@ Important consequence:
 - logical-export recovery is conditional on a pre-change export actually being created and recorded
 
 Current Azure Backup vaulted-backup objects:
-- backup vault: `a2-assessment-platform-prd-bkv-hea5kl`
-- backup policy: `a2-assessment-platform-prd-pg-weekly-3m-v1`
-- protected datasource: `a2-assessment-platform-prd-pg-hea5kl`
+- backup vault: `<PROD_BACKUP_VAULT>`
+- backup policy: `<PROD_PG_BACKUP_POLICY>`
+- protected datasource: `<PROD_PG_SERVER>`
 - storage redundancy: `LocallyRedundant`
 - soft delete: `AlwaysOn`
 - immutability: `Unlocked`
@@ -163,7 +167,7 @@ Record these before you restore:
 Current source server resource ID:
 
 ```text
-/subscriptions/<PROD_SUBSCRIPTION_ID>/resourceGroups/<PROD_RESOURCE_GROUP>/providers/Microsoft.DBforPostgreSQL/flexibleServers/a2-assessment-platform-prd-pg-hea5kl
+/subscriptions/<PROD_SUBSCRIPTION_ID>/resourceGroups/<PROD_RESOURCE_GROUP>/providers/Microsoft.DBforPostgreSQL/flexibleServers/<PROD_PG_SERVER>
 ```
 
 Query current backup window before choosing the restore time:
@@ -171,7 +175,7 @@ Query current backup window before choosing the restore time:
 ```powershell
 az postgres flexible-server show `
   -g <PROD_RESOURCE_GROUP> `
-  -n a2-assessment-platform-prd-pg-hea5kl `
+  -n <PROD_PG_SERVER> `
   --query "{server:name, earliestRestoreDate:backup.earliestRestoreDate, retentionDays:backup.backupRetentionDays, geoRedundantBackup:backup.geoRedundantBackup}" `
   -o yaml
 ```
@@ -180,7 +184,7 @@ az postgres flexible-server show `
 
 Azure Portal path:
 1. Open `PostgreSQL flexible servers`
-2. Open `a2-assessment-platform-prd-pg-hea5kl`
+2. Open `<PROD_PG_SERVER>`
 3. Choose `Restore`
 4. Select the target point in time
 5. Restore to a new server name in the same subscription/resource group unless there is a specific reason not to
@@ -192,8 +196,8 @@ Create a restored server at a specific UTC point in time:
 ```powershell
 az postgres flexible-server restore `
   -g <PROD_RESOURCE_GROUP> `
-  -n a2-assessment-platform-prd-pg-restore-<yyyymmddhhmm> `
-  --source-server /subscriptions/<PROD_SUBSCRIPTION_ID>/resourceGroups/<PROD_RESOURCE_GROUP>/providers/Microsoft.DBforPostgreSQL/flexibleServers/a2-assessment-platform-prd-pg-hea5kl `
+  -n <RESTORED_PG_SERVER> `
+  --source-server /subscriptions/<PROD_SUBSCRIPTION_ID>/resourceGroups/<PROD_RESOURCE_GROUP>/providers/Microsoft.DBforPostgreSQL/flexibleServers/<PROD_PG_SERVER> `
   --restore-time "<UTC-ISO8601>" `
   --yes
 ```
@@ -203,8 +207,8 @@ Example:
 ```powershell
 az postgres flexible-server restore `
   -g <PROD_RESOURCE_GROUP> `
-  -n a2-assessment-platform-prd-pg-restore-202604151030 `
-  --source-server /subscriptions/<PROD_SUBSCRIPTION_ID>/resourceGroups/<PROD_RESOURCE_GROUP>/providers/Microsoft.DBforPostgreSQL/flexibleServers/a2-assessment-platform-prd-pg-hea5kl `
+  -n <RESTORED_PG_SERVER> `
+  --source-server /subscriptions/<PROD_SUBSCRIPTION_ID>/resourceGroups/<PROD_RESOURCE_GROUP>/providers/Microsoft.DBforPostgreSQL/flexibleServers/<PROD_PG_SERVER> `
   --restore-time "2026-04-15T10:30:00Z" `
   --yes
 ```
@@ -214,7 +218,7 @@ Track restore status:
 ```powershell
 az postgres flexible-server show `
   -g <PROD_RESOURCE_GROUP> `
-  -n a2-assessment-platform-prd-pg-restore-<yyyymmddhhmm> `
+  -n <RESTORED_PG_SERVER> `
   --query "{name:name,state:state,fqdn:fullyQualifiedDomainName}" `
   -o yaml
 ```
@@ -232,7 +236,7 @@ Example metadata check:
 ```powershell
 az postgres flexible-server db list `
   -g <PROD_RESOURCE_GROUP> `
-  -s a2-assessment-platform-prd-pg-restore-<yyyymmddhhmm> `
+  -s <RESTORED_PG_SERVER> `
   -o table
 ```
 
@@ -336,10 +340,13 @@ Any cutover decision must record:
 
 This path is now configured in production through Azure Backup.
 
+⚠️ There are **two vaults with the same name** (checked in Azure 2027-01-01). The one that protects production is in
+`<PROD_RESOURCE_GROUP>`, as in the commands below. The one in `<PROD_BACKUP_RESOURCE_GROUP>` protects nothing.
+
 Current vault objects:
-- vault: `a2-assessment-platform-prd-bkv-hea5kl`
-- policy: `a2-assessment-platform-prd-pg-weekly-3m-v1`
-- source datasource: `a2-assessment-platform-prd-pg-hea5kl`
+- vault: `<PROD_BACKUP_VAULT>` in `<PROD_RESOURCE_GROUP>`
+- policy: `<PROD_PG_BACKUP_POLICY>`
+- source datasource: `<PROD_PG_SERVER>`
 When available, this path should be preferred over PITR when:
 - corruption is discovered too late for PITR confidence
 - the source runtime resource should not be trusted
@@ -350,8 +357,8 @@ List the protected datasource and backup jobs:
 ```powershell
 az dataprotection backup-instance show `
   -g <PROD_RESOURCE_GROUP> `
-  --vault-name a2-assessment-platform-prd-bkv-hea5kl `
-  -n a2-assessment-platform-prd-pg-hea5kl-a2-assessment-platform-prd-pg-hea5kl-<PROD_PG_BACKUP_INSTANCE_ID> `
+  --vault-name <PROD_BACKUP_VAULT> `
+  -n <PROD_PG_SERVER>-<PROD_PG_SERVER>-<PROD_PG_BACKUP_INSTANCE_ID> `
   -o yaml
 ```
 
@@ -366,8 +373,8 @@ List available recovery points:
 ```powershell
 az dataprotection recovery-point list `
   -g <PROD_RESOURCE_GROUP> `
-  --vault-name a2-assessment-platform-prd-bkv-hea5kl `
-  --backup-instance-name a2-assessment-platform-prd-pg-hea5kl-a2-assessment-platform-prd-pg-hea5kl-<PROD_PG_BACKUP_INSTANCE_ID> `
+  --vault-name <PROD_BACKUP_VAULT> `
+  --backup-instance-name <PROD_PG_SERVER>-<PROD_PG_SERVER>-<PROD_PG_BACKUP_INSTANCE_ID> `
   -o table
 ```
 Expected operator steps:
